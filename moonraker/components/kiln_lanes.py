@@ -4,7 +4,7 @@
 # Developer > "Use printer agents instead of print hosts") reads
 # /server/database/item?namespace=lane_data to fill its filament list with
 # what is loaded, the same data AFC writes. One record per IFS slot:
-#   lane1..lane4: {"lane": "0".."3"  (the slicer tool: slot 1 = T0, as
+#   lane1..lane<n>: {"lane": "0".."<n-1>"  (the slicer tool: slot 1 = T0, as
 #                                     IFS_MAP_TOOL's default map)
 #                  "material": "PLA" ("" = no filament or no type set)
 #                  "color": "#RRGGBB", "nozzle_temp": 220, "bed_temp": 0,
@@ -48,7 +48,7 @@
 # when Klipper has an "AFC" object (its [AFC] section; Klipper names the
 # object as the section is written and loads extras/AFC.py for it only by
 # that spelling, so the check is case-sensitive), Kiln doesn't sync, stops
-# its check and deletes the lane1..lane4 records it wrote alone (own_record:
+# its check and deletes the lane<n> records it wrote alone (own_record:
 # no "writer", only Kiln's keys); a record with HelixScreen's or AFC's keys
 # stays. Checked again at each klippy ready: AFC can come or go with a
 # Klipper restart.
@@ -68,8 +68,11 @@ if TYPE_CHECKING:
     from ..confighelper import ConfigHelper
 
 NAMESPACE = "lane_data"
+# Slots: printer.ifs_materials channel_count, 4, or up to 16 behind an IFS
+# splitter. KEYS: every record Kiln may have written.
 SLOTS = (1, 2, 3, 4)
-KEYS = [f"lane{s}" for s in SLOTS]
+MAX_SLOTS = 16
+KEYS = [f"lane{s}" for s in range(1, MAX_SLOTS + 1)]
 # IFS slot type -> OrcaSlicer filament_id of Kiln's filament profile
 FILAMENT_IDS = {
     "PLA": "PKLNPLA", "SILK": "PKLNSLK", "PLA-CF": "PKLNPCF",
@@ -122,8 +125,13 @@ def slot_content(materials: Dict[str, Any],
     present: Optional[List[int]] = None
     if ifs.get("connected") and ifs.get("loaded_channels") is not None:
         present = list(ifs["loaded_channels"])
+    try:
+        count = int(materials.get("channel_count") or len(SLOTS))
+    except (TypeError, ValueError):
+        count = len(SLOTS)
+    count = max(1, min(MAX_SLOTS, count))
     content = {}
-    for s in SLOTS:
+    for s in range(1, count + 1):
         m = slots.get(str(s)) or {}
         mtype = m.get("type") or ""
         if present is not None and s not in present:
@@ -293,7 +301,7 @@ def own_record(key: str, rec: Any) -> bool:
 def build_lanes(materials: Dict[str, Any], ifs: Dict[str, Any],
                 prev: Optional[Dict[str, Dict[str, Any]]] = None,
                 now: str = "") -> Dict[str, Dict[str, Any]]:
-    """The four records Kiln writes into an empty namespace."""
+    """The records (one per slot) Kiln writes into an empty namespace."""
     content = slot_content(materials, ifs)
     return {key: merge_lane(None, c, prev is not None
                             and prev.get(key) != c, now,
@@ -402,12 +410,23 @@ class KilnLanes:
                     logging.exception("kiln_lanes: lane_data not written")
                     return
                 logging.debug(f"kiln_lanes: {lanes}")
+            # Fewer slots than before (a splitter's unit gone): Kiln's own
+            # records of the slots that are gone go too
+            gone = [k for k in KEYS if k not in content
+                    and own_record(k, records.get(k))]
+            if gone:
+                try:
+                    await self.db.delete_batch(NAMESPACE, gone)
+                    for k in gone:
+                        records.pop(k, None)
+                except Exception:
+                    logging.exception("kiln_lanes: lane_data not deleted")
             self.content = content
             self.stored = {k: copy.deepcopy(lanes.get(k, records.get(k)))
                            for k in KEYS}
 
     async def _remove_own(self) -> None:
-        """Delete the lane1..lane4 records Kiln wrote alone (own_record),
+        """Delete the lane records Kiln wrote alone (own_record),
         so AFC's are the only ones; any other record stays."""
         async with self.lock:
             try:
