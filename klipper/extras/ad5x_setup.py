@@ -1582,7 +1582,7 @@ class AD5XSetup:
             self.gcode.run_script_from_command(
                 'SAVE_VARIABLE VARIABLE=zoffset VALUE="%r"\n'
                 '_SET_GCODE_OFFSET Z=%.4f' % ({'z': z}, z))
-            gcmd.respond_info("Z offset %.3f mm saved (the print Z offset; "
+            gcmd.respond_info("Z offset saved: %.3f mm (the print Z offset; "
                               "[probe] z_offset stays %.3f)" % (z, old))
         moved = {s: self._autosave(s) for s in TUNING_SECTIONS}
         moved = {s: v for s, v in moved.items() if v}
@@ -1617,7 +1617,7 @@ class AD5XSetup:
                             sections[section] = {}
                             order.append(section)
                     elif section and re.match(r"^[^:=]+[:=]", line):
-                        key, val = re.split(r"[:=]", line, 1)
+                        key, val = re.split(r"[:=]", line, maxsplit=1)
                         sections[section][key.strip()] = val.strip()
         except OSError:
             pass
