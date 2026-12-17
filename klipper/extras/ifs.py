@@ -422,11 +422,14 @@ class IFS:
         # Reproduce the stock app's colour mix-up (see stock_color_quirk)
         self.stock_color_quirk = config.getboolean('stock_color_quirk', False)
         self.load_retries = config.getint('load_retries', 3, minval=0)
-        # Toolhead filament sensor (an ADC registered with query_adc, value
-        # 0..1). Stock reads filament as present when the value is at or
-        # below 0.30 or at or above 0.72, empty in between. During a load the
-        # module sends F112 (stop) as soon as it sees filament, as stock
-        # does. Without it the load runs until the IFS finishes load_length.
+        # Toolhead filament sensor: an ADC registered with query_adc (value
+        # 0..1; the AD5X's), or a Klipper filament sensor object by its full
+        # name, such as "filament_switch_sensor toolhead" (any printer: its
+        # filament_detected is used, the thresholds below are not). Stock
+        # reads the ADC as filament present at or below 0.30 or at or above
+        # 0.72, empty in between. During a load the module sends F112 (stop)
+        # as soon as it sees filament, as stock does. Without it the load
+        # runs until the IFS finishes load_length.
         self.head_sensor = config.get('head_sensor', None)
         self.head_below = config.getfloat('head_sensor_present_below', .30,
                                           minval=0., maxval=1.)
@@ -1592,14 +1595,29 @@ class IFS:
         self._track("selecting", "selecting", chan)
         self._command("F24 C%d" % (chan,))
         self._wait_ready(self.select_timeout, "select channel %d" % (chan,))
+    def _head_switch(self):
+        """head_sensor as a Klipper filament sensor object (one whose status
+        has filament_detected, e.g. "filament_switch_sensor toolhead"): its
+        filament_detected, else None (head_sensor is a query_adc name)."""
+        obj = self.printer.lookup_object(self.head_sensor, None)
+        if obj is None or not hasattr(obj, 'get_status'):
+            return None
+        status = obj.get_status(self.reactor.monotonic())
+        if 'filament_detected' not in status:
+            return None
+        return bool(status['filament_detected'])
     def _head_has_filament(self):
         if self.head_sensor is None:
             return None
+        switch = self._head_switch()
+        if switch is not None:
+            return switch
         qa = self.printer.lookup_object('query_adc', None)
         adc = qa.adc.get(self.head_sensor) if qa is not None else None
         if adc is None:
-            raise IfsError("head_sensor '%s' is not a query_adc object" % (
-                self.head_sensor,), fault=False)
+            raise IfsError("head_sensor '%s' is neither a query_adc name nor "
+                           "a filament sensor" % (self.head_sensor,),
+                           fault=False)
         value = adc.get_last_value()[1]
         return value <= self.head_below or value >= self.head_above
     def head_state(self):
@@ -1608,6 +1626,9 @@ class IFS:
         head_sensor or it has not reported yet."""
         if self.head_sensor is None:
             return None
+        switch = self._head_switch()
+        if switch is not None:
+            return switch
         qa = self.printer.lookup_object('query_adc', None)
         adc = qa.adc.get(self.head_sensor) if qa is not None else None
         if adc is None:
