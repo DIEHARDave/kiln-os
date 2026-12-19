@@ -191,6 +191,7 @@ class Sim:
         self.docked_heat_requests = []
         self.on_command = None
         self.fan = 0.               # the part fan, 0-1
+        self.travel = 600.          # [kiln_travel]'s speed, mm/s
         self.idle_log = []          # (tool, idle C, tool on the carriage)
 
     # --- printer status as macros read it ---
@@ -235,6 +236,8 @@ class Sim:
         p['print_stats'] = {'state': self.state}
         p['pause_resume'] = {'is_paused': self.paused}
         p['purge_box'] = {'x': PURGE[0], 'y': PURGE[1]}
+        p['kiln_travel'] = {'speed': self.travel,
+                            'feedrate': self.travel * 60.}
         if getattr(self, 'wiper', None) is not None:
             p['kiln_nozzle_wipe'] = {'ready': True, 'after_purge': True,
                                      'wiper': dict(self.wiper)}
@@ -1802,6 +1805,41 @@ s.wiper = {'kind': 'silicone', 'x': 250., 'y': 55., 'z': 8.7,
 err = attempt(s, "_KILN_PURGE_WIPE")
 check("wipe with no PRINT_Z (print start): wipes", err is None
       and first(s, 'KILN_NOZZLE_WIPE') is not None)
+
+# --- The travel speed ([kiln_travel]) ---------------------------------------
+def xy_feeds(sim):
+    """F of every X/Y G1 that names one (mm/min)"""
+    out = []
+    for _ln, c, p in sim.log:
+        if c == 'G1' and ('X' in p or 'Y' in p) and 'F' in p:
+            out.append(float(p['F']))
+    return out
+
+
+for speed in (600., 300., 100.):
+    feeds = []
+    errs = []
+    s = Sim()
+    s.travel = speed
+    s.objects = OBJECTS
+    errs.append(attempt(s, START))
+    errs.append(attempt(s, "PAUSE"))
+    errs.append(attempt(s, "RESUME"))
+    feeds += xy_feeds(s)
+    s = change_sim()
+    s.travel = speed
+    errs.append(attempt(s, "_KILN_TOOL_CHANGE T=2"))
+    feeds += xy_feeds(s)
+    s = printing_sim(tool=1)
+    s.travel = speed
+    errs.append(attempt(s, "PRINT_END"))
+    feeds += xy_feeds(s)
+    fast = [f for f in feeds if f > 3000.]
+    check("travel speed %g mm/s: print start, pause, resume, tool change and"
+          " print end run (%s), every fast X/Y move at it (%s)"
+          % (speed, [e for e in errs if e], sorted(set(fast))),
+          not [e for e in errs if e] and fast
+          and all(f == speed * 60. for f in fast))
 
 print("all passed" if not fails else "%d failed" % fails)
 sys.exit(1 if fails else 0)

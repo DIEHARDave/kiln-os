@@ -46,7 +46,7 @@
 #   #unit_macro: _KILN_UNIT  # where unset: unit.cfg's imported docks
 #   #approach_x: 250      # X in front of the docks, free travel
 #   #z_hop: 0             # lift before travelling (mm), capped below Z max
-#   #travel_speed: 100    # mm/s
+#   #travel_speed: 100    # mm/s; [kiln_travel]'s speed where there is one
 #   #dock_speed: 20       # mm/s, into and out of a dock
 #   #homed_axes: xyz      # axes that must be homed
 #   (sensor, heater and grip motor names and the grip values: below)
@@ -462,13 +462,22 @@ class Creator5Toolchange:
                  % (self.grip_stepper, self.grip_move, self.grip_speed,
                     self.grip_accel))]
 
+    def _travel(self):
+        """mm/s for travel: [kiln_travel]'s setting where configured
+        (capped at travel_speed's 600 limit), else travel_speed"""
+        kt = self.printer.lookup_object('kiln_travel', None)
+        if kt is None:
+            return self.travel_speed
+        return min(kt.get_speed(), 600.)
+
     def _to_dock(self, docks, n, lane=False):
         """In front of dock n: X first (out of the docks' way), then Y,
         then in along X. lane: the head is at X <= approach_x already, so
         one move (a diagonal, never past approach_x) reaches the lane"""
         ax, x, y = self.approach_x, docks[0][n], docks[1][n]
-        steps = [] if lane else [('move', ax, None, None, self.travel_speed)]
-        return steps + [('move', ax, y, None, self.travel_speed),
+        travel = self._travel()
+        steps = [] if lane else [('move', ax, None, None, travel)]
+        return steps + [('move', ax, y, None, travel),
                         ('move', x, y, None, self.dock_speed)]
 
     def _out(self, docks, n):
@@ -548,7 +557,7 @@ class Creator5Toolchange:
         # Never back past approach_x (in front of the docks: a jog, a
         # failed change): there, the return stops at approach_x
         back_x = min(pos[0], self.approach_x)
-        steps.append(('move', back_x, pos[1], None, self.travel_speed))
+        steps.append(('move', back_x, pos[1], None, self._travel()))
         if z_homed and ret_z == pos[2] and back_x == pos[0]:
             steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
                           " MOVE_SPEED=%.3f" % (STATE_NAME,

@@ -47,6 +47,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_temp_guard.py` | Its test (stand-in printer, heaters, sensors and boards) |
 | [`klipper/creator5/extras/purge_box.py`](../../klipper/creator5/extras/purge_box.py) | The purge spot: a factory position plus an offset saved in `variables.cfg`, `TRASH_OFFSET` as on the AD5X ([Purge location](#purge-location)) |
 | `tools/test_purge_box.py` | Its test (stand-in printer, save_variables and toolhead) |
+| [`klipper/creator5/extras/kiln_travel.py`](../../klipper/creator5/extras/kiln_travel.py), [`klipper/creator5/extras/kiln_board_fan.py`](../../klipper/creator5/extras/kiln_board_fan.py) | The travel speed and the main board fan's speed, saved in `variables.cfg`: `SET_TRAVEL_SPEED`, `SET_BOARD_FAN` ([Settings](#settings)) |
+| `tools/test_kiln_travel_board_fan.py` | Their test (stand-in printer, save_variables and controller_fan), and the modules and macros that travel at the setting |
 | [`tools/klippy_soak_report.py`](../../tools/klippy_soak_report.py) | Sums up a long idle run from `klippy.log`: lost communication, Timer too close, restarts, retransmits, task time, clock drift, temperatures; exit 0 only when clean (test: `tools/test_klippy_soak_report.py`) |
 | [`klipper/creator5/extras/creator5_boot_stage.py`](../../klipper/creator5/extras/creator5_boot_stage.py) | Our module that wakes the level board after a firmware restart ([below](#the-small-boards-boot-stage)) |
 | `tools/test_creator5_boot_stage.py` | Its test (Python 3 only, stand-in printer and waker) |
@@ -815,6 +817,33 @@ restart the offset was read back; after `G28 X Y` (home at X 0 Y 0) MOVE=1 went 
 X 276 Y 247 in 6 s, `DX=-1 MOVE=1` to X 275, `RESET=1 MOVE=1` to X 274 Y 250 and saved
 `{}`.
 
+## Settings
+
+Two settings an owner changes from HelixScreen (Settings, Printing) or the console, both saved
+in `variables.cfg` and read back at Klipper's start (a saved value outside the range is not
+used: the default instead):
+
+- **Travel speed** (`[kiln_travel]`): `SET_TRAVEL_SPEED SPEED=<mm/s>`, 100 to 600
+  (`max_velocity`), default 600; `RESET=1` the default, `SAVE=0` this session only, no
+  parameter reports it. The printer's own moves between places follow it: the tool changer's
+  travel to and from the docks' lane (`dock_speed` in and out of a dock stays 20 mm/s), the
+  purge spot (`TRASH_OFFSET MOVE=1`), the wiper's travel, and print.cfg's macros (print start
+  and end, pause, resume, tool changes in a print, cancel). Macros read it as
+  `printer.kiln_travel.feedrate` (mm/min). `PRINT_START`'s and `_KILN_TOOL_CHANGE`'s
+  `leave_speed` and `_PRIME_LINE`'s `travel_speed` are 0 (the travel speed) unless set. A G-code
+  file's own moves keep the slicer's speeds. Save variable `travel_speed`.
+- **Board fan** (`[kiln_board_fan]`): `SET_BOARD_FAN SPEED=<%>`, 50 to 100, default 100
+  (stock's; `RESET=1`, `SAVE=0` as above). Klipper's `[controller_fan board_fan]` still decides
+  when the fan runs (X/Y/Z enabled or T0 with a target, then 5 s); this only sets how fast, by
+  setting the controller_fan's `fan_speed` and `idle_speed`, which its once-a-second check
+  applies. Why at least 50 %: Kiln has no main board temperature to slow the fan by. Stock runs
+  it at 100 % or off; OpenCreator keeps it at 40 % or more while the motors are powered and
+  otherwise by the MCU's temperature (30 % from 54.5 C to 100 % at 65 C). Save variable
+  `board_fan_speed`. `SET_BOARD_FAN TEST=<s>` (1-60; HelixScreen's Test board fan, 10 s) runs
+  the fan at the setting even with the printer idle, to hear it or see it turn; `TEST=0` stops
+  it. It holds the controller_fan's idle countdown at 0, so after the test the fan runs out its
+  `idle_timeout` (5 s) as usual.
+
 ## Tool alignment
 
 Stock's routine, its factory data and our unit's runs in full: [tool-alignment.md](tool-alignment.md).
@@ -1039,8 +1068,8 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
 9. With `PURGE=<mm>`, purge that much at 2.5 mm/s, then the part fan at full for 4 s
    (`purge_cool`) so what was purged firms up and breaks off at the spot, fan off. Retract
    2 mm (the prime line puts it back). From the purge spot, out to X 250 (`clear_x`) before any
-   Y move and on to the prime line at 200 mm/s (`leave_speed`, `_PRIME_LINE`'s
-   `travel_speed`): a fast move snaps a thin strand instead of pulling it along.
+   Y move and on to the prime line at the travel speed ([Settings](#settings); `leave_speed`,
+   `_PRIME_LINE`'s `travel_speed`): a fast move snaps a thin strand instead of pulling it along.
 10. The prime line (the AD5X's `_PRIME_LINE`, inside the 250 x 250 plate, clear of the objects
     and the brim), then `_PRINT_START_END` (the AD5X's). Unlike the AD5X's, it goes on the side
     of the objects nearest the purge spot, starting at the end nearest it, so the nozzle coming
@@ -1049,7 +1078,8 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
     purge spot (the back edge, from the right corner).
 
 A cancel during the start (Mainsail/Fluidd/screen) ends the current wait and the next step
-check stops the start. Head travel is 600 mm/s (`limited_corexy` caps diagonals per motor), Z 10
+check stops the start. Head travel is the travel speed, 600 mm/s by default ([Settings](#settings);
+`limited_corexy` caps diagonals per motor), Z 10
 mm/s, within `[printer]`'s caps; into and out of a dock at the tool change's `dock_speed`.
 
 ### `PRINT_END`, `CANCEL_PRINT`

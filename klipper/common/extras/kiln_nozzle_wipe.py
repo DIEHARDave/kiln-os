@@ -36,7 +36,7 @@
 #   #                     # x0, y0, x1, y1 (toolhead coordinates, mm)
 #   #travel_z: 10        # the height it travels and jogs at (mm)
 #   #z_min: 0             # the setup never goes lower (mm)
-#   #travel_speed: 100    # mm/s
+#   #travel_speed: 100    # mm/s; [kiln_travel]'s speed where there is one
 #   #jog_speed:           # mm/s for the setup step's X/Y jog buttons;
 #   #                     # default travel_speed
 #   #speed: 50            # mm/s along the strokes
@@ -273,11 +273,16 @@ class KilnNozzleWipe:
                             " %g, %g)" % (x, y, x0, y0, x1, y1))
         return None
 
+    def _travel(self):
+        # mm/s: [kiln_travel]'s setting where configured, else travel_speed
+        kt = self.printer.lookup_object('kiln_travel', None)
+        return self.travel_speed if kt is None else kt.get_speed()
+
     # The wipe
     def plan(self, w, current_z):
         """The wipe's moves as G-code lines"""
         lift = max(current_z, self.travel_z)
-        travel = self.travel_speed * 60.
+        travel = self._travel() * 60.
         lines = ["G90", "G1 Z%.3f F%.0f" % (lift, self.z_speed * 60.)]
         if self.travel_gcode:
             lines.append(self.travel_gcode.format(x=w['x'], y=w['y'],
@@ -435,7 +440,7 @@ class KilnNozzleWipe:
             raise self._error("the stroke is %.1f mm; %g to %g mm"
                               % (length, MIN_LENGTH, MAX_LENGTH))
         self._lift(s)
-        if not self._move(s, (x0, y0, self._pos()[2]), self.travel_speed):
+        if not self._move(s, (x0, y0, self._pos()[2]), self._travel()):
             raise self._error("can't go back to the start")
         _, _, touch = self._jog(s, "Wipe height", [
             "Lower the nozzle slowly until its tip just touches the wiper."
