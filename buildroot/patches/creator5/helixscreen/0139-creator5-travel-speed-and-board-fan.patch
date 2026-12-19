@@ -1,0 +1,681 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 19 Dec 2026 03:40:56 -0700
+Subject: [PATCH] settings: Travel Speed and Board Fan Speed for Kiln's Creator
+ 5
+
+Kiln OS's Creator 5 config has two settings modules
+(klipper/creator5/extras/): [kiln_travel], the speed of the printer's
+own moves between places (tool changes, the purge spot, parking),
+SET_TRAVEL_SPEED SPEED=<mm/s>, and [kiln_board_fan], how fast the main
+board's fan runs while the motors or a heater are on, SET_BOARD_FAN
+SPEED=<%>; both save the value in variables.cfg. SET_BOARD_FAN TEST=<s>
+runs the fan at the setting for that long even when the printer is
+idle. Their status: kiln_travel speed, min_speed, max_speed;
+kiln_board_fan speed, min_speed, testing.
+
+Settings > Printing gets, on a printer with each object:
+- Travel Speed: a dropdown, every 50 mm/s from the module's min_speed
+  to its max_speed (100-600 on the Creator 5);
+- Board Fan Speed: a dropdown, every 10 % from its min_speed to 100
+  (50-100);
+- Test Board Fan: runs the fan for 10 s (SET_BOARD_FAN TEST=10), so a
+  fan that is off with the printer idle can be checked.
+A speed set from the console between two choices shows as the nearest.
+The page asks both modules for their status when it opens and after
+each change. The rows stay off the browser settings page (Klipper
+commands, as Kiln's other rows).
+
+kiln_machine_settings.cpp holds the status parse, the choices and the
+command lines, without LVGL, with a unit test
+(test_kiln_machine_settings.cpp).
+
+The strings are in en.yml and ru.yml
+(shared/0139-creator5-travel-speed-and-board-fan-strings.patch).
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/kiln_machine_settings.h              |  77 +++++++++++++
+ include/ui_settings_kiln_machine.h           |  40 +++++++
+ include/ui_settings_printing.h               |  16 ++-
+ src/application/web_setup_settings.cpp       |   3 +
+ src/printer/kiln_machine_settings.cpp        | 112 +++++++++++++++++++
+ src/ui/settings/ui_settings_kiln_machine.cpp |  87 ++++++++++++++
+ src/ui/settings/ui_settings_printing.cpp     |  86 ++++++++++++++
+ tests/unit/test_kiln_machine_settings.cpp    |  68 +++++++++++
+ ui_xml/settings_printing_overlay.xml         |  22 ++++
+ 9 files changed, 510 insertions(+), 1 deletion(-)
+ create mode 100644 include/kiln_machine_settings.h
+ create mode 100644 include/ui_settings_kiln_machine.h
+ create mode 100644 src/printer/kiln_machine_settings.cpp
+ create mode 100644 src/ui/settings/ui_settings_kiln_machine.cpp
+ create mode 100644 tests/unit/test_kiln_machine_settings.cpp
+
+diff --git a/include/kiln_machine_settings.h b/include/kiln_machine_settings.h
+new file mode 100644
+index 0000000..b9403ef
+--- /dev/null
++++ b/include/kiln_machine_settings.h
+@@ -0,0 +1,77 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file kiln_machine_settings.h
++ * @brief Kiln OS's travel speed ([kiln_travel]) and main board fan speed
++ *        ([kiln_board_fan]) on the Creator 5 (klipper/creator5/extras/): their
++ *        status as printer.objects.query reports it, the choices the Printing
++ *        page offers, and the command for a choice. No LVGL, for the page and
++ *        its tests.
++ */
++
++#pragma once
++
++#include "hv/json.hpp"
++
++#include <string>
++#include <vector>
++
++namespace helix {
++
++class PrinterDiscovery;
++
++namespace kiln_machine {
++
++/// Kiln's Klipper objects.
++constexpr const char* kTravelObject = "kiln_travel";
++constexpr const char* kBoardFanObject = "kiln_board_fan";
++
++/// Whether the printer has the object (printer.objects.list).
++bool available(const PrinterDiscovery& hw, const char* object);
++
++/// Both settings as the modules report them.
++struct Status {
++    bool travel_loaded = false;
++    double travel_speed = 600.;  ///< mm/s
++    double travel_min = 100.;
++    double travel_max = 600.;
++    bool fan_loaded = false;
++    double fan_speed = 100.;  ///< %
++    double fan_min = 50.;
++    bool fan_testing = false;  ///< a SET_BOARD_FAN TEST= is running
++};
++
++/// Status from a printer.objects.query result's "status" member
++/// ({"kiln_travel": {...}, "kiln_board_fan": {...}}).
++Status parse_status(const nlohmann::json& status);
++
++/// The travel speeds offered (mm/s): every 50 from the module's lowest to its
++/// highest, both ends included.
++std::vector<int> travel_choices(double min_speed, double max_speed);
++
++/// The fan speeds offered (%): every 10 from the module's lowest to 100, both
++/// ends included.
++std::vector<int> fan_choices(double min_speed);
++
++/// The dropdown's options, one per line ("600 mm/s", "50 %").
++std::string options_text(const std::vector<int>& choices, const char* unit);
++
++/// The choice nearest @p value (a speed set from the console may sit between
++/// two); 0 for an empty list.
++int nearest_index(const std::vector<int>& choices, double value);
++
++/// The command for a choice: SET_TRAVEL_SPEED SPEED=<mm/s>,
++/// SET_BOARD_FAN SPEED=<%>.
++std::string travel_command(int speed);
++std::string fan_command(int speed);
++
++/// How long the page's fan test runs (s).
++constexpr int kFanTestSeconds = 10;
++
++/// SET_BOARD_FAN TEST=<s>: the fan at its setting for that long, even when
++/// nothing keeps it on.
++std::string fan_test_command(int seconds);
++
++} // namespace kiln_machine
++
++} // namespace helix
+diff --git a/include/ui_settings_kiln_machine.h b/include/ui_settings_kiln_machine.h
+new file mode 100644
+index 0000000..c15a294
+--- /dev/null
++++ b/include/ui_settings_kiln_machine.h
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++/**
++ * @file ui_settings_kiln_machine.h
++ * @brief Settings > Printing on Kiln OS's Creator 5: Travel Speed ([kiln_travel])
++ *        and Board Fan Speed ([kiln_board_fan]) dropdowns, and Test Board Fan,
++ *        which runs the fan for a few seconds even when nothing keeps it on.
++ *        Each row shows only on a printer with its Klipper object. The page
++ *        asks the modules for their status when it opens and after each change;
++ *        the modules save the values (variables.cfg).
++ */
++
++#pragma once
++
++#include "kiln_machine_settings.h"
++#include "subject_managed_panel.h"
++
++#include <string>
++
++namespace helix {
++namespace settings {
++
++/// The rows' subjects (settings_show_kiln_travel, settings_show_kiln_board_fan,
++/// kiln_travel_options/_selected, kiln_board_fan_options/_selected), in the
++/// Printing page's manager.
++void init_kiln_machine_subjects(SubjectManager& manager);
++
++/// Shows the rows the printer has (its objects), main thread.
++void refresh_kiln_machine_rows();
++
++/// The modules' status into the rows: options and selection, main thread.
++void apply_kiln_machine_status(const kiln_machine::Status& s);
++
++/// The command for the dropdown's index, from the choices last applied; empty
++/// when the index is not one of them.
++std::string kiln_travel_command_for(int index);
++std::string kiln_board_fan_command_for(int index);
++
++} // namespace settings
++} // namespace helix
+diff --git a/include/ui_settings_printing.h b/include/ui_settings_printing.h
+index 43507a2..838eb25 100644
+--- a/include/ui_settings_printing.h
++++ b/include/ui_settings_printing.h
+@@ -30,6 +30,8 @@
+ #include "lvgl/lvgl.h"
+ #include "overlay_base.h"
+ 
++#include <string>
++
+ namespace helix::settings {
+ 
+ /// The cool-after-filament-ops setting as the Printing page sets it: stored, and a
+@@ -61,8 +63,20 @@ class PrintingSettingsOverlay : public OverlayBase {
+     void register_callbacks() override;
+     void on_activate() override;
+ 
++    /// Kiln OS: Travel Speed and Board Fan Speed (the dropdown's index), Test
++    /// Board Fan
++    void set_kiln_travel(int index);
++    void set_kiln_board_fan(int index);
++    void test_kiln_board_fan();
++
+   private:
+-    /// Kiln OS: the Purge Location row's subject (settings_show_purge_box)
++    /// Kiln OS: the travel speed and board fan modules' status into the rows
++    void query_kiln_machine();
++    /// Kiln OS: a command to those modules, then their status again
++    void send_kiln_machine(const std::string& cmd);
++
++    /// Kiln OS: the Purge Location row's subject (settings_show_purge_box), and
++    /// the travel speed and board fan rows' (ui_settings_kiln_machine.h)
+     SubjectManager subjects_;
+     /// Re-asks the mesh-include status whenever the plr feature publishes a
+     /// non-Absent state, so the rows cannot sit on a stale or missing answer
+diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
+index d935bf8..b1f1c74 100644
+--- a/src/application/web_setup_settings.cpp
++++ b/src/application/web_setup_settings.cpp
+@@ -405,6 +405,9 @@ const std::vector<ExcludedRow> kExcluded = {
+     {"row_kiln_webui", kKilnScreen},
+     {"row_kiln_webui_plugin", kKilnScreen},
+     {"row_kiln_host", kKilnScreen},
++    // Kiln OS's Creator 5 travel speed and board fan (patch 0139): Klipper commands
++    {"row_kiln_travel_speed", kKilnScreen},
++    {"row_kiln_board_fan", kKilnScreen},
+ };
+ 
+ const std::vector<HubPage> kHubPages = {
+diff --git a/src/printer/kiln_machine_settings.cpp b/src/printer/kiln_machine_settings.cpp
+new file mode 100644
+index 0000000..38f97e5
+--- /dev/null
++++ b/src/printer/kiln_machine_settings.cpp
+@@ -0,0 +1,112 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "kiln_machine_settings.h"
++
++#include "json_utils.h"
++#include "printer_discovery.h"
++
++#include <spdlog/fmt/fmt.h>
++
++#include <algorithm>
++#include <cmath>
++
++namespace helix {
++namespace kiln_machine {
++
++bool available(const PrinterDiscovery& hw, const char* object) {
++    const auto& objects = hw.printer_objects();
++    return std::find(objects.begin(), objects.end(), object) != objects.end();
++}
++
++namespace {
++
++double number(const nlohmann::json& obj, const char* key, double fallback) {
++    const auto* v = json_util::find_member(obj, key);
++    return v && v->is_number() ? v->get<double>() : fallback;
++}
++
++// Every step from lo to hi, both ends included (lo and hi rounded to whole
++// numbers; an empty list when hi < lo)
++std::vector<int> steps(double lo, double hi, int step) {
++    std::vector<int> out;
++    const int first = static_cast<int>(std::lround(lo));
++    const int last = static_cast<int>(std::lround(hi));
++    if (last < first) {
++        return out;
++    }
++    out.push_back(first);
++    for (int v = (first / step + 1) * step; v < last; v += step) {
++        out.push_back(v);
++    }
++    if (last != first) {
++        out.push_back(last);
++    }
++    return out;
++}
++
++} // namespace
++
++Status parse_status(const nlohmann::json& status) {
++    Status s;
++    const auto* travel = json_util::find_member(status, kTravelObject);
++    if (travel && travel->is_object() && json_util::find_member(*travel, "speed")) {
++        s.travel_loaded = true;
++        s.travel_speed = number(*travel, "speed", s.travel_speed);
++        s.travel_min = number(*travel, "min_speed", s.travel_min);
++        s.travel_max = number(*travel, "max_speed", s.travel_max);
++    }
++    const auto* fan = json_util::find_member(status, kBoardFanObject);
++    if (fan && fan->is_object() && json_util::find_member(*fan, "speed")) {
++        s.fan_loaded = true;
++        s.fan_speed = number(*fan, "speed", s.fan_speed);
++        s.fan_min = number(*fan, "min_speed", s.fan_min);
++        const auto* testing = json_util::find_member(*fan, "testing");
++        s.fan_testing = testing && testing->is_boolean() && testing->get<bool>();
++    }
++    return s;
++}
++
++std::vector<int> travel_choices(double min_speed, double max_speed) {
++    return steps(min_speed, max_speed, 50);
++}
++
++std::vector<int> fan_choices(double min_speed) {
++    return steps(min_speed, 100., 10);
++}
++
++std::string options_text(const std::vector<int>& choices, const char* unit) {
++    std::string out;
++    for (size_t i = 0; i < choices.size(); ++i) {
++        if (i) {
++            out += '\n';
++        }
++        out += fmt::format("{} {}", choices[i], unit);
++    }
++    return out;
++}
++
++int nearest_index(const std::vector<int>& choices, double value) {
++    int best = 0;
++    for (size_t i = 1; i < choices.size(); ++i) {
++        if (std::fabs(choices[i] - value) < std::fabs(choices[best] - value)) {
++            best = static_cast<int>(i);
++        }
++    }
++    return best;
++}
++
++std::string travel_command(int speed) {
++    return fmt::format("SET_TRAVEL_SPEED SPEED={}", speed);
++}
++
++std::string fan_command(int speed) {
++    return fmt::format("SET_BOARD_FAN SPEED={}", speed);
++}
++
++std::string fan_test_command(int seconds) {
++    return fmt::format("SET_BOARD_FAN TEST={}", seconds);
++}
++
++} // namespace kiln_machine
++
++} // namespace helix
+diff --git a/src/ui/settings/ui_settings_kiln_machine.cpp b/src/ui/settings/ui_settings_kiln_machine.cpp
+new file mode 100644
+index 0000000..5a45a46
+--- /dev/null
++++ b/src/ui/settings/ui_settings_kiln_machine.cpp
+@@ -0,0 +1,87 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "ui_settings_kiln_machine.h"
++
++#include "app_globals.h"
++#include "core/subject.h"
++#include "printer_discovery.h"
++#include "printer_state.h"
++
++#include <vector>
++
++namespace helix {
++namespace settings {
++
++namespace {
++
++helix::Subject s_show_travel{};
++helix::Subject s_show_fan{};
++helix::Subject s_travel_options{};
++helix::Subject s_travel_selected{};
++helix::Subject s_fan_options{};
++helix::Subject s_fan_selected{};
++char s_travel_options_buf[512] = "";
++char s_fan_options_buf[256] = "";
++
++std::vector<int> s_travel_choices;
++std::vector<int> s_fan_choices;
++
++void set_options(helix::Subject& subject, const std::string& text) {
++    lv_subject_set_string(&subject, text.c_str());
++}
++
++} // namespace
++
++void init_kiln_machine_subjects(SubjectManager& manager) {
++    UI_MANAGED_SUBJECT_INT(s_show_travel, 0, "settings_show_kiln_travel", manager);
++    UI_MANAGED_SUBJECT_INT(s_show_fan, 0, "settings_show_kiln_board_fan", manager);
++    // Options before the selection subjects: a dropdown binds its options first
++    UI_MANAGED_SUBJECT_STRING(s_travel_options, s_travel_options_buf, "", "kiln_travel_options",
++                              manager);
++    UI_MANAGED_SUBJECT_INT(s_travel_selected, 0, "kiln_travel_selected", manager);
++    UI_MANAGED_SUBJECT_STRING(s_fan_options, s_fan_options_buf, "", "kiln_board_fan_options",
++                              manager);
++    UI_MANAGED_SUBJECT_INT(s_fan_selected, 0, "kiln_board_fan_selected", manager);
++}
++
++void refresh_kiln_machine_rows() {
++    const auto& hw = get_printer_state().get_discovery();
++    lv_subject_set_int(&s_show_travel,
++                       kiln_machine::available(hw, kiln_machine::kTravelObject) ? 1 : 0);
++    lv_subject_set_int(&s_show_fan,
++                       kiln_machine::available(hw, kiln_machine::kBoardFanObject) ? 1 : 0);
++}
++
++void apply_kiln_machine_status(const kiln_machine::Status& s) {
++    if (s.travel_loaded) {
++        s_travel_choices = kiln_machine::travel_choices(s.travel_min, s.travel_max);
++        set_options(s_travel_options,
++                    kiln_machine::options_text(s_travel_choices, "mm/s"));
++        lv_subject_set_int(&s_travel_selected,
++                           kiln_machine::nearest_index(s_travel_choices, s.travel_speed));
++    }
++    if (s.fan_loaded) {
++        s_fan_choices = kiln_machine::fan_choices(s.fan_min);
++        set_options(s_fan_options,
++                    kiln_machine::options_text(s_fan_choices, "%"));
++        lv_subject_set_int(&s_fan_selected,
++                           kiln_machine::nearest_index(s_fan_choices, s.fan_speed));
++    }
++}
++
++std::string kiln_travel_command_for(int index) {
++    if (index < 0 || index >= static_cast<int>(s_travel_choices.size())) {
++        return {};
++    }
++    return kiln_machine::travel_command(s_travel_choices[index]);
++}
++
++std::string kiln_board_fan_command_for(int index) {
++    if (index < 0 || index >= static_cast<int>(s_fan_choices.size())) {
++        return {};
++    }
++    return kiln_machine::fan_command(s_fan_choices[index]);
++}
++
++} // namespace settings
++} // namespace helix
+diff --git a/src/ui/settings/ui_settings_printing.cpp b/src/ui/settings/ui_settings_printing.cpp
+index b6b345f..81ecde1 100644
+--- a/src/ui/settings/ui_settings_printing.cpp
++++ b/src/ui/settings/ui_settings_printing.cpp
+@@ -20,6 +20,7 @@
+ #include "ui_settings_material_z_offset.h"
+ #include "ui_settings_motion.h"
+ #include "ui_settings_print_cost.h"
++#include "ui_settings_kiln_machine.h"
+ #include "ui_settings_purge_box.h"
+ #include "ui_settings_toolhead.h"
+ #include "ui_spoolman_overlay.h"
+@@ -28,6 +29,11 @@
+ #include "app_globals.h"
+ #include "core/update_queue.h"
+ #include "i_moonraker_api.h"
++#include "i_moonraker_client.h"
++#include "json_utils.h"
++#include "kiln_machine_settings.h"
++#include "moonraker_error.h"
++#include "printer_state.h"
+ #include "plr_backend.h"
+ #include "plr_plugin_rpc.h"
+ #include "post_op_cooldown_manager.h"
+@@ -36,6 +42,7 @@
+ #include "settings_manager.h"
+ #include "standard_macros.h"
+ 
++#include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+ 
+ namespace helix::settings {
+@@ -162,6 +169,14 @@ void PrintingSettingsOverlay::register_callbacks() {
+          [](lv_event_t*) {
+              get_purge_box_overlay().show(get_printing_settings_overlay().parent_screen_);
+          }},
++        {"on_kiln_travel_changed",
++         [](lv_event_t* e) { get_printing_settings_overlay().set_kiln_travel(event_selected(e)); }},
++        {"on_kiln_board_fan_changed",
++         [](lv_event_t* e) {
++             get_printing_settings_overlay().set_kiln_board_fan(event_selected(e));
++         }},
++        {"on_kiln_board_fan_test_clicked",
++         [](lv_event_t*) { get_printing_settings_overlay().test_kiln_board_fan(); }},
+         {"on_material_z_offset_clicked",
+          [](lv_event_t*) {
+              get_material_z_offset_overlay().show(get_printing_settings_overlay().parent_screen_);
+@@ -253,6 +268,7 @@ void PrintingSettingsOverlay::register_callbacks() {
+ void PrintingSettingsOverlay::init_subjects() {
+     init_macro_choice_subjects();
+     init_purge_box_row_subject(subjects_);
++    init_kiln_machine_subjects(subjects_);
+ }
+ 
+ void PrintingSettingsOverlay::on_activate() {
+@@ -262,6 +278,76 @@ void PrintingSettingsOverlay::on_activate() {
+     // The nozzle-offset picker lists the printer's macros, which may have changed.
+     publish_macro_choices();
+     refresh_purge_box_row();
++    refresh_kiln_machine_rows();
++    query_kiln_machine();
++}
++
++void PrintingSettingsOverlay::query_kiln_machine() {
++    const auto& hw = get_printer_state().get_discovery();
++    nlohmann::json objects = nlohmann::json::object();
++    for (const char* name : {kiln_machine::kTravelObject, kiln_machine::kBoardFanObject}) {
++        if (kiln_machine::available(hw, name)) {
++            objects[name] = nullptr;
++        }
++    }
++    IMoonrakerClient* client = get_moonraker_client();
++    if (!client || objects.empty()) {
++        return;
++    }
++    const auto token = lifetime_.token();
++    client->send_jsonrpc(
++        "printer.objects.query", nlohmann::json{{"objects", objects}},
++        [token](const nlohmann::json& response) {
++            const auto* result = json_util::find_member(response, "result");
++            const auto* status = result ? json_util::find_member(*result, "status") : nullptr;
++            if (!status) {
++                return;
++            }
++            const auto s = kiln_machine::parse_status(*status);
++            token.defer("PrintingSettingsOverlay::kiln_machine",
++                        [s]() { apply_kiln_machine_status(s); });
++        },
++        [](const MoonrakerError& err) {
++            spdlog::debug("[Printing Settings] Kiln travel/fan query failed: {}", err.message);
++        },
++        0, /*silent=*/true);
++}
++
++void PrintingSettingsOverlay::send_kiln_machine(const std::string& cmd) {
++    IMoonrakerAPI* api = get_moonraker_api();
++    if (!api || cmd.empty()) {
++        return;
++    }
++    spdlog::info("[Printing Settings] {}", cmd);
++    const auto token = lifetime_.token();
++    api->execute_gcode(
++        cmd, [this, token]() { token.defer("PrintingSettingsOverlay::kiln_machine_done", [this]() {
++                 query_kiln_machine();
++             }); },
++        [this, token](const MoonrakerError& err) {
++            const std::string message = err.message;
++            token.defer("PrintingSettingsOverlay::kiln_machine_error", [this, message]() {
++                ToastManager::instance().show(ToastSeverity::ERROR, message.c_str(), 5000);
++                query_kiln_machine();
++            });
++        });
++}
++
++void PrintingSettingsOverlay::set_kiln_travel(int index) {
++    send_kiln_machine(kiln_travel_command_for(index));
++}
++
++void PrintingSettingsOverlay::set_kiln_board_fan(int index) {
++    send_kiln_machine(kiln_board_fan_command_for(index));
++}
++
++void PrintingSettingsOverlay::test_kiln_board_fan() {
++    ToastManager::instance().show(
++        ToastSeverity::INFO,
++        fmt::format(fmt::runtime(lv_tr("The board fan runs for {} s")), kiln_machine::kFanTestSeconds)
++            .c_str(),
++        3000);
++    send_kiln_machine(kiln_machine::fan_test_command(kiln_machine::kFanTestSeconds));
+ }
+ 
+ } // namespace helix::settings
+diff --git a/tests/unit/test_kiln_machine_settings.cpp b/tests/unit/test_kiln_machine_settings.cpp
+new file mode 100644
+index 0000000..616e35a
+--- /dev/null
++++ b/tests/unit/test_kiln_machine_settings.cpp
+@@ -0,0 +1,68 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++// Kiln OS's travel speed and board fan settings (kiln_machine_settings.h): the
++// status the Printing page reads, the choices it offers and the lines it sends.
++
++#include "kiln_machine_settings.h"
++
++#include <vector>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix::kiln_machine;
++using nlohmann::json;
++
++TEST_CASE("kiln_machine status: both modules' fields", "[kiln_machine]") {
++    const json status = {
++        {"kiln_travel",
++         {{"speed", 350.0}, {"feedrate", 21000.0}, {"default", 600.0}, {"min_speed", 100.0},
++          {"max_speed", 600.0}}},
++        {"kiln_board_fan",
++         {{"speed", 70.0}, {"default", 100.0}, {"min_speed", 50.0}, {"fan", "board_fan"},
++          {"testing", true}}}};
++    const auto s = parse_status(status);
++    CHECK(s.travel_loaded);
++    CHECK(s.travel_speed == 350.0);
++    CHECK(s.travel_min == 100.0);
++    CHECK(s.travel_max == 600.0);
++    CHECK(s.fan_loaded);
++    CHECK(s.fan_speed == 70.0);
++    CHECK(s.fan_min == 50.0);
++    CHECK(s.fan_testing);
++}
++
++TEST_CASE("kiln_machine status: a module missing is not loaded", "[kiln_machine]") {
++    const auto s = parse_status(json{{"kiln_travel", {{"speed", 600.0}}}});
++    CHECK(s.travel_loaded);
++    CHECK_FALSE(s.fan_loaded);
++    CHECK_FALSE(s.fan_testing);
++    CHECK_FALSE(parse_status(json::object()).travel_loaded);
++}
++
++TEST_CASE("kiln_machine choices: travel every 50 mm/s, fan every 10 %", "[kiln_machine]") {
++    CHECK(travel_choices(100., 600.) ==
++          std::vector<int>{100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600});
++    CHECK(fan_choices(50.) == std::vector<int>{50, 60, 70, 80, 90, 100});
++    // Ends off the step are offered too
++    CHECK(travel_choices(120., 430.) == std::vector<int>{120, 150, 200, 250, 300, 350, 400, 430});
++    CHECK(fan_choices(45.) == std::vector<int>{45, 50, 60, 70, 80, 90, 100});
++    CHECK(fan_choices(100.) == std::vector<int>{100});
++    CHECK(travel_choices(600., 100.).empty());
++}
++
++TEST_CASE("kiln_machine options and the nearest choice", "[kiln_machine]") {
++    const std::vector<int> fan = {50, 60, 70, 80, 90, 100};
++    CHECK(options_text(fan, "%") == "50 %\n60 %\n70 %\n80 %\n90 %\n100 %");
++    CHECK(options_text({}, "%").empty());
++    CHECK(nearest_index(fan, 100.) == 5);
++    CHECK(nearest_index(fan, 50.) == 0);
++    CHECK(nearest_index(fan, 74.) == 2);
++    CHECK(nearest_index(fan, 30.) == 0);
++    CHECK(nearest_index({}, 70.) == 0);
++}
++
++TEST_CASE("kiln_machine commands", "[kiln_machine]") {
++    CHECK(travel_command(350) == "SET_TRAVEL_SPEED SPEED=350");
++    CHECK(fan_command(60) == "SET_BOARD_FAN SPEED=60");
++    CHECK(fan_test_command(kFanTestSeconds) == "SET_BOARD_FAN TEST=10");
++}
+diff --git a/ui_xml/settings_printing_overlay.xml b/ui_xml/settings_printing_overlay.xml
+index cc694e0..590b014 100644
+--- a/ui_xml/settings_printing_overlay.xml
++++ b/ui_xml/settings_printing_overlay.xml
+@@ -34,6 +34,28 @@
+                             callback="on_purge_box_clicked">
+           <bind_flag_if_eq subject="settings_show_purge_box" flag="hidden" ref_value="0"/>
+         </setting_action_row>
++        <!-- Kiln OS: the printer's own travel speed and the main board fan's speed, on a
++             printer with Kiln's kiln_travel / kiln_board_fan modules (the Creator 5) -->
++        <setting_dropdown_row name="row_kiln_travel_speed"
++                              label="Travel Speed" icon="speed"
++                              description="How fast the printer moves between places: tool changes, the purge spot, parking. A print's own moves keep the slicer's speeds"
++                              bind_options="kiln_travel_options" bind_selected="kiln_travel_selected"
++                              callback="on_kiln_travel_changed">
++          <bind_flag_if_eq subject="settings_show_kiln_travel" flag="hidden" ref_value="0"/>
++        </setting_dropdown_row>
++        <setting_dropdown_row name="row_kiln_board_fan"
++                              label="Board Fan Speed" icon="fan"
++                              description="How fast the main board's fan runs while the motors or a heater are on"
++                              bind_options="kiln_board_fan_options" bind_selected="kiln_board_fan_selected"
++                              callback="on_kiln_board_fan_changed">
++          <bind_flag_if_eq subject="settings_show_kiln_board_fan" flag="hidden" ref_value="0"/>
++        </setting_dropdown_row>
++        <setting_action_row name="row_kiln_board_fan_test"
++                            label="Test Board Fan" icon="fan"
++                            description="Runs the board fan for 10 s at this speed, even with the printer idle"
++                            chevron="false" callback="on_kiln_board_fan_test_clicked">
++          <bind_flag_if_eq subject="settings_show_kiln_board_fan" flag="hidden" ref_value="0"/>
++        </setting_action_row>
+         <!-- RETRACTION SETTINGS (conditional) -->
+         <lv_obj name="container_firmware_retraction" width="100%" style_pad_all="0" scrollable="false">
+           <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
