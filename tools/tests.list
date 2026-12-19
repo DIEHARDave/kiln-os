@@ -14,6 +14,7 @@ test_klipper_mk.py          all
 test_klipper_install.py     all
 test_kiln_device.py         all
 test_make_defconfig.py      all
+test_make_logo.py           all
 test_check_patch_order.py   all
 test_bootloader_epoch.py    all
 # The stock-files manifests' tool (docs/stock-files.md)
@@ -123,6 +124,7 @@ test_bootloader_notice.sh      -
 test_builder_tools.sh          -
 test_camera_conf.sh            -
 test_config_templates.sh       -
+test_cut_calibrate.py          -
 test_fb_show.sh                -
 test_ff_decrypt.sh             -
 test_flash_tools.py            -
@@ -182,6 +184,7 @@ test_recovery.sh               -
 test_recovery_lang.sh          -
 test_recovery_memrecord.sh     -
 test_recovery_pins.sh          -
+test_recovery_sizes.sh         -
 test_release_process.py        -
 test_restore_stock.sh          -
 test_return_stock.sh           -

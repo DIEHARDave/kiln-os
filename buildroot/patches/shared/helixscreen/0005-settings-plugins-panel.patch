@@ -18,7 +18,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 30cf83c56d..b4848d447a 100644
+index d357902ac1..7509438cc1 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -161,6 +161,8 @@ class SettingsPanel : public PanelBase {
@@ -181,11 +181,11 @@ index 0000000000..d6a30416d7
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d30c1324ef..d6c71111e3 100644
+index 00b7ff5b7f..6cb31b52d5 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1849,6 +1849,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
-             {"retract_length", "retract_speed", "unretract_extra_length", "unretract_speed"});
+@@ -1866,6 +1866,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+         subscription_objects[idle_timer->status_object] = json::array({"enabled", "timeout"});
      }
  
 +    // AD5X plugins (ui_settings_ad5x_plugins.cpp): the job and the plugin

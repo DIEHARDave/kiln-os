@@ -415,7 +415,7 @@ index 4e78d8839b..f8d1f9b802 100644
   * Set wizard title
   *
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index da1881ca3d..b7560032df 100644
+index d27c2f17d1..201d8edbbe 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -157,7 +157,10 @@
@@ -680,10 +680,10 @@ index 397bf20cfb..e4af190d06 100644
      nav_observer_.reset();
      breakpoint_observer_.reset();
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index edf4db924c..a89805c23e 100644
+index 5d20953ff2..8e6622bff1 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -612,6 +612,14 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+@@ -610,6 +610,14 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
          }
      }
  
@@ -698,7 +698,7 @@ index edf4db924c..a89805c23e 100644
      const int step_idx = static_cast<int>(step);
      // The setup funnel follows full runs; a targeted reconfiguration is not one.
      if (g_step_subset.empty()) {
-@@ -927,6 +935,8 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
+@@ -919,6 +927,8 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
  // completion-mode specific and remain in ui_wizard_complete().
  static void dismiss_wizard_container() {
      ui_wizard_cleanup_current_screen();
@@ -707,7 +707,7 @@ index edf4db924c..a89805c23e 100644
  
      // Dismiss any on-screen keyboard left over from wizard text inputs
      // (prevents stale textarea focus from wizard_connection step)
-@@ -1305,3 +1315,31 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1295,3 +1305,31 @@ static void on_next_clicked(lv_event_t* e) {
      schedule_navigate_to_step(*next);
      spdlog::debug("[Wizard] Next button clicked, step: {}", helix::wizard::to_string(*next));
  }

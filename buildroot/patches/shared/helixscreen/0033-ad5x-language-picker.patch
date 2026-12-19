@@ -17,27 +17,35 @@ of a saved one follows it; patch 0104 also saves it as English at start.
 ---
 
 diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
-index b4df7d8fe7..2a65237373 100644
+index 0d68dde396..2a65237373 100644
 --- a/src/settings/system_settings_manager.cpp
 +++ b/src/settings/system_settings_manager.cpp
-@@ -49,22 +49,12 @@ static int spdlog_level_to_index(spdlog::level::level_enum level) {
+@@ -12,7 +12,6 @@
+ #include "logging_init.h"
+ #include "lvgl.h"
+ #include "printer_capabilities_state.h"
+-#include "printer_print_state.h"
+ #include "printer_state.h"
+ #include "settings_manager.h"
+ #include "spdlog/spdlog.h"
+@@ -50,22 +49,12 @@ static int spdlog_level_to_index(spdlog::level::level_enum level) {
  }
  
  // Language options - codes and display names
--// Order: en, en-GB, de, fr, es, ru, pt, it, pl, tr, nl, zh, ja (indices 0-12). A regional
+-// Order: en, en-GB, de, fr, es, ru, pt, it, pl, tr, nl, zh, ja, ko (indices 0-13). A regional
 -// variant sits right after its base language and is named in it ("English (UK)").
--// The CJK pair comes last so the ESP32 firmware (HELIX_HAS_CJK=0) drops it by
+-// The CJK trio comes last so the ESP32 firmware (HELIX_HAS_CJK=0) drops it by
 -// shortening the list, and every other index keeps its meaning: it ships no CJK
--// font and no ja/zh pack (scripts/esp32_stage_assets.py, CJK_LOCALES). A saved
--// zh/ja there reads as English. Settings store the code, so an index is
+-// font and no zh/ja/ko pack (scripts/esp32_stage_assets.py, CJK_LOCALES). A saved
+-// zh/ja/ko there reads as English. Settings store the code, so an index is
 -// never persisted.
 -static const char* kLanguageCodes[] = {"en", "en-GB", "de", "fr", "es", "ru", "pt",
--                                       "it", "pl",    "tr", "nl", "zh", "ja"};
--static const int kLanguageCount = HELIX_HAS_CJK ? 13 : 11;
+-                                       "it", "pl",    "tr", "nl", "zh", "ja", "ko"};
+-static const int kLanguageCount = HELIX_HAS_CJK ? 14 : 11;
 -static const char* kLanguageOptionsText =
 -    HELIX_HAS_CJK
 -        ? "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
--          "\nPolski\nTürkçe\nNederlands\n中文\n日本語"
+-          "\nPolski\nTürkçe\nNederlands\n中文\n日本語\n한국어"
 -        : "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
 -          "\nPolski\nTürkçe\nNederlands";
 +// Order: en, ru. Kiln OS ships only these two packs (image space); the other
@@ -49,11 +57,26 @@ index b4df7d8fe7..2a65237373 100644
  
  using settings::Scope;
  // Row order is SystemSettingsManager::Key.
+@@ -237,7 +226,6 @@ void SystemSettingsManager::set_language(const std::string& lang) {
+     // Subject strings translated when they were written re-render here
+     UpdateChecker::instance().on_language_changed();
+     get_printer_state().capabilities_state().on_language_changed();
+-    get_printer_state().print_state().on_language_changed();
+ 
+     // 3. Update locale formatting tables
+     helix::locale::locale_set_language(lang);
 diff --git a/src/ui/wizard/ui_wizard_language_chooser.cpp b/src/ui/wizard/ui_wizard_language_chooser.cpp
-index d56d347d16..0431c7a3b4 100644
+index 2b46581244..0431c7a3b4 100644
 --- a/src/ui/wizard/ui_wizard_language_chooser.cpp
 +++ b/src/ui/wizard/ui_wizard_language_chooser.cpp
-@@ -35,19 +35,9 @@ extern helix::Subject connection_test_passed;
+@@ -28,25 +28,16 @@ using namespace helix;
+ // External subject for enabling/disabling Next button
+ extern helix::Subject connection_test_passed;
+ 
++// ============================================================================
+ // Welcome Translations
++// ============================================================================
+ 
  // Welcome text in each supported language (cycles during animation)
  static const char* kWelcomeTranslations[] = {
      "Welcome!",          // en
@@ -68,14 +91,104 @@ index d56d347d16..0431c7a3b4 100644
 -    "Welkom!",           // nl
 -    "欢迎！",            // zh
 -    "ようこそ！",        // ja
+-    "환영합니다!",       // ko
  };
--static constexpr int kWelcomeCount = 12;
+-static constexpr int kWelcomeCount = 13;
 +static constexpr int kWelcomeCount = 2;
  
  // Timer period for cycling welcome text
  static constexpr uint32_t kWelcomeCycleMs = 2500;
+@@ -99,7 +90,9 @@ static void welcome_header_font_observer_cb(lv_observer_t* observer, lv_subject_
+         LV_PART_MAIN);
+ }
+ 
++// ============================================================================
+ // Global Instance
++// ============================================================================
+ 
+ // Flag to force language step to show (for visual testing)
+ static bool g_force_language_step = false;
+@@ -115,7 +108,9 @@ WizardLanguageChooserStep* get_wizard_language_chooser_step() {
+     return &helix::lazy_global<WizardLanguageChooserStep>("WizardLanguageChooserStep");
+ }
+ 
++// ============================================================================
+ // Constructor / Destructor
++// ============================================================================
+ 
+ WizardLanguageChooserStep::WizardLanguageChooserStep() {
+     spdlog::debug("[{}] Instance created", get_name());
+@@ -127,7 +122,10 @@ WizardLanguageChooserStep::~WizardLanguageChooserStep() {
+     screen_root_ = nullptr;
+ }
+ 
++// ============================================================================
++// ============================================================================
+ // Subject Initialization
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::init_subjects() {
+     if (subjects_initialized_) {
+@@ -148,7 +146,9 @@ void WizardLanguageChooserStep::init_subjects() {
+     spdlog::debug("[{}] Subjects initialized", get_name());
+ }
+ 
++// ============================================================================
+ // Callback Registration
++// ============================================================================
+ 
+ static void on_language_selected(lv_event_t* e) {
+     // Get the language index from user_data (set in XML via event_cb user_data attribute)
+@@ -194,7 +194,9 @@ void WizardLanguageChooserStep::register_callbacks() {
+     lv_xml_register_event_cb(nullptr, "on_language_selected", on_language_selected);
+ }
+ 
++// ============================================================================
+ // Welcome Text Cycling
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::cycle_timer_cb(lv_timer_t* timer) {
+     WizardLanguageChooserStep* step =
+@@ -278,7 +280,9 @@ void WizardLanguageChooserStep::animate_crossfade(const char* new_text) {
+     lv_anim_start(&fade_out);
+ }
+ 
++// ============================================================================
+ // Screen Creation
++// ============================================================================
+ 
+ lv_obj_t* WizardLanguageChooserStep::create(lv_obj_t* parent) {
+     spdlog::debug("[{}] Creating language chooser screen", get_name());
+@@ -323,7 +327,9 @@ lv_obj_t* WizardLanguageChooserStep::create(lv_obj_t* parent) {
+     return screen_root_;
+ }
+ 
++// ============================================================================
+ // Cleanup
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::cleanup() {
+     spdlog::debug("[{}] Cleaning up resources", get_name());
+@@ -350,13 +356,17 @@ void WizardLanguageChooserStep::cleanup() {
+     spdlog::debug("[{}] Cleanup complete", get_name());
+ }
+ 
++// ============================================================================
+ // Validation
++// ============================================================================
+ 
+ bool WizardLanguageChooserStep::is_validated() const {
+     return language_selected_;
+ }
+ 
++// ============================================================================
+ // Skip Logic
++// ============================================================================
+ 
+ bool WizardLanguageChooserStep::should_skip() const {
+     // Force show if explicitly requested (for visual testing with --wizard-step 1)
 diff --git a/ui_xml/wizard_language_chooser.xml b/ui_xml/wizard_language_chooser.xml
-index 59f913e866..1ca73625ed 100644
+index 6d5d39cdb9..d894bc1343 100644
 --- a/ui_xml/wizard_language_chooser.xml
 +++ b/ui_xml/wizard_language_chooser.xml
 @@ -42,124 +42,14 @@
@@ -204,4 +317,4 @@ index 59f913e866..1ca73625ed 100644
 +          <event_cb trigger="clicked" callback="on_language_selected" user_data="1"/>
          </lv_button>
  
-       </lv_obj>
+         <lv_button name="lang_item_ko"

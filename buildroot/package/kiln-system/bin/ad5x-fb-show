@@ -3,15 +3,22 @@
 
 usage: ad5x-fb-show IMAGE [FBDEV [SYSFS_DIR]]
 
-IMAGE (JPEG or PNG) is scaled to the panel's 800x480 and written to the
-first frame of FBDEV (default /dev/fb0) in one write. The format comes from
+IMAGE (JPEG or PNG) is scaled to the panel's size and written to the
+first frame of FBDEV (default /dev/fb0) in one write. The size is the
+framebuffer's own (FBIOGET_VSCREENINFO: xres x yres, e.g. 800x480 on the
+AD5X, 480x272 or 1024x600 elsewhere); when FBDEV answers no such question
+(not a framebuffer: the tests' file), the AD5X's 800x480. A picture of
+another shape is stretched to it, as on the AD5X. The format comes from
 SYSFS_DIR (default /sys/class/graphics/<name of FBDEV>):
   bits_per_pixel 32  XRGB8888 (6.6 kernel)
   bits_per_pixel 16  RGB565, little-endian (7.3 kernel since patch 0078)
-  stride             bytes per line; a stride wider than 800 pixels gets
+  stride             bytes per line; a stride wider than the panel gets
                      zero padding at the end of each line.
-Any other depth, a stride too narrow for 800 pixels, or no sysfs files:
-nothing is written, the reason goes to stderr and the exit code is 1.
+Any other depth, a stride too narrow for the panel, a landscape picture on
+a portrait panel or the other way round (a panel turned in its screen, as
+the Creator 5's 480x800: its logo is drawn turned by make_logo.py
+--raw-turned instead), or no sysfs files: nothing is written, the reason
+goes to stderr and the exit code is 1.
 
 Used by S07ad5x-board (boot logo) and ad5x-mcu (board update screens) on
 Kiln's kernels; the stock kernel draws with cmd_jpeg_display instead.
@@ -20,9 +27,13 @@ tools/make_logo.py --raw packs S02ad5x-logo's pre-rendered frames with
 frame() below. Not used by the recovery OS.
 """
 import os
+import struct
 import sys
 
-W, H = 800, 480
+W, H = 800, 480     # the AD5X's panel: the size when FBDEV can't say
+
+FBIOGET_VSCREENINFO = 0x4600
+VSCREENINFO_LEN = 160   # struct fb_var_screeninfo: 40 32-bit fields
 
 
 def fail(msg):
@@ -53,6 +64,25 @@ def rgb565(im):
     return Image.merge("LA", (lo, hi)).tobytes()
 
 
+def fb_size(fb):
+    """FBDEV's visible size (xres, yres) from FBIOGET_VSCREENINFO, or None
+    when it isn't a framebuffer (or can't be opened)."""
+    import fcntl
+    import stat
+    # Only a character device answers the ioctl; opening anything else
+    # (a FIFO standing in for fb0 in the tests) could block for ever
+    try:
+        if not stat.S_ISCHR(os.stat(fb).st_mode):
+            return None
+        with open(fb, "rb", buffering=0) as f:
+            info = fcntl.ioctl(f.fileno(), FBIOGET_VSCREENINFO,
+                               bytes(VSCREENINFO_LEN))
+    except OSError:
+        return None
+    w, h = struct.unpack_from("II", info)
+    return (w, h) if w and h else None
+
+
 def pack(im, bpp):
     """An RGB image's pixels at bpp, line after line, no padding."""
     if bpp == 32:
@@ -63,11 +93,13 @@ def pack(im, bpp):
 
 
 def frame(im, bpp, stride):
-    """The first frame's bytes for an 800x480 RGB image."""
+    """The first frame's bytes for an RGB image the panel's size (800x480
+    on the AD5X)."""
     data = pack(im, bpp)
-    line = W * bpp // 8
+    line = im.width * bpp // 8
     if stride < line:
-        raise ValueError("stride %d is less than %d pixels (%d bytes)" % (stride, W, line))
+        raise ValueError("stride %d is less than %d pixels (%d bytes)"
+                         % (stride, im.width, line))
     if stride > line:
         pad = bytes(stride - line)
         data = b"".join(data[i:i + line] + pad for i in range(0, len(data), line))
@@ -88,13 +120,19 @@ def main(argv):
         fail("no framebuffer format in %s (%s): nothing written" % (sysdir, e))
     if bpp not in (16, 32):
         fail("%s: %d bits per pixel not supported: nothing written" % (fb, bpp))
-    if stride < W * bpp // 8:
-        fail("%s: stride %d is less than %d pixels: nothing written" % (fb, stride, W))
+    w, h = fb_size(fb) or (W, H)
+    if stride < w * bpp // 8:
+        fail("%s: stride %d is less than %d pixels: nothing written"
+             % (fb, stride, w))
     from PIL import Image
     try:
         im = Image.open(img).convert("RGB")
-        if im.size != (W, H):
-            im = im.resize((W, H))
+        if (im.width != im.height and w != h
+                and (im.width > im.height) != (w > h)):
+            fail("%s: %dx%d panel, %dx%d picture: one is turned, "
+                 "nothing written" % (fb, w, h, im.width, im.height))
+        if im.size != (w, h):
+            im = im.resize((w, h))
         data = frame(im, bpp, stride)
     except (OSError, ValueError) as e:
         fail("%s: %s: nothing written" % (img, e))

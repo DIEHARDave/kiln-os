@@ -14,10 +14,10 @@ and watchdog links too.
 ---
 
 diff --git a/lv_conf.h b/lv_conf.h
-index b6cb165eb7..788d0d32dd 100644
+index ca7de9f84d..a0e5aaafe3 100644
 --- a/lv_conf.h
 +++ b/lv_conf.h
-@@ -1790,8 +1790,11 @@
+@@ -1791,8 +1791,11 @@
  #endif
  
  /** Read pointer, touch and keyboard input through libinput, which must be available in the build. */

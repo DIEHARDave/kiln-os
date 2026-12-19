@@ -277,11 +277,11 @@ index 63cd4b8829..35d37e1503 100644
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index edd171ca7e..404c172dac 100644
+index 4b1fb33eb8..a4f4508d32 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1895,6 +1895,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
-             {"retract_length", "retract_speed", "unretract_extra_length", "unretract_speed"});
+@@ -1912,6 +1912,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+         subscription_objects[idle_timer->status_object] = json::array({"enabled", "timeout"});
      }
  
 +    // AD5X setup wizard steps (ui_wizard_ad5x_setup.cpp) read the whole object:

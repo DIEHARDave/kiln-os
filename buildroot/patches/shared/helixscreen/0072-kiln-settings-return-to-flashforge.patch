@@ -484,10 +484,10 @@ index 372cab10dd..4276a62d00 100644
 +    process_lvgl(5);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 8020c1e0bf..9d580224d2 100644
+index b6f2624105..d304a1e102 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7264,6 +7264,7 @@ translations:
+@@ -7444,6 +7444,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
    'Can''t boot into recovery: {}': 'Can''t boot into recovery: {}'
    'Can''t calibrate now': 'Can''t calibrate now'
@@ -495,7 +495,7 @@ index 8020c1e0bf..9d580224d2 100644
    'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
    'Changing filament': 'Changing filament'
    'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
-@@ -7373,9 +7374,12 @@ translations:
+@@ -7553,9 +7554,12 @@ translations:
    'Purge box': 'Purge box'
    'Remove {}?': 'Remove {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)'
@@ -508,7 +508,7 @@ index 8020c1e0bf..9d580224d2 100644
    'Run Again': 'Run Again'
    'Run Setup Wizard': 'Run Setup Wizard'
    'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)'
-@@ -7419,6 +7423,7 @@ translations:
+@@ -7599,6 +7603,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -517,10 +517,10 @@ index 8020c1e0bf..9d580224d2 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 849b07b136..b5145aa658 100644
+index d756891293..b543d7d3e4 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2740,9 +2740,12 @@ translations:
+@@ -2800,9 +2800,12 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -533,7 +533,7 @@ index 849b07b136..b5145aa658 100644
    IFS driver failure: Неисправность драйвера IFS
    IFS updates without polling: 'Обновления IFS без опроса'
    'IFS: loading': "IFS: загрузка"
-@@ -4780,6 +4783,7 @@ translations:
+@@ -4876,6 +4879,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
@@ -541,7 +541,7 @@ index 849b07b136..b5145aa658 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
-@@ -7499,6 +7503,7 @@ translations:
+@@ -7679,6 +7683,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
    'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
    'Can''t calibrate now': 'Сейчас калибровка невозможна'

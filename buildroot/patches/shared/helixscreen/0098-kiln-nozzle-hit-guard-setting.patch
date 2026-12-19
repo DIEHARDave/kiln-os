@@ -248,10 +248,10 @@ index b7f3bb0482..ecd99ae59a 100644
  };
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e6e8d9c67a..e0a39fec4d 100644
+index ec33fb500b..eb55c8758b 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1908,6 +1908,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1925,6 +1925,17 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -270,7 +270,7 @@ index e6e8d9c67a..e0a39fec4d 100644
      // Other variables on these macros (slicer args, profile names, etc.) are
      // irrelevant to the start-detection logic.
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index 8ae8aa2db8..b5c72edef1 100644
+index b998cacc51..9bf62cef1e 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -11,6 +11,7 @@
@@ -281,7 +281,7 @@ index 8ae8aa2db8..b5c72edef1 100644
  #include "ui_wizard.h"
  
  #include "app_globals.h"
-@@ -182,6 +183,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
+@@ -190,6 +191,13 @@ void ad5x_log_watch_step(DiscoveryContext& ctx) {
      ad5x_log::model().attach(&ctx.api, ctx.status);
  }
  
@@ -295,9 +295,9 @@ index 8ae8aa2db8..b5c72edef1 100644
  constexpr DiscoveryStep kTailSteps[] = {
      {"update_checker_connected", false, update_checker_connected_step, nullptr},
      {"about_print_hours", false, about_print_hours_step, nullptr},
-@@ -199,6 +207,7 @@ constexpr DiscoveryStep kTailSteps[] = {
-     {"remote_screen_webcam", false, remote_screen_webcam_step, nullptr},
+@@ -208,6 +216,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
+     {"chamber_light_sleep", false, chamber_light_sleep_step, nullptr},
      {"ad5x_log_watch", false, ad5x_log_watch_step, nullptr},
 +    {"ad5x_nozzle_guard_watch", false, ad5x_nozzle_guard_watch_step, nullptr},
  };
@@ -814,12 +814,12 @@ index 0000000000..a396f41b89
 +
 +} // namespace helix::ad5x_nozzle_guard
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 8846c54941..4342fa2c1f 100644
+index 34ccff33e0..63d3b04124 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
-@@ -166,6 +166,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
-         "remote_screen_webcam",
+@@ -168,6 +168,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
          "manual_probe_autoopen",
+         "chamber_light_sleep",
          "ad5x_log_watch",
 +        "ad5x_nozzle_guard_watch",
      };
@@ -1024,10 +1024,10 @@ index 0000000000..08951c893f
 +    }
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 2e9ababcb0..bb7cbca9b4 100644
+index 1137582e36..a989f8d23e 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7587,3 +7587,13 @@ translations:
+@@ -7767,3 +7767,13 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.'
@@ -1042,10 +1042,10 @@ index 2e9ababcb0..bb7cbca9b4 100644
 +  'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
 +  'the nozzle-hit guard': 'the nozzle-hit guard'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 1dfdd03624..797a48c3e5 100644
+index 9089abfcbb..8808a73784 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2208,6 +2208,17 @@ translations:
+@@ -2253,6 +2253,17 @@ translations:
    'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
    # Kiln OS: switching on a plugin that runs code as root (patch 0097)
    'This plugin runs some of its code as root, the system''s administrator account, for example to set up USB devices. Turn it on only if you trust where it comes from. Klipper restarts.': 'Часть кода этого плагина выполняется от имени root, учётной записи администратора системы, например для настройки USB-устройств. Включайте его, только если доверяете его источнику. Klipper перезапустится.'

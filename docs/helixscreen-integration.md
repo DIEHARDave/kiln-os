@@ -4,7 +4,7 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-alpha.12 with its patches on every printer; the
+now runs HelixScreen v1.2.0-beta.1 with its patches on every printer; the
 sections below keep the state of the day they were written.
 
 Sources (read 2026-10-15):
@@ -24,7 +24,7 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 ## Our patches
 
 `buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
-HelixScreen v1.2.0-alpha.12 (the shared folder first; `buildroot/patches/README.md`): 109
+HelixScreen v1.2.0-beta.1 (the shared folder first; `buildroot/patches/README.md`): 109
 patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
 for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
 Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
@@ -77,6 +77,31 @@ namespace `helix::config::detail`), and the Kiln files that used
 `printer_state.h` for the domain states upstream now only declares there.
 The image installs the compact language packs upstream loads since
 alpha.12 (`_keys.hxtr` and `ru.hxtr`) in place of `en.xml`/`ru.xml`.
+
+The move to v1.2.0-beta.1 (2026-12-19) dropped none and replaced none;
+every patch file is refreshed on it. Reworked for upstream's changes:
+0005 and 0001 (their `ad5x_plugins` and `ad5x_setup` subscriptions sit
+beside upstream's new idle light timer subscription), 0049 and 0010 (the
+`ad5x_log_watch` and `ad5x_refill_watch` discovery steps run after
+upstream's new `chamber_light_sleep` step), 0033 and 0042 (Korean, new
+upstream, stays off the picker), 0064 (the lock also keeps the + Add page
+tile from opening upstream's new layout picker), 0011 (the seed's
+`revision` joins upstream's layout template in the layout signature; the
+seed's copies of the other grids follow upstream's new defaults (small
+10x10, the 16x10 grids, the tool changer variants); the print status
+tile's `show_temps` is read in upstream's new `set_config` beside its idle
+tips, and kept when the tile's idle tips switch saves its config; the seed
+turns the idle tips off, since they are English only, and 0035's seed
+revision goes to kiln-3 so an unedited home picks that up),
+0067 (header layout only), 0110 (the IFS status light's wake rides on
+upstream's new firmware sleep reporter in the same callback), and the
+Russian and English YAML of 0030 and 0043 (upstream's new keys kept,
+Kiln's wording where both set a key). 0133 (sorted LVGL and ThorVG
+sources) is still Kiln's: beta.1's Makefile does not sort them.
+`helixscreen.mk` passes the host's `CC` and `CXX` in the environment:
+beta.1's Makefile takes clang++ as its default compiler where the build
+host has one and adds clang-only `-Wno-error` flags, which the MIPS g++
+refuses.
 
 ## 0. Implemented (2026-10-15)
 

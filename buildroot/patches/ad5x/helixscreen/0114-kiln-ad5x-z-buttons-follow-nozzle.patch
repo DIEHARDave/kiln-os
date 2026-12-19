@@ -25,7 +25,7 @@ when the key is absent and that a stored Bed or Auto stays.
 ---
 
 diff --git a/src/settings/settings_manager.cpp b/src/settings/settings_manager.cpp
-index 92bb572691..a00153149c 100644
+index 582e502325..ac0c106ffd 100644
 --- a/src/settings/settings_manager.cpp
 +++ b/src/settings/settings_manager.cpp
 @@ -69,12 +69,24 @@ float jog_distance_default(helix::JogMode mode, bool outer) {
@@ -56,7 +56,7 @@ index 92bb572691..a00153149c 100644
      {"settings_enclosure_style", "enclosure_style", Scope::PerPrinter, false, 0, 0, 2,
       "enclosure_style"},
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index fc377127dd..2ed47bbdd5 100644
+index 736dd33174..5e1b7ebe56 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
 @@ -263,8 +263,14 @@ const std::vector<Row>& rows() {
@@ -76,7 +76,7 @@ index fc377127dd..2ed47bbdd5 100644
           [](int v) { sm().set_z_movement_style(static_cast<ZMovementStyle>(v)); },
           GET(sm().get_z_movement_style), SUBJ(sm().subject_z_movement_style)},
          {"settings_enclosure_style", Mgr::Settings, true, "enclosure_style", false, 0, 0, 2,
-@@ -546,6 +552,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
+@@ -549,6 +555,37 @@ TEST_CASE_METHOD(LVGLTestFixture, "Persisted settings: default when the key is a
      }
  }
  

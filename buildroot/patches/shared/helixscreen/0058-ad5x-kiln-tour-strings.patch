@@ -28,12 +28,12 @@ Kiln per-printer split: 0058-ad5x-kiln-tour.patch's strings, in the shared strin
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index f1adffc98e..cebe27f589 100644
+index ec30130b65..a52619231c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7186,6 +7186,22 @@ translations:
-   NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
-   The plugin didn't say why.: "The plugin didn't say why."
+@@ -7366,6 +7366,22 @@ translations:
+   '• Disabled: ignored until switched back on, and the firmware remembers it.': '• Disabled: ignored until switched back on, and the firmware remembers it.'
+   '• Homing: a homing move is seeking this sensor.': '• Homing: a homing move is seeking this sensor.'
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
 +  # Kiln's tour (patch 0058, tour_steps_kiln.cpp)
 +  'Welcome to Kiln OS': 'Welcome to Kiln OS'
@@ -55,10 +55,10 @@ index f1adffc98e..cebe27f589 100644
    ', not fully settled': ', not fully settled'
    'Ad5xFinish': 'Ad5xFinish'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index c28d5ea601..2381c4b368 100644
+index 9117e257d1..4ed07f046b 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7400,6 +7400,22 @@ translations:
+@@ -7575,6 +7575,22 @@ translations:
    Add to Spoolman: 'Добавить в Spoolman'
    Add to Spoolman & Assign: Добавить в Spoolman и назначить
    'Add to Spoolman + label': 'Добавить в Spoolman + этикетка'

@@ -188,9 +188,9 @@ runs_main_os = false
 [boot.kernel]
 # kernel-ingenic66/build.sh BOARD=creator5: ad5x.config + creator5.config
 # (CONFIG_LOCALVERSION="-c5"), creator5.dts; the release is pinned there
-release = "6.6.164-rt86-c5"
+release = "6.6.165-rt87-c5"
 source = "https://github.com/kilnos-labs/ingenic-sdk-6.6.git"
-source_ref = "3a6ee6b5d13a30e3743120f290b7204a0166ce75"
+source_ref = "db1d5012a9fff2e99d8a2b31bf2c79c3c6621ea4"
 defconfig = "x2600_halley7_linux_defconfig"
 config_fragment = "kernel-ingenic66/ad5x.config + kernel-ingenic66/creator5.config"
 dts = "kernel-ingenic66/creator5.dts"

@@ -54,10 +54,10 @@ index 5aeae9b418..5c124aca63 100644
 +
  } // namespace helix::config::detail
 diff --git a/src/settings/config.cpp b/src/settings/config.cpp
-index d35677d035..ff88b13d9b 100644
+index 92ba408b37..5817b89e09 100644
 --- a/src/settings/config.cpp
 +++ b/src/settings/config.cpp
-@@ -1127,6 +1127,14 @@ void Config::init(const std::string& config_path, LoadPolicy policy) {
+@@ -1135,6 +1135,14 @@ void Config::init(const std::string& config_path, LoadPolicy policy) {
          config_modified = true;
      }
  
@@ -72,7 +72,7 @@ index d35677d035..ff88b13d9b 100644
      // log_level intentionally NOT migrated - absence allows test_mode fallback
  
      // Ensure display section exists with defaults
-@@ -1706,6 +1714,13 @@ std::optional<json> load_preset(const std::string& preset_name, bool report_fail
+@@ -1714,6 +1722,13 @@ std::optional<json> load_preset(const std::string& preset_name, bool report_fail
          }
          return std::nullopt;
      }
@@ -87,10 +87,10 @@ index d35677d035..ff88b13d9b 100644
  }
  
 diff --git a/src/settings/config_migrations.cpp b/src/settings/config_migrations.cpp
-index 1d7118d796..255842290d 100644
+index a2bc7448a9..a92fa5925d 100644
 --- a/src/settings/config_migrations.cpp
 +++ b/src/settings/config_migrations.cpp
-@@ -1719,4 +1719,105 @@ int migrated_scroll_throw(int stored, int platform_default) {
+@@ -1647,4 +1647,105 @@ int migrated_scroll_throw(int stored, int platform_default) {
      return stored == 25 ? platform_default : stored;
  }
  

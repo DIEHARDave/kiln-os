@@ -81,14 +81,13 @@ index 6937a9ffd3..4e36e00c35 100644
      }
      lv_subject_set_int(&named_subject_, unconfigured ? 0 : 1);
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 64cd645a35..e2c1cafcbd 100644
+index a5a7de418e..8ee7965545 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2545,3 +2545,38 @@ TEST_CASE("default_layout: the ad5x seed leaves every other grid as shipped",
-         CHECK(with.disabled == without.disabled);
-     }
+@@ -2647,3 +2647,37 @@ TEST_CASE("default_layout: the ad5x seed turns the print status tile's idle tips
+     CHECK(checked > 0);
  }
-+
+ 
 +// A tile draws its seed label as a translation key (FavoriteMacroWidget), so
 +// the label follows the screen's language only where the catalog has that
 +// key. Without one the tile stays English, as Unload did.

@@ -105,10 +105,10 @@ index 6169a99f61..7f7a43fecc 100644
      // Wizard order. PrinterIdentify leads: the model pick drives the preset that
      // the pickers behind it are collapsed by, so re-running the hardware steps
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index 22f54c92b5..1f6dfa027e 100644
+index 2a32eb1d0f..c2418cff09 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -593,6 +593,113 @@ lv_obj_t* ui_wizard_create_targeted(lv_obj_t* parent, std::vector<helix::wizard:
+@@ -591,6 +591,113 @@ lv_obj_t* ui_wizard_create_targeted(lv_obj_t* parent, std::vector<helix::wizard:
      return root;
  }
  
@@ -222,7 +222,7 @@ index 22f54c92b5..1f6dfa027e 100644
  void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
      using helix::wizard::StepId;
      spdlog::debug("[Wizard] Navigating to step {}", helix::wizard::to_string(step));
-@@ -619,6 +726,12 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
+@@ -617,6 +724,12 @@ void ui_wizard_navigate_to_step(helix::wizard::StepId step) {
          }
      }
  
@@ -235,7 +235,7 @@ index 22f54c92b5..1f6dfa027e 100644
      // Kiln OS: a forced touch step (--wizard-step 0, --calibrate-touch, the
      // hold to calibrate) is forced once: leaving it ends that, before the
      // progress below counts the steps, so later navigation and wizards skip
-@@ -958,6 +1071,10 @@ static void dismiss_wizard_container() {
+@@ -950,6 +1063,10 @@ static void dismiss_wizard_container() {
      ui_wizard_cleanup_current_screen();
      // Kiln OS: the wizard is over, so no touch step stays forced
      force_touch_calibration_step(false);

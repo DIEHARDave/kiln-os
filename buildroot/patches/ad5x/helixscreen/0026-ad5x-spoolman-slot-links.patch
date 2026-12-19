@@ -13,7 +13,7 @@ unlink, so a spool chosen on the screen is not cleared by the plugin.
 ---
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 40f85ac816..023c491e33 100644
+index c4e2d83ca8..bd23db9717 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
 @@ -513,7 +513,7 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,

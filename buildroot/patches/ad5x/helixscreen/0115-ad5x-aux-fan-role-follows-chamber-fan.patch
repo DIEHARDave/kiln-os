@@ -56,7 +56,7 @@ index b3610e08d1..ec47103afe 100644
 +
  } // namespace helix
 diff --git a/src/printer/hardware_role_registry.cpp b/src/printer/hardware_role_registry.cpp
-index 9a94ee7697..58b816dd30 100644
+index 549de37efc..0288cd4fdc 100644
 --- a/src/printer/hardware_role_registry.cpp
 +++ b/src/printer/hardware_role_registry.cpp
 @@ -276,4 +276,27 @@ bool settle_unreported_roles(Config* config, const PrinterDiscovery& hw, const S

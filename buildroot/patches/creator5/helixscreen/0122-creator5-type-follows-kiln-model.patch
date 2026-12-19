@@ -32,7 +32,7 @@ HELIX_KILN_CREATOR5 and the AD5X build never applies the patch.
 ---
 
 diff --git a/include/printer_detector.h b/include/printer_detector.h
-index ba24b50184..6e65fe6197 100644
+index ee8a6f4c8e..caccb49f05 100644
 --- a/include/printer_detector.h
 +++ b/include/printer_detector.h
 @@ -241,6 +241,21 @@ class PrinterDetector {
@@ -75,7 +75,7 @@ index deb1be12f9..fff2c90e60 100644
          configure_timeouts(config);
      }
 diff --git a/src/printer/printer_detector.cpp b/src/printer/printer_detector.cpp
-index 954093185d..919e8e5833 100644
+index 36f60186b7..ada3441c10 100644
 --- a/src/printer/printer_detector.cpp
 +++ b/src/printer/printer_detector.cpp
 @@ -4,6 +4,9 @@
@@ -88,7 +88,7 @@ index 954093185d..919e8e5833 100644
  #include "config.h"
  #include "core/data_root_resolver.h"
  #include "core/error_reporting.h"
-@@ -2104,6 +2107,38 @@ std::string boot_migration_preset(const std::string& base_preset,
+@@ -2078,6 +2081,38 @@ std::string boot_migration_preset(const std::string& base_preset,
  }
  } // namespace
  
@@ -127,7 +127,7 @@ index 954093185d..919e8e5833 100644
  bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discovery,
                                             Config* config) {
      if (!config) {
-@@ -2111,6 +2146,10 @@ bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discov
+@@ -2085,6 +2120,10 @@ bool PrinterDetector::auto_detect_and_save(const helix::PrinterDiscovery& discov
          return false;
      }
  

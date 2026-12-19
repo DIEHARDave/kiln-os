@@ -42,11 +42,11 @@ index f3b961d041..78d750532e 100644
          inventory.store(*config);
          if (!config->save()) {
 diff --git a/src/ui/wizard/ui_wizard_led_select.cpp b/src/ui/wizard/ui_wizard_led_select.cpp
-index 0f1a163e20..aa14d34a19 100644
+index eff4d3e37d..a8473bce8c 100644
 --- a/src/ui/wizard/ui_wizard_led_select.cpp
 +++ b/src/ui/wizard/ui_wizard_led_select.cpp
-@@ -179,20 +179,7 @@ bool WizardLedSelectStep::is_validated() const {
- // ============================================================================
+@@ -162,20 +162,7 @@ bool WizardLedSelectStep::is_validated() const {
+ // Skip Logic
  
  bool WizardLedSelectStep::should_skip() const {
 -    IMoonrakerAPI* api = get_moonraker_api();

@@ -39,12 +39,12 @@ index f48d390920..d2f00570ef 100644
      if (kiln_info_.map_mode.has_value()) {
          sections.push_back(
 diff --git a/src/ui/filament/ui_ams_device_operations_overlay.cpp b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-index 1efd703d71..eb4d6c2aed 100644
+index 5a1998ebb9..e08015bb46 100644
 --- a/src/ui/filament/ui_ams_device_operations_overlay.cpp
 +++ b/src/ui/filament/ui_ams_device_operations_overlay.cpp
-@@ -786,6 +786,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
-     lv_subject_set_int(&can_reset_endless_spool_subject_,
-                        backend->get_endless_spool_capabilities().editable() ? 1 : 0);
+@@ -874,6 +874,19 @@ void AmsDeviceOperationsOverlay::update_from_backend() {
+     lv_subject_set_int(&can_edit_tool_map_subject_, AmsToolMapOverlay::can_edit(*backend) ? 1 : 0);
+ #endif
  
 +    // Kiln OS: on the AD5X IFS the Endless Spool switch is Kiln's auto-refill
 +    // (IFS_AUTO_REFILL ENABLE=, patch 0038), named as in Settings > Filament
@@ -60,8 +60,8 @@ index 1efd703d71..eb4d6c2aed 100644
 +    }
 +
      update_recovery_available();
+     update_statistics_row();
  
-     // Populate section rows
 diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
 index 3421e70cbb..6956630371 100644
 --- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp

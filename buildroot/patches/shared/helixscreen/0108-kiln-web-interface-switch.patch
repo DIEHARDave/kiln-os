@@ -240,7 +240,7 @@ index 2d105c7d91..91efbbcb2c 100644
      /// The Performance row's action: open the Performance overlay.
      void open_performance();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index e0a39fec4d..7c45ef18b2 100644
+index eb55c8758b..8d89ac22d1 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -6,6 +6,7 @@
@@ -251,7 +251,7 @@ index e0a39fec4d..7c45ef18b2 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -1017,6 +1018,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1021,6 +1022,9 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // notice) from kiln_os, on every run like the warnings
          helix::ui::queue_update("kiln_memory::fetch",
                                  []() { helix::kiln_memory::model().fetch(); });
@@ -262,10 +262,10 @@ index e0a39fec4d..7c45ef18b2 100644
      }
  
 diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
-index fed28e2e00..07565b19aa 100644
+index 00ca89022e..135c0c41bb 100644
 --- a/src/application/web_setup_settings.cpp
 +++ b/src/application/web_setup_settings.cpp
-@@ -365,8 +365,6 @@ const std::vector<SettingAction> kActions = {
+@@ -363,8 +363,6 @@ const std::vector<SettingAction> kActions = {
      {"row_date_format", "/display/date_format",
       [](int i) { display().set_date_format(static_cast<DateFormat>(i)); }, nullptr},
      // System
@@ -274,7 +274,7 @@ index fed28e2e00..07565b19aa 100644
      // Updates
      {"row_auto_update_mode", "/update/auto_mode",
       [](int i) { settings::apply_auto_update_mode(i); }, nullptr},
-@@ -376,6 +374,7 @@ const std::vector<SettingAction> kActions = {
+@@ -374,6 +372,7 @@ const std::vector<SettingAction> kActions = {
  
  constexpr const char* kRestart = "needs a restart: the screen asks to restart after it";
  constexpr const char* kSafety = "safety setting: never changed from a browser";
@@ -282,7 +282,7 @@ index fed28e2e00..07565b19aa 100644
  constexpr const char* kPluginFeature =
      "a HelixPrint plugin feature, switched through the plugin and its install state (phase 3)";
  
-@@ -397,6 +396,14 @@ const std::vector<ExcludedRow> kExcluded = {
+@@ -395,6 +394,14 @@ const std::vector<ExcludedRow> kExcluded = {
      {"row_update_channel",
       "picks which builds this printer installs; with Install overnight a browser could put a "
       "Dev build on an unattended printer"},
@@ -297,7 +297,7 @@ index fed28e2e00..07565b19aa 100644
  };
  
  const std::vector<HubPage> kHubPages = {
-@@ -409,6 +416,8 @@ const std::vector<HubPage> kHubPages = {
+@@ -407,6 +414,8 @@ const std::vector<HubPage> kHubPages = {
      {"row_devices", "settings_hardware_overlay"},
      {"row_safety", "settings_safety_overlay"},
      {"row_connection", "settings_connection_overlay"},
@@ -1185,10 +1185,10 @@ index 076b6193e0..def4806f94 100644
      CHECK(other_controls.empty());
      for (const std::string& c : other_controls) {
 diff --git a/translations/en.yml b/translations/en.yml
-index aa0539b6bf..796db16bad 100644
+index 8c7a88e8a7..0f706ef5f1 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7635,3 +7635,9 @@ translations:
+@@ -7815,3 +7815,9 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Advanced settings'
@@ -1199,10 +1199,10 @@ index aa0539b6bf..796db16bad 100644
 +  'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
 +  'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index ea5973bb21..1f633f2464 100644
+index 213d98f803..df8069dedb 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2253,6 +2253,12 @@ translations:
+@@ -2298,6 +2298,12 @@ translations:
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'
    # Kiln OS: Settings > Advanced settings (patch 0107)
    'Advanced settings': 'Расширенные настройки'

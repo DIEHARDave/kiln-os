@@ -44,7 +44,7 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  6 files changed, 112 insertions(+), 6 deletions(-)
 
 diff --git a/include/print_eta_estimator.h b/include/print_eta_estimator.h
-index 8831b42..e9c6501 100644
+index 8831b42f45..e9c65017e0 100644
 --- a/include/print_eta_estimator.h
 +++ b/include/print_eta_estimator.h
 @@ -38,6 +38,10 @@ struct PrintEtaInputs {
@@ -69,10 +69,10 @@ index 8831b42..e9c6501 100644
                                                       int mark_duration_s, double mark_pct,
                                                       double mark_file_fraction);
 diff --git a/include/printer_print_state.h b/include/printer_print_state.h
-index acae7ec..fbe9c0b 100644
+index 57e7ced0d4..f2cc6f6448 100644
 --- a/include/printer_print_state.h
 +++ b/include/printer_print_state.h
-@@ -1553,12 +1553,14 @@ class PrinterPrintState {
+@@ -1586,12 +1586,14 @@ class PrinterPrintState {
      // Share of the job's work in excluded objects, fed to eta_estimator_.
      double excluded_work_share_ = 0.0;
  
@@ -91,7 +91,7 @@ index acae7ec..fbe9c0b 100644
      EtaPrepEnd eta_prep_end_;
  
 diff --git a/src/print/print_eta_estimator.cpp b/src/print/print_eta_estimator.cpp
-index 7f6f381..993d6a9 100644
+index 7f6f381efe..993d6a93ef 100644
 --- a/src/print/print_eta_estimator.cpp
 +++ b/src/print/print_eta_estimator.cpp
 @@ -55,6 +55,18 @@ double PrintEtaEstimator::progress_fraction(const PrintEtaInputs& in) {
@@ -114,10 +114,10 @@ index 7f6f381..993d6a9 100644
      // only the byte position is: display_status reads bytes while M73 has
      // lapsed and the slicer's time percent once it is fresh. Klipper never
 diff --git a/src/printer/printer_print_state.cpp b/src/printer/printer_print_state.cpp
-index 762ba45..a9cba80 100644
+index 28c23c43f4..6aabab63a9 100644
 --- a/src/printer/printer_print_state.cpp
 +++ b/src/printer/printer_print_state.cpp
-@@ -1169,8 +1169,18 @@ void PrinterPrintState::publish_lifecycle_state() {
+@@ -1176,8 +1176,18 @@ void PrinterPrintState::publish_lifecycle_state() {
          derived == static_cast<int>(PrintState::Printing)) {
          eta_prep_end_.clock_s = lv_subject_get_int(&print_duration_);
          eta_prep_end_.file_fraction = file_progress_fraction_;
@@ -139,7 +139,7 @@ index 762ba45..a9cba80 100644
  
      if (current != derived) {
 diff --git a/src/printer/printer_print_state_status.cpp b/src/printer/printer_print_state_status.cpp
-index caa036c..26a84f3 100644
+index caa036cd98..26a84f3cce 100644
 --- a/src/printer/printer_print_state_status.cpp
 +++ b/src/printer/printer_print_state_status.cpp
 @@ -442,6 +442,7 @@ PrintEtaInputs PrinterPrintState::eta_inputs() {
@@ -151,7 +151,7 @@ index caa036c..26a84f3 100644
      in.preprint_remaining_s = lv_subject_get_int(&preprint_remaining_);
      in.excluded_share = excluded_work_share_;
 diff --git a/tests/unit/test_print_eta_estimator.cpp b/tests/unit/test_print_eta_estimator.cpp
-index 578e698..69ad4df 100644
+index 578e6986e4..69ad4df4d3 100644
 --- a/tests/unit/test_print_eta_estimator.cpp
 +++ b/tests/unit/test_print_eta_estimator.cpp
 @@ -454,6 +454,50 @@ TEST_CASE("ETA: a sliver of progress past preparation leaves the rate uncorrecte

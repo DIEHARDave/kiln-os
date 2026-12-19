@@ -1,4 +1,4 @@
-![Kiln OS](docs/brand/logo/kiln-lockup-single-dark.svg)
+![Kiln OS: open firmware for 3D printers](docs/brand/logo/kiln-lockup-dark.svg)
 
 # Kiln OS
 
@@ -9,7 +9,7 @@
 [![Discord](https://img.shields.io/badge/Discord-Kiln%20OS-5865F2?logo=discord&logoColor=white)](https://discord.gg/nyAj7VY9Eh)
 
 An open operating system for 3D printers. It replaces the stock firmware
-with a Buildroot Linux system running mainline Klipper on the host and on
+with a small Linux system running mainline Klipper on the host and on
 the printer's boards, Moonraker, Fluidd, the HelixScreen touch interface,
 and a small recovery OS for updates and rescue.
 
@@ -24,14 +24,23 @@ IFS. Other printers are being ported by people who own them
 
 ## Printers
 
-| Printer | Status | Maintainer | What that means today |
-|---|---|---|---|
-| Flashforge Adventurer 5X (AD5X) | official | djvalic | Stable releases, install from stock, updates, recovery and return to stock. The rest of this page describes it. |
-| Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | In bring-up. No install files are published: [docs/creator5/](docs/creator5/README.md). |
-| Elegoo Neptune 4 Max | experimental | djvalic | Runs on one printer. Test releases carry its update file; no install files are published yet: [docs/neptune4max/](docs/neptune4max/README.md). |
+| Printer | Status | Maintainer | Install | Docs |
+|---|---|---|---|---|
+| Flashforge Adventurer 5X (AD5X) | stable | djvalic | [Install](docs/install.md) from the stock firmware, USB stick or SSH | [About the AD5X](#flashforge-ad5x), [docs/ad5x/](docs/ad5x/device.md) |
+| Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | No install files are published | [docs/creator5/](docs/creator5/README.md) |
+| Elegoo Neptune 4 Max | experimental | djvalic | No install files are published yet; test releases carry its update file | [docs/neptune4max/](docs/neptune4max/README.md) |
+
+Each status is a word, not a colour:
+
+- **stable**: passes the checklist below and gets stable releases
+  ("official" in [docs/devices.md](docs/devices.md)).
+- **community port**: passes the checklist; the person who ports it
+  maintains it and builds its test-channel updates ("community" in
+  [docs/devices.md](docs/devices.md)). None yet.
+- **experimental**: in bring-up.
 
 Experimental means what it says: not for a printer you rely on. A printer
-becomes official or community-maintained when it passes the checklist in
+becomes stable or a community port when it passes the checklist in
 [docs/devices.md](docs/devices.md) ("Status"): install from stock, updates
 and recovery, return to stock, Wi-Fi, camera and a full print.
 
@@ -41,7 +50,27 @@ to Kiln OS, and what a port needs, is in [docs/devices.md](docs/devices.md).
 More ports are being worked on by their owners; they are listed here once
 their code is in this repository.
 
-## Status
+## Screenshots
+
+| Start-up | Recovery |
+|---|---|
+| <img src="buildroot/board/ad5x/rootfs-overlay/usr/share/ad5x/logo.jpg" width="400" alt="The Kiln OS start-up screen on an 800x480 panel"> | <img src="buildroot/board/common/recovery/rootfs-overlay/usr/share/ad5x/recovery-logo.jpg" width="400" alt="The recovery OS start-up screen"> |
+
+<!-- TODO(owner): screenshots to add, 800x480 captures from the printer
+     (no IP addresses, host names or Wi-Fi names in view):
+     - HelixScreen home screen (the AD5X; label it "AD5X")
+     - Settings > Plugins
+     - the recovery touch screen
+     - Fluidd in a 1280 px wide browser window
+     Put them in docs/img/ and add a row above. -->
+
+## Flashforge AD5X
+
+Everything from here to "Getting help" is about the AD5X, the printer
+Kiln OS is released for today. The other printers have their own pages,
+linked in the table above.
+
+### Status
 
 v1.0.0 is the first stable release: from it on, every 1.x release keeps
 the interfaces listed in [docs/stability.md](docs/stability.md) (plugins,
@@ -59,7 +88,7 @@ run by a few people in their free time, so read
 installing: it lists every behaviour that differs from stock, what to look
 for if it goes wrong, and how to go back.
 
-## Compared with the stock firmware
+### Compared with the stock firmware
 
 - **Mainline Klipper everywhere.** Host and both boards (mainboard and
   toolhead "eboard") run mainline Klipper v0.13 instead of Flashforge's
@@ -124,7 +153,7 @@ for if it goes wrong, and how to go back.
   stock kernel the system needs are copied from your own printer by the
   installer ([docs/install.md](docs/install.md)).
 
-## Compared with zMod
+### Compared with zMod
 
 [zMod](https://github.com/ghzserg/zmod) adds Klipper extras, macros and a
 web interface to the stock firmware: it runs in a chroot hooked into stock's
@@ -148,7 +177,7 @@ start-up, next to Flashforge's system. Kiln OS replaces that system:
   first boot reads zMod's plugin settings and enables the matching plugins
   ([docs/plugins.md](docs/plugins.md)). zMod's files stay where they are.
 
-## The kernel
+### The kernel
 
 Kiln OS runs **its own Linux 6.6**, built from Ingenic's X2600 SDK kernel
 with AD5X patches ([kernel-ingenic66/](kernel-ingenic66)). Its drivers are
@@ -200,7 +229,7 @@ reboots ([docs/updates.md](docs/updates.md)). Details:
 [docs/deviations-from-stock.md](docs/deviations-from-stock.md) (last
 section).
 
-## IFS
+### IFS
 
 The IFS (the AD5X's 4-colour filament system) is driven by a Klipper module,
 `klipper/ad5x/extras/ifs.py`. It handles tool changes, cut, unload and load,
@@ -212,7 +241,7 @@ differs from stock is listed in
 If the IFS drops off, it retries every 10 seconds on its own; if it does not
 come back in line, see [docs/ad5x/ifs-troubleshooting.md](docs/ad5x/ifs-troubleshooting.md).
 
-## Install, update, recover, go back
+### Install, update, recover, go back
 
 > **Before installing:** your stock or zMod settings and configs are not
 > used by Kiln OS (only the Z offset, cutter and purge-box positions and
@@ -257,9 +286,10 @@ come back in line, see [docs/ad5x/ifs-troubleshooting.md](docs/ad5x/ifs-troubles
 
 ## Building
 
-See [buildroot/README.md](buildroot/README.md). Two Buildroot
-configurations, `ad5x_defconfig` (main OS) and `ad5x_recovery_defconfig`
-(recovery OS), build with the project's own toolchain. The MCU firmware is
+See [buildroot/README.md](buildroot/README.md). Each printer has two
+Buildroot configurations, its main OS and its recovery OS (for the AD5X
+`ad5x_defconfig` and `ad5x_recovery_defconfig`), built with the
+project's own toolchain ([docs/devices.md](docs/devices.md)). The MCU firmware is
 built by `tools/build_mcu.sh`, the update and install files by
 `tools/make_swu.sh` and `tools/make_install_stick.sh`.
 `tools/check_vendor_free.sh` checks that an image contains no Flashforge
@@ -291,7 +321,8 @@ This builds on the work of many projects:
   patches are in `buildroot/patches/*/helixscreen/`
 - [zMod](https://github.com/ghzserg/zmod) by ghzserg (Apache-2.0; its Klipper
   fork zmod_klipper is GPL-3.0): macro names
-  and behaviour, for compatibility
+  and behaviour, for compatibility; ghzserg also wrote the fan part of
+  Klipper patch 0003 (from Klipper PR #7447)
 - [xblax's AD5M Klipper mod](https://github.com/xblax/flashforge_ad5m_klipper_mod):
   the MCU bootloader patches in `klipper/mcu-patches/` (GPL-3.0)
 - [QuickSwap](https://github.com/ninjamida/quickswap-5x) and NoPoop by
@@ -306,11 +337,20 @@ This builds on the work of many projects:
   mainline U-Boot and an SPL to the AD5X that is Kiln's own boot loader
   (issue #68, PRs #74, #75, #77-#81), NetworkManager (PR #53), the
   10-second touch calibration hold (PR #91), Happy Hare in the catalog
-  (PR #62) and PRs #56, #64, #65, #84, #85, #86 and #93
-- alexshev86: PR #49, the main board pinout (PR #92) and the boot loader
-  tests on their printer (issue #68)
+  (PR #62) and PRs #56, #64, #65, #84, #85, #86 and #93; then the Z
+  offset from the bed (PR #107), the dwc2 USB DMA fix (PR #119), the
+  Creator 5 port (PR #122) and the accelerometer axes (PR #129)
+- alexshev86: PR #49, the main board pinout (PR #92), the boot loader
+  tests on their printer (issue #68), and the fixes from their issues
+  #37 (Wi-Fi power save), #58 (USB MCUs in the dialout group), #105 (the
+  board fan on an idle printer) and #114 (stepper_y back-off)
 - DIEHARDave: Moonraker no longer freezing with big plugins installed (PR
-  #70), and plugins that bring another project's Klipper modules (PR #71)
+  #70), plugins that bring another project's Klipper modules (PR #71),
+  more than four IFS channels (PR #126) and `make_logo.py --size` (PR #128)
+- painlessjeff2016: the IFS pre-cut retraction (PR #99) and the print
+  start waiting for the nozzle temperature (PR #100)
+- VoronKor: the aux fan wiring and Klipper config that the aux-fan plugin
+  uses
 - [U-Boot](https://u-boot.org/) (GPL-2.0), the base of Kiln's own boot loader
 - Ingenic's Linux 6.6 SDK kernel for the X2000/X2600 (GPL-2.0)
 - [Buildroot](https://buildroot.org/), BusyBox, [SWUpdate](https://sbabic.github.io/swupdate/),

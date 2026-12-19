@@ -61,10 +61,10 @@ Kiln per-printer split: 0094-kiln-bootloader-notice.patch's strings, in the shar
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index 22f1f0c840..76dde88cb7 100644
+index ffd3f4013a..e49e001071 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7579,3 +7579,8 @@ translations:
+@@ -7759,3 +7759,8 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Run the setup wizard?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.'
@@ -74,10 +74,10 @@ index 22f1f0c840..76dde88cb7 100644
 +  'Kiln''s own boot loader': 'Kiln''s own boot loader'
 +  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 51dd92ecb3..529bbeebfb 100644
+index 00e9cc307d..c043ef3ced 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2200,6 +2200,11 @@ translations:
+@@ -2245,6 +2245,11 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Запустить мастер настройки?'
    'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'

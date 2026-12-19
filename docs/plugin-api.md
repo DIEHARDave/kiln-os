@@ -1055,6 +1055,13 @@ names and parameters within a major version.
 - `IFS_LED` (`[ENABLE=0|1] [SLEEP=0|1]`, the IFS's status light on
   Klipper firmware): for the user and the touch screen, not for plugins
   yet (`docs/api.md`).
+- `KILN_CUT_CALIBRATE` (`[SAVE=0|1] [MARGIN=] [VERBOSE=1]`, `SHOW=1`,
+  `RESET=1`; the cut depth from the cutter sensor, issue #120,
+  `docs/ad5x/ifs-troubleshooting.md` "Cut"): for the user, not for plugins
+  yet. Its result, the save variable `cut_calibration`, replaces
+  `_AD5X_UNIT`'s `cut_x_offset` - 2.5 as the cut X when saved, while
+  `cut_x_offset` is the one it was measured against and the X is at most
+  1.5 mm deeper or 0.5 mm shallower than that.
 
 The test `tools/test_plugin_api_doc.py` keeps this list and the code in
 step.

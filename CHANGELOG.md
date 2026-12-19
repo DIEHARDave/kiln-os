@@ -11,6 +11,81 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.0-rc8 (2026-12-19)
+
+- AD5X and Creator 5: **the touch screen is HelixScreen 1.2.0-beta.1** (it was 1.2.0-alpha.12), with Kiln's changes carried over. What changes for you:
+  - HelixScreen 1.2.0-beta.1 can show a greeting and rotating tips on the Print Status tile while nothing is printing. Kiln turns them off on the AD5X home screen, because the tips are in English only. A home screen you never edited gets this on update; on one you edited, the tile's switch in edit mode turns them off.
+  - Edit mode on the home screen has a Layout button with ready-made layouts (Glance, Balanced, Pro). Home screen editing stays off until you turn on Allow Home Screen Editing, as before.
+  - Settings > LED can keep the chamber light on after a print fails, is cancelled or paused, until the next print or until you switch it off. Off by default.
+  - Controls > Calibration & Tools has a Service Mode tile for working inside the printer: it asks first, then keeps the light on, turns the heaters off and releases the motors. It is refused during a print.
+  - A cancel sent while the print start is still heating or homing waits for it (up to 15 minutes) instead of failing with "Cancel command failed" after 5 minutes.
+  - Text no longer breaks in the middle of numbers such as 3.00 mm or a version, and some Russian texts are reworded.
+  - English and Russian stay the only languages, as before.
+  - Plus HelixScreen's own fixes and additions from 1.2.0-alpha.12 to beta.1 (its release notes on GitHub).
+
+- **Contributors' commits are on GitHub.** Each release now merges the commits of the pull requests it ports onto the public branch (the files stay the same), so their authors appear in the repository's Contributors list; people whose work came in without a commit are named in the release commit as before.
+- **AD5X: input shaper calibration measured the wrong axes.** The accelerometer is turned 90 degrees on the toolhead board, and Kiln's axes map didn't account for it, so `SHAPER_CALIBRATE` (and the setup wizard's vibration step) gave X's result for Y and Y's for X. If you have calibrated input shaping, run the calibration again; if you use the phase-correction plugin, calibrate it again too (PR #129, thanks to jolting).
+- **The recovery touch screen and the boot pictures fit other screen
+  sizes.** For ports to printers whose panel isn't 800x480, such as the
+  FLSUN T1 (480x272) and V400 (1024x600): the recovery screen lays itself
+  out for the framebuffer's size, with readable text, buttons at least
+  44 px high on small screens and pages that scroll where they don't fit,
+  and `ad5x-fb-show` (boot logo, board update screens) draws its picture
+  at the framebuffer's own size. The AD5X's screens and pictures are the
+  same as before, pixel for pixel.
+- `tools/make_logo.py --size WxH`: the boot logo for another panel size, scaled from the 800x480 lockup (PR #128, thanks to DIEHARDave).
+- `tools/make_logo.py --raw JPEG --size WxH` (and `--raw-turned`): the
+  early boot logo's frames for another panel size, named as
+  S02ad5x-logo looks for them (480x272: `logo-16-960.raw.gz`,
+  `logo-32-1920.raw.gz`). The AD5X's and Creator 5's files are unchanged.
+- **One look for every printer.** The README's logo now says "open
+  firmware for 3D printers" in place of the AD5X's name, with its text
+  drawn as outlines so it looks the same in every browser. The README
+  lists each printer with its status (stable, experimental, community
+  port), install and docs links, and the AD5X's own sections sit under
+  one "Flashforge AD5X" heading. The brand guide (docs/brand/README.md)
+  has the tagline rule and a "Logo for a new printer" section with the
+  make_logo.py commands; the four gaps in the mark no longer stand for
+  the IFS slots.
+- Public releases on GitHub are authored by the maintainer instead of an
+  unlinked "Kiln builder" identity, so GitHub credits them to a person;
+  contributors' own commits stay theirs (docs/releasing.md).
+- **Update all updates everything it can** (Discord report, thanks to
+  goldfinv). Update all in Fluidd and Mainsail stopped at the Kiln OS
+  update, which reboots the printer, so plugins and the daily Klipper and
+  Moonraker packages after it in the list were never updated, and the
+  daily Klipper package was skipped every time. Now the plugins come
+  first, then Klipper, and Kiln OS goes last ("Kiln OS update last: the
+  printer reboots then"). A Kiln OS update brings its own Moonraker, so
+  the Moonraker package and plugins whose update restarts Moonraker wait
+  until after the reboot; the update log names them. Without a Kiln OS
+  update they go last, and the log says to press Update all again for
+  anything the Moonraker restart left. A failed plugin update no longer
+  stops the rest, and if Klipper doesn't start again after a plugin
+  update, the log says so and the other plugins wait. Nothing is updated
+  during a print, as before.
+- **Cut depth calibration for the filament cutter** (issue #120). On some
+  printers the head pushed further into the cutter lever than the lever
+  can go, so the head jerked back at the first cut and the lever stayed
+  down. `KILN_CUT_CALIBRATE` in the console (toolhead empty, no print
+  running) steps the head into the lever, reads the cutter sensor after
+  each step and saves the point where the lever bottoms out, 0.2 mm
+  deeper, as this printer's cut position. It saves nothing when that is
+  more than 1.5 mm deeper or 0.5 mm shallower than the cut position in
+  use (a shallower cut may not go through), and it homes X again at the
+  end. Every cut uses the saved position from then on, unless the cut
+  position in `unit.cfg` has changed since; then the cut is the old one
+  again. `KILN_CUT_CALIBRATE SHOW=1` shows the cut position, `RESET=1`
+  goes back to the one from the printer's stock settings. Nothing changes
+  until you run it. The motor currents stay as they are.
+- Plugin list: Kiln Fire 0.7.0 (slots from the IFS status, any slot
+  count; fixes empty slots with AFC/Happy Hare lane_data).
+- Kernel 6.6.165-rt87 (was 6.6.164-rt86) on the AD5X and the Creator 5:
+  upstream's fixes, among them the dwc2 USB controller (a wait for the
+  hub's transaction translator before an endpoint is freed, an off-by-one
+  in gadget mode), networking (TCP, IPv6, netfilter), ext4 and fbcon.
+  `uname -r` shows `6.6.165-rt87-ad5x`.
+
 ## v1.3.0-rc7 (2026-12-18)
 
 - **More than four IFS slots with a splitter** (PR #126, thanks to

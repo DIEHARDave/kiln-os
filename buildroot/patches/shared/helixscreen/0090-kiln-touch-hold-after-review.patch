@@ -248,7 +248,7 @@ index 65bab7a869..11f0c53656 100644
      void handle_touch_calibration_clicked();
  
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 8ddf15c706..da1881ca3d 100644
+index 60e3b158fe..d27c2f17d1 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -157,6 +157,8 @@

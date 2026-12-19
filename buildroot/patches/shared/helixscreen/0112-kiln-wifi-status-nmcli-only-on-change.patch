@@ -18,10 +18,10 @@ on request, and at least every 60 s. Between reads the signal comes from
 ---
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index ebfc571efa..8754c4f086 100644
+index d74ebab94a..911dd330b4 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -415,6 +415,52 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -407,6 +407,52 @@ class WifiBackendNetworkManager : public WifiBackend {
      /// listeners read the joined network, not the poll from before the join.
      void refresh_status_cache();
      void request_status_refresh(); // Wake status thread for immediate poll

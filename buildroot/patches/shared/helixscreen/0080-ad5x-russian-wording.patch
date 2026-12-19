@@ -42,10 +42,10 @@ index eb75907863..d467870d3d 100644
  }
  
 diff --git a/translations/en.yml b/translations/en.yml
-index c2a3561f4c..c3e3121a45 100644
+index 30aecccd0b..01d7cd6092 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7476,7 +7476,7 @@ translations:
+@@ -7656,7 +7656,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
    'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
@@ -55,10 +55,10 @@ index c2a3561f4c..c3e3121a45 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 5dfd02267d..d22ef21e62 100644
+index 0818faaa85..e2edd45c57 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2742,7 +2742,7 @@ translations:
+@@ -2802,7 +2802,7 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -67,7 +67,7 @@ index 5dfd02267d..d22ef21e62 100644
    'Restarting into the recovery OS...': 'Перезапуск в систему восстановления...'
    'Retracting filament': 'Втягивание филамента'
    'Retracting {}': 'Втягивание: {}'
-@@ -4785,7 +4785,7 @@ translations:
+@@ -4881,7 +4881,7 @@ translations:
    'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
@@ -76,7 +76,7 @@ index 5dfd02267d..d22ef21e62 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
-@@ -7429,13 +7429,13 @@ translations:
+@@ -7604,13 +7604,13 @@ translations:
    'Can''t shut down the printer: {}': 'Не удалось выключить принтер: {}'
    # Extended memory on Settings > System and its bell notice (patch 0074)
    'Extended memory': 'Расширенная память'

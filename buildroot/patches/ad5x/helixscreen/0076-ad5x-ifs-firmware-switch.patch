@@ -132,7 +132,7 @@ index 0000000000..9ac3a53ff2
 +
 +} // namespace helix::ad5x_ifs_firmware
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 3986872f4b..a9e31942fc 100644
+index d39da16c0f..3c61f82ad8 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -171,6 +171,8 @@ class SettingsPanel : public PanelBase {
@@ -348,10 +348,10 @@ index 0000000000..d965febcf7
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 752aeb7ad4..3472d462e0 100644
+index f885d6f6c8..916f817a88 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1942,6 +1942,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1959,6 +1959,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -368,7 +368,7 @@ index 752aeb7ad4..3472d462e0 100644
      // auto_refill, refill_match, refill_backups and refill_notice, which the
      // Settings screen and the "No backup spool" pop-up read; `ifs_materials`
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index fc13d9326b..ed8f7318bd 100644
+index 43911002b5..dd9d164d92 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -10,6 +10,7 @@
@@ -379,7 +379,7 @@ index fc13d9326b..ed8f7318bd 100644
  #include "ui_settings_ad5x_refill.h"
  #include "ui_settings_ad5x_log.h"
  #include "ui_settings_ad5x_nozzle_guard.h"
-@@ -19,6 +20,7 @@
+@@ -20,6 +21,7 @@
  #include "config.h"
  #include "core/update_queue.h"
  #include "filament_temperature_source.h"
@@ -387,7 +387,7 @@ index fc13d9326b..ed8f7318bd 100644
  #include "hardware_setup_prompter.h"
  #include "hardware_validator.h"
  #include "nozzle_size.h"
-@@ -97,7 +99,17 @@ void validate_hardware_step(DiscoveryContext& ctx) {
+@@ -98,7 +100,17 @@ void validate_hardware_step(DiscoveryContext& ctx) {
      auto validation_result = validator.validate(Config::get_instance(), ctx.hw);
      get_printer_state().hardware_validation_state().set_hardware_validation_result(
          validation_result);

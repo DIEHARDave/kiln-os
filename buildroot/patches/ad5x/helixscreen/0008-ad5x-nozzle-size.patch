@@ -196,7 +196,7 @@ index 0000000000..451fe764ba
 +
 +} // namespace helix::ui
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 81250ca9da..690369ed11 100644
+index 0d094873e3..7d893e22b9 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -165,6 +165,8 @@ class SettingsPanel : public PanelBase {
@@ -394,10 +394,10 @@ index ec09fae548..bd5e45306f 100644
  
  const char* to_string(StepId); // for logs/debug
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 404c172dac..9ba44a2008 100644
+index a4f4508d32..cca1cab846 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1923,6 +1923,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1940,6 +1940,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -860,10 +860,10 @@ index 0000000000..1134d7324d
 +
 +} // namespace helix::ui
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index 22f54c92b5..f0c90a4d16 100644
+index 2a32eb1d0f..7551d88833 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
-@@ -1248,6 +1248,14 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1238,6 +1238,14 @@ static void on_next_clicked(lv_event_t* e) {
      navigating = true;
      auto current = static_cast<StepId>(lv_subject_get_int(&current_step));
  
@@ -878,7 +878,7 @@ index 22f54c92b5..f0c90a4d16 100644
      // Targeted (subset) session: advance only within the requested subset; the
      // last subset step finishes via ui_wizard_complete_targeted() (which does
      // NOT set wizard_completed).
-@@ -1338,6 +1346,10 @@ static void on_next_clicked(lv_event_t* e) {
+@@ -1328,6 +1336,10 @@ static void on_next_clicked(lv_event_t* e) {
      spdlog::debug("[Wizard] Next button clicked, step: {}", helix::wizard::to_string(*next));
  }
  

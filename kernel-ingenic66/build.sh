@@ -187,7 +187,7 @@ grep -E "($BOARD|flashforge-x2600).*[Ww]arning" "$OUT/build-$BOARD.log" || echo 
 # quick and a full build must agree on it. It comes from the SDK tree's
 # localversion-rt plus CONFIG_LOCALVERSION; pin it here so a changed SDK checkout
 # fails the build instead of silently changing the string.
-EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.164-rt86-$TAG}
+EXPECT_RELEASE=${EXPECT_RELEASE:-6.6.165-rt87-$TAG}
 got_release=$(cat "$OUT/include/config/kernel.release")
 if [ "$got_release" != "$EXPECT_RELEASE" ]; then
 	echo "ERROR: kernel release is '$got_release', expected '$EXPECT_RELEASE'"

@@ -19,10 +19,10 @@ shared/0042-tests-follow-kiln-patches.patch (the tests of 0023, 0027 and
 ---
 
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 52389e6b99..64cd645a35 100644
+index b5e4400797..a5a7de418e 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2483,6 +2483,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2526,6 +2526,10 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          const auto* z = placed_widget(r, "z_offset");
          REQUIRE(z);
          CHECK((z->col == 10 && z->row == 5 && z->colspan == 2 && z->rowspan == 1));
@@ -33,7 +33,7 @@ index 52389e6b99..64cd645a35 100644
          CHECK(preheat->config.value("show_temps", true) == false);
          CHECK(preheat->config.value("lock_while_printing", false) == true);
          const auto* unload = placed_widget(r, "favorite_macro");
-@@ -2491,11 +2495,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
+@@ -2534,11 +2538,12 @@ TEST_CASE("default_layout: the ad5x seed fills the 800x480 grid",
          CHECK(unload->config.value("label", "") == "Unload");
          CHECK(unload->config.value("lock_while_printing", false) == true);
          for (const char* id : {"temperature", "bed_temperature", "fan_stack", "notifications",
@@ -49,10 +49,10 @@ index 52389e6b99..64cd645a35 100644
              CHECK(placed_widget(r, id) == nullptr);
              CHECK(resolved_disabled(r, id));
 diff --git a/tests/unit/test_panel_widget_config.cpp b/tests/unit/test_panel_widget_config.cpp
-index 97b44a3762..f415a32d0b 100644
+index b8cfa61e1a..08bab3b587 100644
 --- a/tests/unit/test_panel_widget_config.cpp
 +++ b/tests/unit/test_panel_widget_config.cpp
-@@ -1907,8 +1907,13 @@ TEST_CASE("preset seeds: shipped seeds are overlays that place no excluded widge
+@@ -1912,8 +1912,13 @@ TEST_CASE("preset seeds: shipped seeds are overlays that place no excluded widge
      // No seed ships today, so there may be nothing to examine; each one that
      // does ship is held to the same audit as the fixtures above.
      const SeedAudit audit = audit_seed_dir(root);

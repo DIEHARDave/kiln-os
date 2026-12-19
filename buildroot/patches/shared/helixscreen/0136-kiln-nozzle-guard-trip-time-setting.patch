@@ -37,7 +37,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  9 files changed, 197 insertions(+), 8 deletions(-)
 
 diff --git a/include/ui_settings_ad5x_nozzle_guard.h b/include/ui_settings_ad5x_nozzle_guard.h
-index c97eadd3..173a473c 100644
+index c97eadd3a7..173a473cf1 100644
 --- a/include/ui_settings_ad5x_nozzle_guard.h
 +++ b/include/ui_settings_ad5x_nozzle_guard.h
 @@ -8,6 +8,8 @@
@@ -106,10 +106,10 @@ index c97eadd3..173a473c 100644
  
      IMoonrakerAPI* api_ = nullptr;
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index edd171ca..5042fbfd 100644
+index f91e54082a..4b1fb33eb8 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1924,13 +1924,14 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1941,13 +1941,14 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
      }
  
      // Kiln OS nozzle-hit guard (ui_settings_ad5x_nozzle_guard.cpp): the
@@ -128,7 +128,7 @@ index edd171ca..5042fbfd 100644
      }
  
 diff --git a/src/ui/settings/ui_settings_safety.cpp b/src/ui/settings/ui_settings_safety.cpp
-index 74d9793d..378607e2 100644
+index 74d9793d62..378607e2b6 100644
 --- a/src/ui/settings/ui_settings_safety.cpp
 +++ b/src/ui/settings/ui_settings_safety.cpp
 @@ -101,6 +101,10 @@ void SafetySettingsOverlay::register_callbacks() {
@@ -143,7 +143,7 @@ index 74d9793d..378607e2 100644
  }
  
 diff --git a/src/ui/ui_settings_ad5x_nozzle_guard.cpp b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
-index a396f41b..f80ee698 100644
+index a396f41b89..f80ee698e5 100644
 --- a/src/ui/ui_settings_ad5x_nozzle_guard.cpp
 +++ b/src/ui/ui_settings_ad5x_nozzle_guard.cpp
 @@ -38,6 +38,9 @@ constexpr const char* kKilnObject = "ad5x_weight";
@@ -270,7 +270,7 @@ index a396f41b..f80ee698 100644
      const bool waiting = pending_ > 0 || restarting_ || !klippy_ready_;
      const bool locked =
 diff --git a/tests/unit/test_settings_ad5x_nozzle_guard.cpp b/tests/unit/test_settings_ad5x_nozzle_guard.cpp
-index 08951c89..2fc3fc4c 100644
+index 08951c893f..2fc3fc4c9c 100644
 --- a/tests/unit/test_settings_ad5x_nozzle_guard.cpp
 +++ b/tests/unit/test_settings_ad5x_nozzle_guard.cpp
 @@ -13,6 +13,7 @@
@@ -383,7 +383,7 @@ index 08951c89..2fc3fc4c 100644
          set("ad5x_nozzle_guard_available", 1);
          set("ad5x_nozzle_guard_enabled", 0);
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
-index 32e72a57..1f2ede0e 100644
+index 32e72a57b4..1f2ede0e5f 100644
 --- a/tests/unit/test_settings_advanced.cpp
 +++ b/tests/unit/test_settings_advanced.cpp
 @@ -106,7 +106,7 @@ const std::vector<Split>& splits() {
@@ -396,10 +396,10 @@ index 32e72a57..1f2ede0e 100644
            "container_power_target", "row_ad5x_nozzle_guard", "container_ad5x_nozzle_guard",
            "container_detection", "container_bed_check", "row_fit_check_blocks_autostart",
 diff --git a/translations/en.yml b/translations/en.yml
-index 25e33896..456afc2a 100644
+index 2cb187944e..499b15881c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7693,3 +7693,10 @@ translations:
+@@ -7873,3 +7873,10 @@ translations:
    'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).'
    'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).'
    'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.'
@@ -411,10 +411,10 @@ index 25e33896..456afc2a 100644
 +  '1 s': '1 s'
 +  '2 s': '2 s'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 51f57e36..2a7ad567 100644
+index 35ce6c5ae0..37d189233d 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2310,6 +2310,13 @@ translations:
+@@ -2355,6 +2355,13 @@ translations:
    'This printer''s Moonraker rejected its API key. Check the key in Settings > Connection (turn on Settings > Advanced settings first).': 'Moonraker этого принтера отклонил его API-ключ. Проверьте ключ в Настройки > Соединение (сначала включите Настройки > Расширенные настройки).'
    'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'Moonraker этого принтера требует входа. Добавьте его API-ключ в Настройки > Соединение (сначала включите Настройки > Расширенные настройки).'
    'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'Стартовый макрос этого принтера задаёт смещение по Z для каждого материала, поэтому сохранение в зонд применит его дважды. Включите Настройки > Печать > Смещение по Z для материалов (видно, когда включены Настройки > Расширенные настройки), чтобы сохранить его для материала печати.'
@@ -429,7 +429,7 @@ index 51f57e36..2a7ad567 100644
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом
 diff --git a/ui_xml/settings_safety_overlay.xml b/ui_xml/settings_safety_overlay.xml
-index 1ab105e8..93ea2ef4 100644
+index 1ab105e8c3..93ea2ef452 100644
 --- a/ui_xml/settings_safety_overlay.xml
 +++ b/ui_xml/settings_safety_overlay.xml
 @@ -117,6 +117,20 @@

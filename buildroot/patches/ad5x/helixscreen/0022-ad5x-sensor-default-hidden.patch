@@ -15,10 +15,10 @@ Moved from shared/ to ad5x/ on 2026-12-09: the names are the AD5X's.
 ---
 
 diff --git a/src/sensors/temperature_sensor_manager.cpp b/src/sensors/temperature_sensor_manager.cpp
-index 48b6194dd0..45c443c0ab 100644
+index a59e76792d..c3ef8a4f81 100644
 --- a/src/sensors/temperature_sensor_manager.cpp
 +++ b/src/sensors/temperature_sensor_manager.cpp
-@@ -203,6 +203,15 @@ void TemperatureSensorManager::on_discovered(const PrinterDiscovery& hw) {
+@@ -201,6 +201,15 @@ void TemperatureSensorManager::on_discovered(const PrinterDiscovery& hw) {
      for (auto& e : entries_locked()) {
          if (e.role == 0) {
              e.role = role_for_name(e.display_name, e.klipper_name);

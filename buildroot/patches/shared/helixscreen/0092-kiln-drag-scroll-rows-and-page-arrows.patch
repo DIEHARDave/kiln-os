@@ -63,10 +63,10 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/include/ui_utils.h b/include/ui_utils.h
-index 33806cddb6..6bdee1e999 100644
+index 5869130f56..ba087d8c1f 100644
 --- a/include/ui_utils.h
 +++ b/include/ui_utils.h
-@@ -524,22 +524,37 @@ inline void set_event_bubble_recursive(lv_obj_t* obj) {
+@@ -514,22 +514,37 @@ inline void set_event_bubble_recursive(lv_obj_t* obj) {
      }
  }
  

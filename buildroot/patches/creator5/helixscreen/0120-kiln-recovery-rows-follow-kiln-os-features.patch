@@ -143,7 +143,7 @@ index c22374f9e2..d8d3f00b7c 100644
  
  RecoveryRow& row();
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index edd171ca7e..05c00b252c 100644
+index 4b1fb33eb8..b5e3373123 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -9,6 +9,7 @@
@@ -154,7 +154,7 @@ index edd171ca7e..05c00b252c 100644
  #include "accel_sensor_manager.h"
  #include "ams_backend.h"
  #include "ams_state.h"
-@@ -1031,6 +1032,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1035,6 +1036,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // Kiln OS: the web interface (the Settings > System row) from kiln_os,
          // on every run
          helix::ui::queue_update("kiln_webui::fetch", []() { helix::kiln_webui::model().fetch(); });

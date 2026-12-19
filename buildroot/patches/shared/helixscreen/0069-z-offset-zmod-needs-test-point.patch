@@ -21,7 +21,7 @@ _TEST_POINT.
 ---
 
 diff --git a/src/printer/z_offset_persistence.cpp b/src/printer/z_offset_persistence.cpp
-index 04dbe47c38..44bbcf2479 100644
+index 165de9f83c..41fa79cc87 100644
 --- a/src/printer/z_offset_persistence.cpp
 +++ b/src/printer/z_offset_persistence.cpp
 @@ -281,8 +281,13 @@ bool refuted_qidi(const nlohmann::json& status) {
@@ -103,10 +103,10 @@ index e73a02ad59..20a70e532f 100644
  
          REQUIRE(subs.contains("save_variables"));
 diff --git a/tests/unit/test_print_tune_zoffset_adjust.cpp b/tests/unit/test_print_tune_zoffset_adjust.cpp
-index fb11105fd1..9450dfdd7c 100644
+index a4fa64f99c..d4ccf8075d 100644
 --- a/tests/unit/test_print_tune_zoffset_adjust.cpp
 +++ b/tests/unit/test_print_tune_zoffset_adjust.cpp
-@@ -121,7 +121,7 @@ class PrintTuneZOffsetFixture : public LVGLUITestFixture {
+@@ -122,7 +122,7 @@ class PrintTuneZOffsetFixture : public LVGLUITestFixture {
      /// session does once Moonraker lists the printer's gcode macros.
      void set_zmod() {
          helix::PrinterDiscovery hw;
@@ -157,10 +157,10 @@ index 326f6cfc17..9344025b3a 100644
      // Discovering the per-head storage republishes the tune hint.
      CHECK(hint() == ZOffsetTuneHint::AUTO_SAVED_PER_HEAD);
 diff --git a/tests/unit/test_z_offset_calibration_send.cpp b/tests/unit/test_z_offset_calibration_send.cpp
-index 2bf5e02345..b72e353d1a 100644
+index 242cec63ca..e4d09fc2ff 100644
 --- a/tests/unit/test_z_offset_calibration_send.cpp
 +++ b/tests/unit/test_z_offset_calibration_send.cpp
-@@ -129,7 +129,7 @@ class CalibrationSendFixture : public LVGLUITestFixture {
+@@ -164,7 +164,7 @@ class CalibrationSendFixture : public LVGLUITestFixture {
      /// ZMOD-shaped discovery snapshot, as Moonraker's macro listing produces.
      void set_zmod() {
          helix::PrinterDiscovery hw;

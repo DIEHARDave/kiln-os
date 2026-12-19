@@ -76,7 +76,7 @@ index ff71b0e51d..f96a38c398 100644
 +// comment), 157 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_settings_advanced.cpp b/tests/unit/test_settings_advanced.cpp
-index 32e72a57b4..c640d649fb 100644
+index 1f2ede0e5f..df98226af9 100644
 --- a/tests/unit/test_settings_advanced.cpp
 +++ b/tests/unit/test_settings_advanced.cpp
 @@ -85,10 +85,11 @@ struct Split {

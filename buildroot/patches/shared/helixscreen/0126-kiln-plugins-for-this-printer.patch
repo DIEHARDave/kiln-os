@@ -251,10 +251,10 @@ index b998b4a884..1b66543af8 100644
      std::string rows_key_;
      bool loaded_ = false;
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index a3e62aa1c3..edd171ca7e 100644
+index 762236dd2f..f91e54082a 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1898,9 +1898,10 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1915,9 +1915,10 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
      // AD5X plugins (ui_settings_ad5x_plugins.cpp): the job and the plugin
      // lists change rarely, so the whole object.
      {
@@ -1689,10 +1689,10 @@ index ae00cac107..b5ff7d188e 100644
 +    CHECK(info == 2); // macro-pack (works better, parts), chamber-cam (waiting)
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 421b8fa217..25e33896fb 100644
+index 3c88fdc621..2cb187944e 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7630,6 +7630,23 @@ translations:
+@@ -7810,6 +7810,23 @@ translations:
    'A tested update for {} is available. Update it in Settings > Plugins.': 'A tested update for {} is available. Update it in Settings > Plugins.'
    'Plugin updates available': 'Plugin updates available'
    'Tested updates are available for {}. Update them in Settings > Plugins.': 'Tested updates are available for {}. Update them in Settings > Plugins.'
@@ -1717,10 +1717,10 @@ index 421b8fa217..25e33896fb 100644
    'Reset root password': 'Reset root password'
    'Hold 5 seconds: SSH login root / root': 'Hold 5 seconds: SSH login root / root'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index da744d9203..51f57e36d0 100644
+index 841c8c2f92..35ce6c5ae0 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2247,6 +2247,23 @@ translations:
+@@ -2292,6 +2292,23 @@ translations:
    'A tested update for {} is available. Update it in Settings > Plugins.': 'Есть проверенное обновление для {}. Обновить: Настройки > Плагины.'
    'Plugin updates available': 'Есть обновления плагинов'
    'Tested updates are available for {}. Update them in Settings > Plugins.': 'Есть проверенные обновления для: {}. Обновить: Настройки > Плагины.'

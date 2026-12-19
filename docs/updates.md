@@ -142,6 +142,34 @@ is kept in the run's log folder (`update-<version>.zip`). It is never published,
   into recovery > Reboot / Power > Update Kiln's boot loader, with
   Settings > Advanced settings on;
   docs/own-boot-loader.md, "The main OS tells you").
+- **Update all** in Fluidd or Mainsail (`POST /machine/update/full`):
+  Moonraker runs "system", every other entry in its list order, Klipper,
+  then Moonraker. Kiln's entries change that order so nothing that ends
+  the run comes early (`FullUpdate` in `kiln_os.py`). Kiln OS (a reboot)
+  waits, and so does an enabled plugin whose update restarts Moonraker:
+  its new version (the plugin list's commit, fetched and read with git
+  before the update, nothing checked out) has a `moonraker.conf`,
+  `python/` or `moonraker/components/`, or git can't tell. The other
+  plugins update in the list; after an enabled one Moonraker waits for
+  Klipper's restart (seen going and back, up to 2 minutes). If Klipper
+  doesn't come back, the log says after which plugin and the remaining
+  plugin updates are skipped. A plugin that fails is reported and the
+  rest go on. Moonraker's step, the last, then installs Klipper's daily
+  package (Moonraker's own Klipper step skips it), waits for Klipper, and
+  runs what ends the run. With a Kiln OS update that is Kiln OS ("Kiln
+  OS update last: everything else is done; installing Kiln OS ..., the
+  printer reboots then"): the new image brings its own Moonraker, so
+  Moonraker's package and the waiting plugins are left for after the
+  reboot and the log names them (a package newer than the new image's
+  copy is offered again). If the Kiln OS update then fails, the log says
+  so and that nothing restarts. Without a Kiln OS update, the waiting
+  plugins and then Moonraker's package, until one restarts Moonraker; the
+  log names what to update with another Update all. One that turns out
+  not to restart Moonraker, or fails, passes to the next; if all fail,
+  the run ends in an error naming them. Each of these steps refuses
+  while a print runs or is paused, like the agent and Klipper. Nothing
+  waiting is carried into the next run, also after an error. Updating a
+  single entry works as described above.
 - Releases are public on GitHub (github.com/kilnos-labs/kiln-os): no token
   needed. For a private repository, put a read token in
   `/data/ad5x/kiln-os.token`. A failed check shows an error in Fluidd and

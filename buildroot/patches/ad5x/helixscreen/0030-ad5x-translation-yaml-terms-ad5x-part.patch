@@ -15,10 +15,10 @@ upstream's Russian AMS wording.
 ---
 
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 51f57e36d0..4dfe215d46 100644
+index 37d189233d..6fc9015fd4 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -341,10 +341,10 @@ translations:
+@@ -350,10 +350,10 @@ translations:
    AFC retracts filament from the toolhead at end of print: AFC выгружает филамент из печатающей головки по завершении печати
    ALL DEVICES: ВСЕ УСТРОЙСТВА
    ALL HARDWARE: 'ВСЁ ОБОРУДОВАНИЕ'
@@ -33,16 +33,16 @@ index 51f57e36d0..4dfe215d46 100644
    API Key: 'API-ключ'
    API Key (if Moonraker requires a login): 'API-ключ (если Moonraker требует входа)'
    API not available: API недоступен
-@@ -472,7 +472,7 @@ translations:
-   Always Show Bypass Spool: Всегда показывать катушку байпаса
+@@ -486,7 +486,7 @@ translations:
    Always show Android navigation bar instead of using gestures: Всегда показывать панель навигации Android вместо жестов
+   'Amber: the reading disagrees with where the filament should be.': 'Янтарный: показание не совпадает с ожидаемым положением филамента.'
    Ambient Transfer: Теплообмен с окружающей средой
--  AmsIdentify: Определить AMS
+-  AmsIdentify: Определение AMS
 +  AmsIdentify: Определить IFS
    An earlier install is still finishing...: 'Предыдущая установка ещё завершается...'
    An API key is 32 characters, each 0-9 or a-f.: 'API-ключ состоит из 32 символов, каждый 0-9 или a-f.'
    An M112 emergency stop from the console, a macro or the slicer shut the printer down.: Аварийная остановка M112 из консоли, макроса или слайсера выключила принтер.
-@@ -3697,7 +3697,7 @@ translations:
+@@ -3778,7 +3778,7 @@ translations:
    Nixie Clock: 'Часы на газоразрядных лампах'
    'No': Нет
    No ACE unit was found.: "Блок ACE не найден."
@@ -51,8 +51,8 @@ index 51f57e36d0..4dfe215d46 100644
    No API connection: Нет соединения с API
    No Bluetooth printer selected — pick one in settings: Bluetooth-принтер не выбран — выберите его в настройках
    No Bluetooth printers found: Bluetooth-принтеры не найдены
-@@ -6208,7 +6208,7 @@ translations:
-   The tool list is read when HelixScreen connects. Restart now to apply the change.: 'Список инструментов читается при подключении HelixScreen. Перезапустите сейчас, чтобы применить изменение.'
+@@ -6351,7 +6351,7 @@ translations:
+   : "Карта инструментов на принтере изменилась после открытия. «Применить» заменит её вашей. «Перезагрузить» начнёт заново с карты принтера."
    The toolhead drives into the cutter to find its position: "Печатающая головка упирается в резак, чтобы найти его положение"
    The toolhead drives into the cutter. Unload the filament first.: "Печатающая головка упирается в резак. Сначала выгрузите филамент."
 -  The toolhead has filament but no AMS slot reports it loaded. Pull it out manually before printing. Start anyway?: В печатающей головке есть филамент, но ни один слот AMS не сообщает о его загрузке. Извлеките его вручную перед печатью. Всё равно начать?

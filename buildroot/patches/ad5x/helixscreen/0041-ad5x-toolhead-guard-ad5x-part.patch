@@ -105,10 +105,10 @@ index dfb5d3e70e..1af93b6be0 100644
                                 lv_tr("The bed soak can't be calibrated during a print."),
                                 ModalSeverity::Warning);
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index aa30c80a62..3673155919 100644
+index a2cbab47b5..f72990e195 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -408,10 +408,12 @@ constexpr GuardedFile kGuardedFiles[] = {
+@@ -418,10 +418,12 @@ constexpr GuardedFile kGuardedFiles[] = {
      {"ui_xml/components/firmware_update_image_row.xml", 1},
      {"ui_xml/components/tool_switcher_feeder_segment.xml", 1},
      {"ui_xml/components/tool_switcher_park_segment.xml", 1},
@@ -123,7 +123,7 @@ index aa30c80a62..3673155919 100644
  };
  
  /// Control-bearing files that command nothing on the printer. A guard appearing
-@@ -831,8 +833,14 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -853,8 +855,14 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_touch_calibration.xml",
      "ui_xml/wizard_vendor_row.xml",
      "ui_xml/wizard_wifi_setup.xml",

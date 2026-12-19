@@ -89,7 +89,7 @@ index 0000000000..26d1144624
 +  }
 +}
 diff --git a/assets/config/printer_database.json b/assets/config/printer_database.json
-index 457c9ee5d8..ccf21fc787 100644
+index 01b6e0bf2d..94f30d293a 100644
 --- a/assets/config/printer_database.json
 +++ b/assets/config/printer_database.json
 @@ -639,6 +639,8 @@
@@ -188,7 +188,7 @@ index 996630d8bf..a5139478d7 100644
      /// so one older than kHeaterWaitReportGap means no wait is blocking.
      /// Guarded by state_mutex_.
 diff --git a/include/print_start_profile.h b/include/print_start_profile.h
-index f3484f36b8..3d816d4ed4 100644
+index 510da62f42..94d93ee90b 100644
 --- a/include/print_start_profile.h
 +++ b/include/print_start_profile.h
 @@ -7,6 +7,7 @@
@@ -219,7 +219,7 @@ index f3484f36b8..3d816d4ed4 100644
      };
  
      /**
-@@ -335,6 +342,33 @@ class PrintStartProfile {
+@@ -327,6 +334,33 @@ class PrintStartProfile {
          return position_signals_;
      }
  
@@ -250,10 +250,10 @@ index f3484f36b8..3d816d4ed4 100644
 +        return checklist_;
 +    }
 +
-     // =========================================================================
      // Phase-Object Status Source
-     // =========================================================================
-@@ -423,6 +457,8 @@ class PrintStartProfile {
+ 
+     /// True when this profile declares a status object carrying structured
+@@ -411,6 +445,8 @@ class PrintStartProfile {
      bool scripted_start_{false};
      std::unordered_map<std::string, std::vector<std::string>> start_block_owned_lines_;
      bool position_signals_{false};
@@ -262,7 +262,7 @@ index f3484f36b8..3d816d4ed4 100644
      std::vector<SignalFormat> signal_formats_;
      std::vector<ResponsePattern> response_patterns_;
      std::vector<ResponsePattern> state_patterns_;
-@@ -458,6 +494,10 @@ class PrintStartProfile {
+@@ -446,6 +482,10 @@ class PrintStartProfile {
       */
      void parse_status_signals(const nlohmann::json& array, const std::string& source_path);
  
@@ -370,10 +370,10 @@ index f0520fc69c..e571a69506 100644
  
      // Drop the oldest done rows first; the current row and upcoming rows stay.
 diff --git a/src/print/print_start_collector.cpp b/src/print/print_start_collector.cpp
-index 40fe941df4..4e80c068f3 100644
+index a41ab54ac5..69eef1bf2f 100644
 --- a/src/print/print_start_collector.cpp
 +++ b/src/print/print_start_collector.cpp
-@@ -511,6 +511,7 @@ void PrintStartCollector::reset_run_locked() {
+@@ -505,6 +505,7 @@ void PrintStartCollector::reset_run_locked() {
      pre_mesh_last_probe_time_ = {};
      current_mesh_message_.clear();
      current_message_.clear();
@@ -381,7 +381,7 @@ index 40fe941df4..4e80c068f3 100644
      heater_wait_report_time_ = helix::sim::SimulatedClock::time_point::min();
      heater_wait_shown_ = false;
      wait_heater_arrived_at_ = helix::sim::SimulatedClock::time_point::min();
-@@ -693,6 +694,12 @@ void PrintStartCollector::check_purge_shape() {
+@@ -687,6 +688,12 @@ void PrintStartCollector::check_purge_shape() {
      if (!active_.load()) {
          return;
      }
@@ -394,7 +394,7 @@ index 40fe941df4..4e80c068f3 100644
      auto& motion = state_.motion_state();
      const double x =
          helix::units::from_centimm(lv_subject_get_int(motion.get_position_x_subject()));
-@@ -957,8 +964,14 @@ void PrintStartCollector::check_fallback_completion() {
+@@ -950,8 +957,14 @@ void PrintStartCollector::check_fallback_completion() {
      // relabel a firmware's ordered non-heating phase (e.g. Snapmaker U1
      // PRINT_BED_DETECTING) as a heating phase. A heater wait's own label is
      // resolved by the wait block below instead.
@@ -411,7 +411,7 @@ index 40fe941df4..4e80c068f3 100644
          PrintStartPhase resolved = bed_heating      ? PrintStartPhase::HEATING_BED
                                     : nozzle_heating ? PrintStartPhase::HEATING_NOZZLE
                                                      : current;
-@@ -993,7 +1006,7 @@ void PrintStartCollector::check_fallback_completion() {
+@@ -986,7 +999,7 @@ void PrintStartCollector::check_fallback_completion() {
      // What this tick read the wait as holding on; the chamber-wait flag
      // follows it, so the flag drops the tick the chamber stops being why.
      PrintStartPhase tick_waited_on = PrintStartPhase::IDLE;
@@ -420,7 +420,7 @@ index 40fe941df4..4e80c068f3 100644
          bool waiting;
          bool nozzle_short;
          bool bed_short;
-@@ -1535,6 +1548,11 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
+@@ -1522,6 +1535,11 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
          if (in_leveling) {
              return false;
          }
@@ -432,7 +432,7 @@ index 40fe941df4..4e80c068f3 100644
          // A probe line before BED_MESH is buffered before entering the phase.
          // Some printers (e.g. AD5M Klipper mod) emit 1-2 PROBE commands for
          // nozzle wipe before mesh calibration. Require kMeshProbeEntryThreshold
-@@ -1818,6 +1836,15 @@ void PrintStartCollector::apply_profile_match(const PrintStartProfile::MatchResu
+@@ -1806,6 +1824,15 @@ void PrintStartCollector::apply_profile_match(const PrintStartProfile::MatchResu
          }
          spdlog::debug("[PrintStartCollector] Detected phase: {}", static_cast<int>(match.phase));
      }
@@ -448,7 +448,7 @@ index 40fe941df4..4e80c068f3 100644
  }
  
  bool PrintStartCollector::absorbed_by_owning_step(PrintStartPhase phase) {
-@@ -3142,6 +3169,7 @@ void PrintStartCollector::enter_phase_locked(PrintStartPhase phase) {
+@@ -3128,6 +3155,7 @@ void PrintStartCollector::enter_phase_locked(PrintStartPhase phase) {
          const auto now = helix::sim::SimulatedClock::now();
          phase_time_spent_[static_cast<int>(current_phase_)] += now - phase_since_;
          phase_since_ = now;
@@ -456,7 +456,7 @@ index 40fe941df4..4e80c068f3 100644
      }
      current_phase_ = phase;
  }
-@@ -3172,13 +3200,38 @@ helix::PreprintChecklistInput PrintStartCollector::checklist_input() const {
+@@ -3158,13 +3186,38 @@ helix::PreprintChecklistInput PrintStartCollector::checklist_input() const {
      }
      in.current = current_phase_;
      in.current_elapsed_seconds = static_cast<int>(phase_seconds_locked(current_phase_).count());
@@ -496,10 +496,10 @@ index 40fe941df4..4e80c068f3 100644
      helix::apply_declared_to_checklist(declared_, in.expected_order, in.predicted_seconds);
      // The mesh under way times itself: its row counts down what the probes
 diff --git a/src/print/print_start_profile.cpp b/src/print/print_start_profile.cpp
-index a45a0ddcc7..aaf97e2df6 100644
+index 7d6bfa5e00..9f5972d327 100644
 --- a/src/print/print_start_profile.cpp
 +++ b/src/print/print_start_profile.cpp
-@@ -254,6 +254,11 @@ bool PrintStartProfile::match_pattern_list(const std::vector<ResponsePattern>& p
+@@ -248,6 +248,11 @@ bool PrintStartProfile::match_pattern_list(const std::vector<ResponsePattern>& p
              result.counts_probes = rp.counts_probes;
              result.reported_percent = -1;
              result.owns = rp.owns;
@@ -511,7 +511,7 @@ index a45a0ddcc7..aaf97e2df6 100644
              if (rp.progress_group > 0 && static_cast<size_t>(rp.progress_group) < match.size()) {
                  if (auto value = helix::text_io::parse_double(match[rp.progress_group].view)) {
                      result.reported_percent = percent_from_report(*value);
-@@ -376,6 +381,16 @@ bool PrintStartProfile::parse_json(const json& j, const std::string& source_path
+@@ -368,6 +373,16 @@ bool PrintStartProfile::parse_json(const json& j, const std::string& source_path
      position_signals_ =
          json_util::read_field<bool>(j, "position_signals").value_or(position_signals_);
  
@@ -528,7 +528,7 @@ index a45a0ddcc7..aaf97e2df6 100644
      // Progress mode (optional, defaults to weighted)
      if (auto progress_mode = json_util::read_field<std::string>(j, "progress_mode")) {
          std::string mode_str = helix::text_io::to_upper(*progress_mode);
-@@ -639,6 +654,19 @@ void PrintStartProfile::parse_pattern_array(const nlohmann::json& array,
+@@ -631,6 +646,19 @@ void PrintStartProfile::parse_pattern_array(const nlohmann::json& array,
              }
          }
  
@@ -548,8 +548,8 @@ index a45a0ddcc7..aaf97e2df6 100644
          // Phases the step this text begins emits signals for (optional)
          if (const json* owns_json = json_util::find_member(rp_json, "owns")) {
              const auto& owns = *owns_json;
-@@ -837,6 +865,58 @@ void PrintStartProfile::parse_status_signals(const json& array, const std::strin
-     }
+@@ -830,6 +858,58 @@ void PrintStartProfile::parse_status_signals(const json& array, const std::strin
+     });
  }
  
 +void PrintStartProfile::parse_checklist(const json& block, const std::string& source_path) {

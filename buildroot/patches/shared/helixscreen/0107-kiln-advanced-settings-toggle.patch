@@ -105,10 +105,10 @@ index ea0287dcd5..9b1b1230de 100644
      };
  
 diff --git a/src/settings/config.cpp b/src/settings/config.cpp
-index 862e6af676..d35677d035 100644
+index 54afe84ab4..92ba408b37 100644
 --- a/src/settings/config.cpp
 +++ b/src/settings/config.cpp
-@@ -607,6 +607,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
+@@ -615,6 +615,10 @@ json get_default_config(const std::string& moonraker_host, bool include_user_pre
          config["wizard_completed"] = false;
          config["wifi_expected"] = false;
          config["language"] = "en";
@@ -195,7 +195,7 @@ index 688a1cd6c2..989a1a3ae1 100644
 +// comment), 152 total. qc_double_binds fails a commit that leaves this file
  // behind ui_xml/.
 diff --git a/tests/unit/test_config.cpp b/tests/unit/test_config.cpp
-index e17483fd8b..162903030e 100644
+index 201a5e57cf..92c7c2e410 100644
 --- a/tests/unit/test_config.cpp
 +++ b/tests/unit/test_config.cpp
 @@ -626,6 +626,22 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults installs the ship
@@ -221,7 +221,7 @@ index e17483fd8b..162903030e 100644
  TEST_CASE_METHOD(FreshConfigFixture, "Config: a first-boot config carries the shipped defaults",
                   "[config][display][defaults]") {
      // Same table, reached through Config::init() on an empty directory, so this
-@@ -3429,6 +3445,8 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults builds the exact
+@@ -3463,6 +3479,8 @@ TEST_CASE_METHOD(ConfigTestFixture, "Config: reset_to_defaults builds the exact
        }
      })");
      expected["config_version"] = kCurrentConfigVersion;
@@ -231,7 +231,7 @@ index e17483fd8b..162903030e 100644
      CHECK(doc == expected);
      CHECK(doc.dump() == expected.dump());
 diff --git a/tests/unit/test_persisted_setting.cpp b/tests/unit/test_persisted_setting.cpp
-index 566cc4f818..fc377127dd 100644
+index 1632804f20..736dd33174 100644
 --- a/tests/unit/test_persisted_setting.cpp
 +++ b/tests/unit/test_persisted_setting.cpp
 @@ -257,6 +257,10 @@ const std::vector<Row>& rows() {
@@ -486,20 +486,20 @@ index 0000000000..12c99fed10
 +    CHECK(lv_obj_has_state(toggle, LV_STATE_CHECKED));
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 108ab394a3..aa0539b6bf 100644
+index 1698eb266c..8c7a88e8a7 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7633,3 +7633,5 @@ translations:
+@@ -7813,3 +7813,5 @@ translations:
    'The root password also becomes root.': 'The root password also becomes root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Settings reset to defaults. Root password is root. Restarting...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Settings reset to defaults. The root password was not reset: {}. Restarting...'
 +  # Kiln OS: Settings > Advanced settings (patch 0107)
 +  'Advanced settings': 'Advanced settings'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 21f9ade85b..ea5973bb21 100644
+index be535f4325..213d98f803 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2251,6 +2251,8 @@ translations:
+@@ -2296,6 +2296,8 @@ translations:
    'The root password also becomes root.': 'Пароль root тоже станет root.'
    'Settings reset to defaults. Root password is root. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root: root. Перезапуск...'
    'Settings reset to defaults. The root password was not reset: {}. Restarting...': 'Настройки сброшены к значениям по умолчанию. Пароль root не сброшен: {}. Перезапуск...'

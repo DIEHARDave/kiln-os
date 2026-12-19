@@ -12,7 +12,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index b4848d447a..81250ca9da 100644
+index 7509438cc1..0d094873e3 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -161,6 +161,8 @@ class SettingsPanel : public PanelBase {

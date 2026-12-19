@@ -606,10 +606,10 @@ index 0000000000..6f8ef5ecf0
 +    process_lvgl(20);
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index bb7cbca9b4..add354f34a 100644
+index a989f8d23e..5cbac033ff 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7597,3 +7597,7 @@ translations:
+@@ -7777,3 +7777,7 @@ translations:
    'High': 'High'
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g'
    'the nozzle-hit guard': 'the nozzle-hit guard'
@@ -618,10 +618,10 @@ index bb7cbca9b4..add354f34a 100644
 +  'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
 +  'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 797a48c3e5..91365d987a 100644
+index 8808a73784..7ef5ee742c 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2219,6 +2219,10 @@ translations:
+@@ -2264,6 +2264,10 @@ translations:
    'How hard a push pauses the print: Low 600 g, Medium 300 g, High 150 g': 'Усилие, при котором печать встаёт на паузу: Низкая 600 г, Средняя 300 г, Высокая 150 г'
    # Goes into 'Turn on {}?', the title of the confirmation before Klipper restarts
    'the nozzle-hit guard': 'защиту от удара сопла'

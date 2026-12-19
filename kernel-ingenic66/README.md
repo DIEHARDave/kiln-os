@@ -57,7 +57,18 @@ top of the SDK says the same):
   chip and offset.
 
 Kiln's patches 0010-0016 (rtw88) are in 6.6.164 and were dropped; 0019 was
-refreshed. `CONFIG_PREEMPT_RT` stays off, as before (the `-rt` tree is
+refreshed.
+
+For v1.3.0-rc8 the tree moved on to 6.6.165-rt87 (branch
+`kiln-6.6.165-rt87`, one more commit): the difference between
+linux-6.6.164 with `patch-6.6.164-rt86` and linux-6.6.165 with
+`patch-6.6.165-rt87` (kernel.org downloads, sha256 checked against its
+signed `sha256sums.asc`), applied without fuzz or conflict. Of the files
+the SDK changes, 6.6.165 touches the top Makefile (SUBLEVEL) and dwc2
+`core.h`, `gadget.c` and `hcd.c`; upstream's hunks went in unchanged.
+Kiln's patches apply as before (0017, 0020 and 0021 at a line offset).
+
+`CONFIG_PREEMPT_RT` stays off, as before (the `-rt` tree is
 kept so the release string and the scheduler code stay what the SDK
 built).
 
@@ -75,7 +86,7 @@ there are lost (`SDK_NO_RESET=1` skips the check and the restore).
 Uses the Buildroot toolchain (`buildroot/output/host/bin`, GCC 14). Output:
 `$SDK/out-ad5x/xImage-ad5x-6.6`, a legacy uImage in stock's format
 (load = entry = 0x80f00000, uncompressed self-extracting zboot), 5.9 MiB of
-the 8 MiB slot. Kernel release `6.6.164-rt86-ad5x` (the SDK tree's
+the 8 MiB slot. Kernel release `6.6.165-rt87-ad5x` (the SDK tree's
 `localversion-rt` plus `CONFIG_LOCALVERSION`); `build.sh` fails a build
 whose release string differs (`EXPECT_RELEASE`), because `S00ad5x-kernel`
 records and compares it.

@@ -50,12 +50,12 @@ Kiln per-printer split: 0066-ad5x-ifs-named-in-english-ru-auto-refill.patch's st
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index cb85138025..9c3ac2f8b4 100644
+index 8629d06038..2db6499739 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7186,6 +7186,12 @@ translations:
-   NOT AVAILABLE HERE: "NOT AVAILABLE HERE"
-   The plugin didn't say why.: "The plugin didn't say why."
+@@ -7366,6 +7366,12 @@ translations:
+   '• Disabled: ignored until switched back on, and the firmware remembers it.': '• Disabled: ignored until switched back on, and the firmware remembers it.'
+   '• Homing: a homing move is seeking this sensor.': '• Homing: a homing move is seeking this sensor.'
    # Kiln OS (AD5X) strings from the Kiln HelixScreen patches
 +  # The AD5X's filament unit named IFS where the AD5X IFS is in use (patch 0066)
 +  'IFS not detected': 'IFS not detected'
@@ -67,10 +67,10 @@ index cb85138025..9c3ac2f8b4 100644
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Cancel sent. The printer stops its start sequence at the next safe point.'
    # Moonraker's warnings on the screen (patch 0059)
 diff --git a/translations/ru.yml b/translations/ru.yml
-index ca3c9b3fe8..4dbc2c0e4d 100644
+index 1a93c76d9b..7cf1c59619 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2219,7 +2219,7 @@ translations:
+@@ -2264,7 +2264,7 @@ translations:
    Filament ran out at the toolhead: 'Филамент закончился у печатающей головки'
    Filament ran out on head T{1}: Закончился филамент в головке T{1}
    Filament ran out or jammed: Филамент закончился или застрял
@@ -79,7 +79,7 @@ index ca3c9b3fe8..4dbc2c0e4d 100644
    Filament ran out. The CFS knows which spools match, but those slots are empty. Load one of them, then resume.: Филамент закончился. CFS знает, какие катушки подходят, но эти слоты пусты. Загрузите одну из них, затем продолжите печать.
    Filament reload failed: Не удалось повторно подать филамент
    Filament runout: Окончание филамента
-@@ -3151,7 +3151,7 @@ translations:
+@@ -3218,7 +3218,7 @@ translations:
    Load T{}: 'Загрузить T{}'
    Load a filament first before trying to unload: Сначала загрузите филамент, прежде чем пытаться его выгрузить
    Load a matching spool, or load any slot by hand and resume.: Загрузите подходящую катушку или вручную загрузите любой слот и продолжите.
@@ -88,7 +88,7 @@ index ca3c9b3fe8..4dbc2c0e4d 100644
    Load and unload filament at the tool by hand: 'Загружайте и выгружайте филамент вручную на инструменте'
    'Load canceled: nozzle target dropped': 'Загрузка отменена: цель сопла снижена'
    'Load canceled: the active tool changed': 'Загрузка отменена: активный инструмент сменился'
-@@ -4430,7 +4430,7 @@ translations:
+@@ -4520,7 +4520,7 @@ translations:
    'RFCOMM connect failed: ': 'Не удалось подключиться по RFCOMM: '
    RFID reader malfunction (left): Неисправность RFID-считывателя (левый)
    RFID reader malfunction (right): Неисправность RFID-считывателя (правый)
@@ -97,7 +97,7 @@ index ca3c9b3fe8..4dbc2c0e4d 100644
    RFID, nozzle and link care: 'RFID, уход за соплом и связью'
    RH: RH
    RSS: RSS
-@@ -6345,7 +6345,7 @@ translations:
+@@ -6489,7 +6489,7 @@ translations:
    Toggle: Переключить
    Toggle (fire-and-forget): Переключение (без отслеживания)
    Toggle AFC LED strip: 'Переключить LED-ленту AFC'
@@ -106,7 +106,7 @@ index ca3c9b3fe8..4dbc2c0e4d 100644
    Toggle Quiet Mode: 'Переключить тихий режим'
    Toggle external spool bypass: Переключить байпас внешней катушки
    Toggle this tool's toolhead LED: "Переключить LED печатающей головки этого инструмента"
-@@ -7418,6 +7418,12 @@ translations:
+@@ -7593,6 +7593,12 @@ translations:
    'Screen, sound, connection, and the printer''s own settings: Run Setup Wizard, Nozzle Size, Filament Auto-Refill, Plugins. Replay this tour from Help & About.': 'Экран, звук, соединение и настройки принтера: «Запустить мастер настройки», «Размер сопла», «Автозамена филамента», «Плагины». Повторить тур: «Помощь и о программе».'
    'Printer warning': 'Предупреждение принтера'
    'Cancel sent. The printer stops its start sequence at the next safe point.': 'Отмена отправлена. Принтер остановит стартовую последовательность в ближайшей безопасной точке.'

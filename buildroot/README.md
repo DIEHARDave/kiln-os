@@ -44,7 +44,7 @@ git clone --depth 1 --branch 2026.02.3 https://github.com/buildroot/buildroot.gi
 git clone --filter=blob:none \
   https://github.com/kilnos-labs/ingenic-sdk-6.6.git \
   ~/workspace/ingenic-sdk-6.6
-git -C ~/workspace/ingenic-sdk-6.6 checkout 3a6ee6b5d13a30e3743120f290b7204a0166ce75
+git -C ~/workspace/ingenic-sdk-6.6 checkout db1d5012a9fff2e99d8a2b31bf2c79c3c6621ea4
 export AD5X_VENDOR_FREE=1
 
 # Recovery OS first: the main OS carries it

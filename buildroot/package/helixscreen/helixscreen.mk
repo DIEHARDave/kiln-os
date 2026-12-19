@@ -7,8 +7,8 @@
 # HELIXSCREEN_COMMIT: the tag's commit (tools/bump_upstream.py keeps both
 # current). Git with submodules: LVGL, libhv, spdlog/fmt, libnl,
 # wpa_supplicant's client, Lua, helix-xml etc. are vendored there.
-HELIXSCREEN_VERSION = v1.2.0-alpha.12
-HELIXSCREEN_COMMIT = fef016b2fd3e6565603843a1c504ea0666442aea
+HELIXSCREEN_VERSION = v1.2.0-beta.1
+HELIXSCREEN_COMMIT = 8d81c725831507aa4f5c40be29a9a5343d570d82
 HELIXSCREEN_SITE = https://github.com/prestonbrown/helixscreen.git
 HELIXSCREEN_SITE_METHOD = git
 HELIXSCREEN_GIT_SUBMODULES = YES
@@ -81,8 +81,15 @@ HELIXSCREEN_MAKE_OPTS = \
 	SKIP_OPTIONAL_DEPS=1 \
 	NO_COLOR=1
 
+# CC and CXX in the environment (not on the command line): the host's
+# compilers for upstream's host-side checks. Without them, from 1.2.0-beta.1
+# on, the Makefile takes clang++ as its default compiler wherever the build
+# host has one, adds clang-only -Wno-error flags to CXXFLAGS, and the MIPS
+# g++ mk/cross.mk then sets refuses them. mk/cross.mk's own assignments of
+# the cross compilers still win over the environment.
 define HELIXSCREEN_BUILD_CMDS
 	$(TARGET_MAKE_ENV) PYTHON=$(HOST_DIR)/bin/python3 \
+		CC="$(HOSTCC)" CXX="$(HOSTCXX)" \
 		$(MAKE) -C $(@D) $(HELIXSCREEN_MAKE_OPTS)
 endef
 

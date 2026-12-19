@@ -104,7 +104,7 @@ index 5e7d369308..bd2bf24209 100644
  struct EmmcInfo {
      std::string name;               ///< the CID's product name ("A31M8C")
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 739476410b..1767b04f68 100644
+index c2dbc8460b..a1c7101819 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -126,7 +126,9 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -288,10 +288,10 @@ index a685523197..c1d2da83e8 100644
      if (sectors == 0) {
          return std::nullopt;
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 71259ac4b4..2a2d636508 100644
+index 4040c64723..6e82e4e3bf 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
-@@ -105,14 +105,21 @@ void AboutSettingsOverlay::init_subjects() {
+@@ -104,14 +104,21 @@ void AboutSettingsOverlay::init_subjects() {
          UI_MANAGED_SUBJECT_STRING(host_arch_value_subject_, host_arch_value_buf_,
                                    diag.identity.host_arch.c_str(), "host_arch_value", subjects_);
  
@@ -461,10 +461,10 @@ index 94fc531456..0d45b22774 100644
      Root r;
      SECTION("no eMMC: no row") {
 diff --git a/translations/en.yml b/translations/en.yml
-index c3e3121a45..2d11ed034d 100644
+index 01d7cd6092..00eb8ac27c 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -4223,6 +4223,7 @@ translations:
+@@ -4313,6 +4313,7 @@ translations:
    Proceed: Proceed
    # Source: abort_progress_modal.xml:20
    Processing...: Processing...
@@ -473,10 +473,10 @@ index c3e3121a45..2d11ed034d 100644
    Profile '{}': Profile '{}'
    Profile deleted: Profile deleted
 diff --git a/translations/ru.yml b/translations/ru.yml
-index d22ef21e62..da3a7bffbc 100644
+index e2edd45c57..a8f5c891c2 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -4353,6 +4353,7 @@ translations:
+@@ -4442,6 +4442,7 @@ translations:
    # Source: abort_progress_modal.xml:20
    Processing...: 'Обработка...'
    Profile '{}': 'Профиль ''{}'''

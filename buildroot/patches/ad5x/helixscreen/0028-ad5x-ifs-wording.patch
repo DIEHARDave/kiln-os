@@ -23,10 +23,10 @@ index aa54f3ee77..16a81aa2c3 100644
      warning_entry.was_modal = false;
      warning_entry.was_read = false;
 diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
-index a984e20915..56b004b3bd 100644
+index 7e3e9d0b49..eebef6becb 100644
 --- a/src/ui/settings/ui_settings_telemetry_data.cpp
 +++ b/src/ui/settings/ui_settings_telemetry_data.cpp
-@@ -479,7 +479,7 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+@@ -475,7 +475,7 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
          }
          // AMS
          if (const auto* a = section("ams")) {
@@ -36,10 +36,10 @@ index a984e20915..56b004b3bd 100644
                  line += " " + *type;
              }
 diff --git a/src/ui/wizard/ui_wizard_telemetry.cpp b/src/ui/wizard/ui_wizard_telemetry.cpp
-index adaeea59f6..19f1094b21 100644
+index 4c84d91159..d4309aca40 100644
 --- a/src/ui/wizard/ui_wizard_telemetry.cpp
 +++ b/src/ui/wizard/ui_wizard_telemetry.cpp
-@@ -55,7 +55,7 @@ void WizardTelemetryStep::init_info_text_subject() {
+@@ -51,7 +51,7 @@ void WizardTelemetryStep::init_info_text_subject() {
          "- **Printer type** (kinematics, build volume — NOT your printer name)\n"
          "- **Print outcomes** (completed vs failed, duration, temps)\n"
          "- **Crash reports** (stack traces to fix bugs)\n"

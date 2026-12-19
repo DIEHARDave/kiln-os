@@ -17,7 +17,8 @@
 #            and older), checks it against the release's SHA256SUMS, and
 #            hands it to ad5x-update-agent (root, S68ad5x-update-agent),
 #            which stages it for the recovery OS and reboots. The recovery
-#            installs it into slot B and boots it.
+#            installs it into slot B and boots it. In Update all it goes
+#            last (FullUpdate).
 # Another printer (docs/devices.md, "Root agent"): the same entry where
 # device.json names the device's update format (updates.package, from
 # device.toml [updates] package), the image has the device's installer
@@ -1504,6 +1505,8 @@ class KilnDeploy(BaseDeploy):
         # the catalog plugins' check (PluginUpdates.check), run after
         # this entry's own
         self.after_refresh: Optional[Callable[[], Any]] = None
+        # Update all's order (FullUpdate); None: not set up
+        self.full: Optional[FullUpdate] = None
 
     async def initialize(self) -> Dict[str, Any]:
         storage = await super().initialize()
@@ -1618,6 +1621,17 @@ class KilnDeploy(BaseDeploy):
         if not self._has_update():
             self.notify("Kiln OS is up to date")
             return False
+        if self.full is not None and self.full.active():
+            # Update all: it reboots the printer, so FullUpdate.finish
+            # runs it after everything else
+            self.full.defer_os()
+            self.notify(f"Kiln OS {self.remote_version}: installed last, "
+                        "after everything else (it reboots the printer)")
+            return False
+        return await self.install()
+
+    async def install(self) -> bool:
+        """Download, check and hand over the update (the agent reboots)"""
         _, sha = await self.src.fetch_checked(
             self.zip_url, self.sums_url, self.zip_name, self.zip_size,
             self.notify)
@@ -1905,6 +1919,27 @@ class PluginUpdates:
         self.check_task: Optional[asyncio.Future] = None
         self.load_task: Optional[asyncio.Future] = None
         self.load_again = False
+        # the plugins Klipper loaded (printer.ad5x_plugins.enabled)
+        self.enabled: set = set()
+        # Update all's order (FullUpdate); None: not set up
+        self.full: Optional[FullUpdate] = None
+
+    def has_moonraker_part(self, name: str) -> bool:
+        """Plugin NAME's folder as it is now has a Moonraker part
+        (ad5x_plugins touches_moonraker: a moonraker.conf, python/ or
+        moonraker/components/)"""
+        d = PLUGINS_DIR / name
+        return ((d / "moonraker.conf").is_file() or (d / "python").is_dir()
+                or (d / "moonraker" / "components").is_dir())
+
+    async def restarts_moonraker(self, name: str, commit: str) -> bool:
+        """Whether updating plugin NAME to COMMIT restarts Moonraker, as
+        ad5x_plugins decides it after the update: enabled, and the new
+        version has a Moonraker part. When git can't tell: True."""
+        if name not in self.enabled:
+            return False
+        new = await commit_has_moonraker_part(PLUGINS_DIR / name, commit)
+        return True if new is None else new
 
     def klippy(self) -> Any:
         return self.server.lookup_component("klippy_apis", None)
@@ -1919,7 +1954,8 @@ class PluginUpdates:
         for name in ("ad5x_plugins", "kiln_plugins"):
             try:
                 res = await kapis.query_objects({name: [
-                    "available", "catalog", "catalog_info", "job"]}, None)
+                    "available", "catalog", "catalog_info", "job",
+                    "enabled"]}, None)
             except Exception:
                 return None
             if not isinstance(res, dict):
@@ -1935,6 +1971,9 @@ class PluginUpdates:
             return False
         info = st.get("catalog_info")
         self.catalog_info = info if isinstance(info, dict) else {}
+        on = st.get("enabled")
+        self.enabled = {str(n) for n in on} if isinstance(on, list) \
+            else set()
         rows = plugin_rows(st)
         changed = rows != self.rows
         self.rows = rows
@@ -2077,6 +2116,8 @@ class PluginDeploy(BaseDeploy):
     def __init__(self, config: Any, name: str, owner: PluginUpdates) -> None:
         super().__init__(config, name, "Plugin")
         self.owner = owner
+        # the last UPDATE_PLUGIN job's result
+        self.last_job: Optional[Dict[str, Any]] = None
 
     def row(self) -> Dict[str, Any]:
         return self.owner.rows.get(self.name, {})
@@ -2094,14 +2135,64 @@ class PluginDeploy(BaseDeploy):
         if not row.get("has_update"):
             self.notify(f"{title} is up to date")
             return False
+        full = self.owner.full
+        if full is None or not full.active():
+            return await self.install()
+        # Update all: one that restarts Moonraker waits for the end
+        # (FullUpdate.finish); the others now, a failure noted and the
+        # next one tried. Never during a print.
+        await full.refuse_printing()
+        if full.klipper_down:
+            full.skipped.append(title)
+            self.notify(f"{title}: not updated (Klipper didn't start again "
+                        f"after {full.klipper_down})")
+            return False
+        if await self.owner.restarts_moonraker(
+                self.name, str(row.get("catalog_commit", ""))):
+            full.defer_plugin(self)
+            self.notify(f"{title}: held back to the end (its update "
+                        "restarts Moonraker)")
+            return False
+        try:
+            done = await self.install()
+        except Exception as e:
+            full.failed(title, str(e))
+            self.notify(f"{title}: update failed ({e}); going on with the "
+                        "rest")
+            return False
+        if self.restarted_klipper():
+            await full.klipper_back(title)
+        return done
+
+    def title(self) -> str:
+        return str(self.row().get("title", self.name))
+
+    def restarted_klipper(self) -> bool:
+        """The last update restarted Klipper (ad5x_plugins _restart_after:
+        an enabled plugin that changed, "; restarting Klipper")"""
+        return "restarting Klipper" in str(
+            (self.last_job or {}).get("message", ""))
+
+    def restarted_moonraker(self) -> bool:
+        """The last update restarts Moonraker too: Klipper restarted for
+        it and its folder now has a Moonraker part"""
+        return self.restarted_klipper() and \
+            self.owner.has_moonraker_part(self.name)
+
+    async def install(self) -> bool:
+        """UPDATE_PLUGIN and its job's result"""
+        row = self.row()
+        title = row.get("title", self.name)
         kapis = self.owner.klippy()
         if kapis is None:
             raise self.server.error("Klipper isn't connected")
         self.notify(f"Updating {title} to {row['catalog_commit'][:7]}...")
         # Klipper's refusal (printing, another job) is the error
         await kapis.run_gcode(f"UPDATE_PLUGIN NAME={self.name}")
+        self.last_job = None
         job = await self.owner.wait_job(self.name, ("update", "root update"),
                                         PLUGIN_UPDATE_TIMEOUT)
+        self.last_job = job
         await self.owner.load()
         if job is None:
             raise self.server.error(f"{title}: no result from Klipper")
@@ -2165,6 +2256,342 @@ class PluginDeploy(BaseDeploy):
             else [],
             "anomalies": [],
         }
+
+# Update all (POST /machine/update/full, also /machine/update/upgrade
+# without a name). Moonraker's update manager runs "system", then every
+# other entry in its dict order, then Klipper, then Moonraker. Two of
+# Kiln's end the run: Kiln OS reboots the printer, Moonraker's package and
+# a plugin with a Moonraker part restart Moonraker. And its Klipper step
+# skips Kiln's "klipper" entry (it only updates a git or zip AppDeploy).
+# So in a full update:
+#   - Kiln OS waits, and so does an enabled plugin whose new version (the
+#     catalog's commit, read with git before the update) has a Moonraker
+#     part, or whose new version git can't read; the other plugins update
+#     in the loop (an enabled one: then a wait for Klipper's restart; if
+#     Klipper doesn't come back, the remaining plugins are skipped). A
+#     failed one is noted and the loop goes on;
+#   - the Moonraker step (the last one) runs FullUpdate.finish: Klipper's
+#     package (and waits for Klipper), then what ends the run: with a
+#     Kiln OS update that is Kiln OS alone (it brings its own Moonraker;
+#     Moonraker's package and the waiting plugins are left for after the
+#     reboot, and the log says so), else the waiting plugins, then
+#     Moonraker's package, until one restarts Moonraker (the message
+#     names what is left; one that is up to date or fails passes to the
+#     next).
+# Moonraker's CommandHelper.set_update_info / clear_update_info (wrapped
+# here) start and end a run, also one that ended in an error, so nothing
+# deferred is carried into the next. Every Kiln step refuses while a
+# print runs or is paused (the agent and Klipper refuse too). A single
+# entry's Update works as before.
+FULL_KLIPPER_WAIT = 120.
+# "ready" counts once Klipper was seen gone or starting, or after this
+# long without seeing that (a restart quicker than the polls)
+FULL_RESTART_SEEN = 10.
+FULL_POLL = 1.
+GIT_TIMEOUT = 90.
+
+
+async def run_git(d: pathlib.Path, *args: str) -> Optional[str]:
+    """git -C D ARGS: its output, None when it fails or takes longer than
+    GIT_TIMEOUT"""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", "-C", str(d), *args, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env=env)
+    except OSError:
+        return None
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), GIT_TIMEOUT)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return None
+    return out.decode("utf-8", "replace") if proc.returncode == 0 else None
+
+
+async def commit_has_moonraker_part(d: pathlib.Path,
+                                    commit: str) -> Optional[bool]:
+    """Whether the plugin clone D at COMMIT has a Moonraker part, as
+    ad5x_plugins touches_moonraker sees it after an update: a file
+    moonraker.conf, a folder (or submodule) python/ or
+    moonraker/components/. The commit is fetched first when the clone
+    doesn't have it (objects only, nothing checked out). None: git can't
+    tell."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not d.is_dir():
+        return None
+    want = f"{commit}^{{commit}}"
+    if await run_git(d, "cat-file", "-e", want) is None:
+        await run_git(d, "fetch", "--quiet", "origin")
+        if await run_git(d, "cat-file", "-e", want) is None:
+            await run_git(d, "fetch", "--quiet", "origin", commit)
+    out = await run_git(d, "ls-tree", commit, "--", "moonraker.conf",
+                        "python", "moonraker/components")
+    if out is None:
+        return None
+    for line in out.splitlines():
+        meta, _, path = line.partition("\t")
+        kind = meta.split()[1] if len(meta.split()) > 1 else ""
+        if path == "moonraker.conf" and kind == "blob":
+            return True
+        if path in ("python", "moonraker/components") and \
+                kind in ("tree", "commit"):
+            return True
+    return False
+
+
+class FullUpdate:
+    """Update all's order for Kiln's entries (see above)"""
+
+    def __init__(self, server: Any) -> None:
+        self.server = server
+        self.os_deploy: Optional[KilnDeploy] = None
+        self.apps: Dict[str, AppUpdates] = {}
+        self.hooked: Any = None
+        self.running = False
+        self.os_deferred = False
+        self.plugins: List[PluginDeploy] = []
+        self.failures: List[str] = []
+        self.skipped: List[str] = []
+        # what Klipper didn't start again after ("" while it did)
+        self.klipper_down = ""
+
+    def _clear(self) -> None:
+        self.os_deferred = False
+        self.plugins = []
+        self.failures = []
+        self.skipped = []
+        self.klipper_down = ""
+
+    def helper(self) -> Any:
+        return getattr(BaseDeploy, "cmd_helper", None)
+
+    def hook(self, helper: Any) -> None:
+        """Follow Moonraker's runs: set_update_info starts one (full or
+        a single entry), clear_update_info ends it, after an error too;
+        each clears what was deferred"""
+        if helper is None or self.hooked is helper:
+            return
+        set_info = helper.set_update_info
+        clear_info = helper.clear_update_info
+
+        def set_update_info(app: str, uid: int, full: bool = False) -> None:
+            self._clear()
+            self.running = bool(full)
+            set_info(app, uid, full)
+
+        def clear_update_info() -> None:
+            self._clear()
+            self.running = False
+            clear_info()
+        helper.set_update_info = set_update_info
+        helper.clear_update_info = clear_update_info
+        self.hooked = helper
+
+    def active(self) -> bool:
+        """A full update runs"""
+        helper = self.helper()
+        if helper is None:
+            return False
+        try:
+            full = bool(helper.is_full_update())
+            if self.hooked is not helper:
+                # hooked during a run: it is this one
+                self.hook(helper)
+                self._clear()
+                self.running = full
+        except Exception:
+            return False
+        return full and self.running
+
+    def notify(self, msg: str, is_complete: bool = False) -> None:
+        helper = self.helper()
+        if helper is not None:
+            helper.notify_update_response(msg, is_complete)
+
+    def complete(self) -> None:
+        """The next message ends the run (the UI's "complete")"""
+        helper = self.helper()
+        if helper is not None and hasattr(helper, "set_full_complete"):
+            helper.set_full_complete(True)
+
+    def defer_os(self) -> None:
+        self.os_deferred = True
+
+    def defer_plugin(self, upd: PluginDeploy) -> None:
+        if upd not in self.plugins:
+            self.plugins.append(upd)
+
+    def failed(self, name: str, why: str) -> None:
+        self.failures.append(f"{name} ({why})")
+
+    def klippy(self) -> Any:
+        return self.server.lookup_component("klippy_apis", None)
+
+    async def _query(self, objects: Dict[str, Any]) -> Optional[Dict]:
+        kapis = self.klippy()
+        if kapis is None:
+            return None
+        try:
+            res = await kapis.query_objects(objects, None)
+        except Exception:
+            return None
+        return res if isinstance(res, dict) else None
+
+    async def refuse_printing(self) -> None:
+        """An error while a print runs or is paused (Klipper not
+        answering can't be printing, as the agent sees it)"""
+        res = await self._query({"print_stats": ["state"]})
+        ps = res.get("print_stats") if res else None
+        if isinstance(ps, dict) and ps.get("state") in ("printing",
+                                                         "paused"):
+            raise self.server.error(
+                "a print is running; Update all stopped, the rest is not "
+                "updated", 409)
+
+    async def wait_klipper(self) -> bool:
+        """Until Klipper is ready after a restart: "ready" counts once
+        Klipper was seen gone or starting, or after FULL_RESTART_SEEN
+        without that (a restart between two polls). False after
+        FULL_KLIPPER_WAIT."""
+        start = time.monotonic()
+        seen_down = False
+        while True:
+            await asyncio.sleep(FULL_POLL)
+            res = await self._query({"webhooks": ["state"]})
+            wh = res.get("webhooks") if res else None
+            ready = isinstance(wh, dict) and wh.get("state") == "ready"
+            waited = time.monotonic() - start
+            if not ready:
+                seen_down = True
+            elif seen_down or waited >= FULL_RESTART_SEEN:
+                return True
+            if waited >= FULL_KLIPPER_WAIT:
+                return False
+
+    async def klipper_back(self, after: str) -> bool:
+        """wait_klipper after AFTER restarted Klipper; when it doesn't
+        come back, said once and remembered (no more plugin updates)"""
+        if await self.wait_klipper():
+            return True
+        self.klipper_down = after
+        self.notify(f"Klipper didn't start again after {after} (waited "
+                    f"{int(FULL_KLIPPER_WAIT)} s); the remaining plugin "
+                    "updates are skipped")
+        return False
+
+    def attach_moonraker(self, upd: Any) -> None:
+        """Moonraker's entry (the full update's last step) runs finish;
+        its own update otherwise as before"""
+        own = upd.update
+
+        async def update() -> bool:
+            if self.active():
+                return await self.finish(own)
+            return await own()
+        upd.update = update     # type: ignore
+
+    async def finish(self, moonraker_update: Callable[[], Any]) -> bool:
+        try:
+            return await self._finish(moonraker_update)
+        finally:
+            self._clear()
+
+    async def _plugin_step(self, p: PluginDeploy) -> bool:
+        """A waiting plugin's update; whether Moonraker restarts now"""
+        await p.install()
+        if p.restarted_moonraker():
+            return True
+        if p.restarted_klipper():
+            await self.klipper_back(p.title())
+        return False
+
+    async def _finish(self, moonraker_update: Callable[[], Any]) -> bool:
+        await self.refuse_printing()
+        klipper = self.apps.get("klipper")
+        if klipper is not None and klipper._has_update():
+            try:
+                await klipper.update()
+            except Exception as e:
+                self.failed("Klipper", str(e))
+            else:
+                self.notify("Waiting for Klipper to start again (up to "
+                            f"{int(FULL_KLIPPER_WAIT)} s)...")
+                if not await self.wait_klipper():
+                    self.klipper_down = self.klipper_down or \
+                        "Klipper's package"
+                    self.notify("Klipper didn't start again after its "
+                                "package update; going on without it")
+            await self.refuse_printing()
+        plugins = [p for p in self.plugins if p.row().get("has_update")]
+        if self.klipper_down and plugins:
+            self.skipped += [p.title() for p in plugins]
+            plugins = []
+        if self.failures:
+            self.notify("Not updated (failed): " + ", ".join(self.failures))
+        if self.skipped:
+            self.notify(f"Not updated (Klipper didn't start again after "
+                        f"{self.klipper_down}): " + ", ".join(self.skipped))
+        moon = self.apps.get("moonraker")
+        moon_new = moon is not None and moon._has_update()
+        osd = self.os_deploy
+        if self.os_deferred and osd is not None and osd._has_update():
+            left = [f"{p.title()} (its update restarts Moonraker)"
+                    for p in plugins]
+            if moon is not None and moon_new:
+                left.insert(0, f"Moonraker {moon.remote} (Kiln OS brings "
+                            "its own Moonraker; Update offers the package "
+                            "again if it is still newer)")
+            if left:
+                self.notify("Left for after the reboot: " + "; ".join(left))
+            self.notify("Kiln OS update last: everything else is done; "
+                        f"installing Kiln OS {osd.remote_version}, the "
+                        "printer reboots then")
+            self.complete()
+            try:
+                return await osd.install()
+            except Exception as e:
+                self.notify(f"Kiln OS update failed: {e}. Nothing "
+                            "restarts: the printer stays on Kiln OS "
+                            f"{osd.version}" +
+                            ("; the items left for after the reboot are "
+                             "not updated either" if left else ""))
+                raise self.server.error(f"Kiln OS not updated: {e}") from e
+        steps: List[Tuple[str, Callable[[], Any]]] = [
+            (p.title(), (lambda p=p: self._plugin_step(p)))
+            for p in plugins]
+        if moon_new:
+            steps.append(("Moonraker", moonraker_update))
+        if not steps:
+            return await moonraker_update()
+        # Until one restarts Moonraker; one that is up to date or fails
+        # leaves Moonraker running, so the next is tried
+        bad: List[str] = []
+        for i, (name, run) in enumerate(steps):
+            rest = [n for n, _ in steps[i + 1:]]
+            msg = (f"{name}: its update restarts Moonraker, which ends "
+                   "Update all")
+            if rest:
+                msg += ("; press Update all again after the restart for: " +
+                        ", ".join(rest))
+            self.notify(msg)
+            self.complete()
+            try:
+                restarted = await run()
+            except Exception as e:
+                bad.append(f"{name} ({e})")
+                self.notify(f"{name}: update failed ({e})")
+                continue
+            if restarted:
+                return True
+            if rest:
+                self.notify(f"{name}: Moonraker didn't restart; going on")
+        if bad:
+            raise self.server.error(
+                "Update all ended with failures, nothing restarted; not "
+                "updated: " + ", ".join(bad))
+        return False
+
 
 class KilnOS:
     def __init__(self, config: ConfigHelper) -> None:
@@ -2284,6 +2711,10 @@ class KilnOS:
             logging.exception("kiln_os: web interface update entries")
         cfg = um.app_config.read_supplemental_dict({"kiln_os": {}})
         self.plugin_updates = PluginUpdates(self.server, um, cfg)
+        # Update all's order (FullUpdate), on Moonraker's entry, the last
+        # step
+        self.full_update = FullUpdate(self.server)
+        self.plugin_updates.full = self.full_update
         self.server.register_event_handler(
             "server:klippy_ready", self.plugin_updates.on_klippy_ready)
         self.server.register_event_handler(
@@ -2298,6 +2729,7 @@ class KilnOS:
             if dev is None:
                 logging.info("kiln_os: no Kiln OS updates on this printer "
                              f"({read_codename()})")
+                self._full_update_setup()
                 return
             src = Source(self.server, server_url, repo, token_file)
             self.deploy = KilnDeploy(cfg, src, self.get_channel, dev)
@@ -2305,6 +2737,7 @@ class KilnOS:
             self.deploy.after_refresh = self.plugin_updates.check
             self.updates = True
             self.apps = []
+            self._full_update_setup()
             logging.info(f"kiln_os: {dev[0]} updates "
                          f"({' or '.join(self.deploy.file_names('VERSION'))})"
                          f" from {server_url}/{repo}")
@@ -2319,7 +2752,24 @@ class KilnOS:
             upd = um.updaters.get(name)
             if upd is not None and type(upd) is BaseDeploy:
                 self.apps.append(AppUpdates(upd, name, src))
+        self._full_update_setup()
         logging.info(f"kiln_os: updates from {server_url}/{repo}")
+
+    def _full_update_setup(self) -> None:
+        """Update all's order: Kiln OS, the daily packages, Moonraker's
+        entry running FullUpdate.finish"""
+        fu = self.full_update
+        fu.os_deploy = getattr(self, "deploy", None)
+        if fu.os_deploy is not None:
+            fu.os_deploy.full = fu
+        fu.apps = {a.name: a for a in getattr(self, "apps", [])}
+        try:
+            fu.hook(getattr(BaseDeploy, "cmd_helper", None))
+        except Exception:
+            logging.exception("kiln_os: update manager runs")
+        upd = self.um.updaters.get("moonraker")
+        if upd is not None:
+            fu.attach_moonraker(upd)
 
     async def get_channel(self) -> str:
         """The update channel; "stable" when unset or unreadable"""

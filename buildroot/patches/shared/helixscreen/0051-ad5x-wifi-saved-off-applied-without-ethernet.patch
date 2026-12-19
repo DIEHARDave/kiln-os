@@ -21,10 +21,10 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index f43b1d8aa7..679a4800cb 100644
+index b0b6fa6381..be5815529b 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
-@@ -925,6 +925,12 @@ class WiFiManager {
+@@ -913,6 +913,12 @@ class WiFiManager {
      // only network path is that radio). Defaults to "/sys"; tests point it at
      // a fixture tree via WiFiManagerTestAccess.
      static std::string sys_root_;

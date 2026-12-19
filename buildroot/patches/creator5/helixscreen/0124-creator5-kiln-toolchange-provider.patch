@@ -31,7 +31,7 @@ HELIX_KILN_CREATOR5 and the AD5X build never applies the patch.
 ---
 
 diff --git a/src/printer/tool_offsets.cpp b/src/printer/tool_offsets.cpp
-index 9fd469f34d..013fabfc9c 100644
+index bc55632759..c0df58e555 100644
 --- a/src/printer/tool_offsets.cpp
 +++ b/src/printer/tool_offsets.cpp
 @@ -396,6 +396,22 @@ bool detect_reforge(const PrinterDiscovery& hw) {
@@ -69,7 +69,7 @@ index 9fd469f34d..013fabfc9c 100644
           &status_objects_none, &read_toolchanger, nullptr, &set_toolchanger, &save_toolchanger,
           true, nullptr,
 diff --git a/src/printer/toolchanger_addon.cpp b/src/printer/toolchanger_addon.cpp
-index b3fe187f05..e629df20df 100644
+index cd7a46de98..7adcc0cebd 100644
 --- a/src/printer/toolchanger_addon.cpp
 +++ b/src/printer/toolchanger_addon.cpp
 @@ -389,6 +389,27 @@ std::string zr_clean_gcode(const PrinterDiscovery& hw) {

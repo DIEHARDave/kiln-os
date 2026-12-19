@@ -24,6 +24,16 @@ temperature graph.
 print_status takes a new config key, show_temps (default true): false
 keeps the nozzle/bed/chamber row off the tile, which upstream offers
 only on a big tile (print_status_is_big_tile). Only the seed sets it.
+It is read in the same set_config as upstream's idle_tips (1.2.0-beta.1),
+and the tile's idle tips switch in edit mode keeps show_temps in the
+config it saves (upstream saves idle_tips alone).
+
+The seed turns print_status's idle greeting and tips off (anchor config
+idle_tips false, so on every grid the seed carries; the ultrawide and
+portrait variants have anchors of their own): the tips are English only,
+and the screen shows one language. A tile whose owner switches tips on in
+edit mode keeps them on: a re-resolve keeps the tile's own config over the
+seed's (test_panel_widget_config).
 
 preheat may now be one track tall (registry min_rowspan 1, half rows):
 its fits_at() asks for the button's height, so a grid whose track is
@@ -61,12 +71,12 @@ Upstream: not applicable (AD5X OS specific)
 
 diff --git a/assets/config/panel_widgets/ad5x/home.json b/assets/config/panel_widgets/ad5x/home.json
 new file mode 100644
-index 0000000000..2ee3de2458
+index 0000000000..6f02579745
 --- /dev/null
 +++ b/assets/config/panel_widgets/ad5x/home.json
-@@ -0,0 +1,619 @@
+@@ -0,0 +1,806 @@
 +{
-+  "_comment": "Kiln OS (AD5X) home seed, applied over default_layout.json for the 'ad5x' preset (PanelWidgetConfig::load_preset_overlay). Only the 800x480 panel's grid ('medium@12x8', 12x8 half-cell tracks) changes; every other grid keeps the shipped defaults. Top strip: nozzle, bed, fans, notifications. Left: print_status (detailed) without its temperature row, since the strip shows them; tapping a temperature opens the graph. Right: the IFS spools (spool_env_rl slot), Preheat/Cool Down one track tall without its temperature column; under it the LED light (the kiln_light slot, only with a controllable light) and the live Z offset (tap: Tune, baby steps); Motion (homing, jog) and an Unload button; Preheat/Cool Down and Unload are greyed and do nothing while a print is printing or paused (lock_while_printing). No printer image, temperature graph or tips. 'revision' joins the signature, so changing it re-resolves every still-unedited default; a layout the user edited stays as it is.",
++  "_comment": "Kiln OS (AD5X) home seed, applied over default_layout.json for the 'ad5x' preset (PanelWidgetConfig::load_preset_overlay). Only the 800x480 panel's grid ('medium@12x8', 12x8 half-cell tracks) changes; every other grid keeps the shipped defaults. Top strip: nozzle, bed, fans, notifications. Left: print_status (detailed) without its temperature row, since the strip shows them; tapping a temperature opens the graph. Right: the IFS spools (spool_env_rl slot), Preheat/Cool Down one track tall without its temperature column; under it the LED light (the kiln_light slot, only with a controllable light) and the live Z offset (tap: Tune, baby steps); Motion (homing, jog) and an Unload button; Preheat/Cool Down and Unload are greyed and do nothing while a print is printing or paused (lock_while_printing). No printer image, temperature graph or tips, and the print status tile's idle greeting and tips off (anchor config idle_tips false, every grid; the tips are English only). 'revision' joins the signature, so changing it re-resolves every still-unedited default; a layout the user edited stays as it is.",
 +  "revision": "kiln-1",
 +  "anchors": [
 +    {
@@ -155,7 +165,21 @@ index 0000000000..2ee3de2458
 +          "row": 0,
 +          "colspan": 4,
 +          "rowspan": 2
-+        }
++        },
++        "large@16x10": {
++          "col": 6,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "large@16x10+ams_is_tool_changer": null,
++        "xlarge@16x10": {
++          "col": 6,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@16x10+ams_is_tool_changer": null
 +      }
 +    },
 +    {
@@ -244,7 +268,21 @@ index 0000000000..2ee3de2458
 +          "row": 0,
 +          "colspan": 4,
 +          "rowspan": 2
-+        }
++        },
++        "large@16x10": {
++          "col": 8,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "large@16x10+ams_is_tool_changer": null,
++        "xlarge@16x10": {
++          "col": 8,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@16x10+ams_is_tool_changer": null
 +      }
 +    },
 +    {
@@ -292,7 +330,31 @@ index 0000000000..2ee3de2458
 +          "colspan": 2,
 +          "rowspan": 2
 +        },
++        "micro+ams_is_tool_changer": {
++          "col": 8,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "tiny+ams_is_tool_changer": {
++          "col": 6,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "small+ams_is_tool_changer": {
++          "col": 6,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
 +        "medium@14x8": {
++          "col": 10,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "medium@14x8+ams_is_tool_changer": {
 +          "col": 10,
 +          "row": 0,
 +          "colspan": 2,
@@ -304,13 +366,31 @@ index 0000000000..2ee3de2458
 +          "colspan": 2,
 +          "rowspan": 2
 +        },
++        "tiny@14x10+ams_is_tool_changer": {
++          "col": 10,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
 +        "xlarge@14x10": {
 +          "col": 10,
 +          "row": 0,
 +          "colspan": 2,
 +          "rowspan": 2
 +        },
++        "xlarge@14x10+ams_is_tool_changer": {
++          "col": 10,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
 +        "xlarge@14x12": {
++          "col": 10,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@14x12+ams_is_tool_changer": {
 +          "col": 10,
 +          "row": 0,
 +          "colspan": 2,
@@ -327,6 +407,36 @@ index 0000000000..2ee3de2458
 +          "row": 0,
 +          "colspan": 2,
 +          "rowspan": 2
++        },
++        "xxlarge@16x14+ams_is_tool_changer": {
++          "col": 12,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "large@16x10": {
++          "col": 4,
++          "row": 6,
++          "colspan": 2,
++          "rowspan": 4
++        },
++        "large@16x10+ams_is_tool_changer": {
++          "col": 4,
++          "row": 6,
++          "colspan": 2,
++          "rowspan": 4
++        },
++        "xlarge@16x10": {
++          "col": 4,
++          "row": 6,
++          "colspan": 2,
++          "rowspan": 4
++        },
++        "xlarge@16x10+ams_is_tool_changer": {
++          "col": 4,
++          "row": 6,
++          "colspan": 2,
++          "rowspan": 4
 +        }
 +      }
 +    },
@@ -387,7 +497,19 @@ index 0000000000..2ee3de2458
 +          "colspan": 2,
 +          "rowspan": 2
 +        },
++        "medium@14x8+ams_is_tool_changer": {
++          "col": 12,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
 +        "tiny@14x10": {
++          "col": 12,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "tiny@14x10+ams_is_tool_changer": {
 +          "col": 12,
 +          "row": 0,
 +          "colspan": 2,
@@ -399,7 +521,19 @@ index 0000000000..2ee3de2458
 +          "colspan": 2,
 +          "rowspan": 2
 +        },
++        "xlarge@14x10+ams_is_tool_changer": {
++          "col": 12,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
 +        "xlarge@14x12": {
++          "col": 12,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@14x12+ams_is_tool_changer": {
 +          "col": 12,
 +          "row": 0,
 +          "colspan": 2,
@@ -413,6 +547,36 @@ index 0000000000..2ee3de2458
 +        },
 +        "medium@12x8": {
 +          "col": 10,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xxlarge@16x14+ams_is_tool_changer": {
++          "col": 14,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "large@16x10": {
++          "col": 14,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "large@16x10+ams_is_tool_changer": {
++          "col": 14,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@16x10": {
++          "col": 14,
++          "row": 0,
++          "colspan": 2,
++          "rowspan": 2
++        },
++        "xlarge@16x10+ams_is_tool_changer": {
++          "col": 14,
 +          "row": 0,
 +          "colspan": 2,
 +          "rowspan": 2
@@ -444,7 +608,7 @@ index 0000000000..2ee3de2458
 +          "col": 0,
 +          "row": 4,
 +          "colspan": 10,
-+          "rowspan": 4
++          "rowspan": 6
 +        },
 +        "medium": {
 +          "col": 0,
@@ -456,13 +620,13 @@ index 0000000000..2ee3de2458
 +          "col": 0,
 +          "row": 4,
 +          "colspan": 8,
-+          "rowspan": 4
++          "rowspan": 6
 +        },
 +        "xlarge": {
 +          "col": 0,
 +          "row": 4,
 +          "colspan": 8,
-+          "rowspan": 4
++          "rowspan": 6
 +        },
 +        "xxlarge": {
 +          "col": 6,
@@ -486,19 +650,19 @@ index 0000000000..2ee3de2458
 +          "col": 0,
 +          "row": 4,
 +          "colspan": 10,
-+          "rowspan": 4
++          "rowspan": 6
 +        },
 +        "xlarge@14x12": {
 +          "col": 0,
 +          "row": 4,
 +          "colspan": 10,
-+          "rowspan": 6
++          "rowspan": 8
 +        },
 +        "xxlarge@16x14": {
-+          "col": 0,
-+          "row": 6,
++          "col": 8,
++          "row": 4,
 +          "colspan": 8,
-+          "rowspan": 6
++          "rowspan": 10
 +        },
 +        "medium@12x8": {
 +          "col": 0,
@@ -508,7 +672,34 @@ index 0000000000..2ee3de2458
 +          "config": {
 +            "show_temps": false
 +          }
++        },
++        "large@16x10": {
++          "col": 6,
++          "row": 2,
++          "colspan": 10,
++          "rowspan": 4
++        },
++        "large@16x10+ams_is_tool_changer": {
++          "col": 6,
++          "row": 2,
++          "colspan": 10,
++          "rowspan": 4
++        },
++        "xlarge@16x10": {
++          "col": 6,
++          "row": 2,
++          "colspan": 10,
++          "rowspan": 4
++        },
++        "xlarge@16x10+ams_is_tool_changer": {
++          "col": 6,
++          "row": 2,
++          "colspan": 10,
++          "rowspan": 4
 +        }
++      },
++      "config": {
++        "idle_tips": false
 +      }
 +    },
 +    {
@@ -516,6 +707,12 @@ index 0000000000..2ee3de2458
 +      "placements": {
 +        "medium": {
 +          "col": 4,
++          "row": 2,
++          "colspan": 4,
++          "rowspan": 2
++        },
++        "medium+ams_is_tool_changer": {
++          "col": 8,
 +          "row": 2,
 +          "colspan": 4,
 +          "rowspan": 2
@@ -685,7 +882,7 @@ index 0000000000..2ee3de2458
 +  }
 +}
 diff --git a/include/default_layout_resolver.h b/include/default_layout_resolver.h
-index e143bd20a6..1fe89ec87d 100644
+index 4af8795ebe..605ac54533 100644
 --- a/include/default_layout_resolver.h
 +++ b/include/default_layout_resolver.h
 @@ -65,9 +65,10 @@ struct ResolvedPlacement {
@@ -777,12 +974,12 @@ index fa4475758f..61a419d632 100644
      // and temperature observers, so the tile's numbers and icons agree.
      helix::ui::HeaterIconBinder nozzle_icon_binder_;
 diff --git a/src/layout/default_layout_resolver.cpp b/src/layout/default_layout_resolver.cpp
-index 35799d79c2..c844b32429 100644
+index 9e34943df5..0c62e4c902 100644
 --- a/src/layout/default_layout_resolver.cpp
 +++ b/src/layout/default_layout_resolver.cpp
-@@ -619,9 +619,19 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
-                                        const std::vector<std::string>& variant_chain,
-                                        std::string_view preset, const CapabilitySnapshot& caps) {
+@@ -635,6 +635,16 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
+                                        const json* layout_template,
+                                        std::string_view template_name) {
      ResolvedDefault out;
 +    // A seed's "revision" joins the preset in the signature, so a shipped seed
 +    // that changes its arrangement re-resolves every default that is still
@@ -794,24 +991,29 @@ index 35799d79c2..c844b32429 100644
 +            seed_key += '#' + revision;
 +        }
 +    }
+     const bool templated = layout_template && layout_template->is_object();
+     if (!templated) {
+         template_name = {};
+@@ -642,7 +652,7 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
+     const int template_version = templated ? ju::safe_int(*layout_template, "version", 0) : 0;
      const int bp = breakpoint_from_name(std::string(tier).c_str());
      if (!table.is_object() || bp < 0) {
--        out.signature = make_signature(tier, cols, rows, variant_chain, preset, {});
-+        out.signature = make_signature(tier, cols, rows, variant_chain, seed_key, {});
+-        out.signature = make_signature(tier, cols, rows, variant_chain, preset, {}, 0,
++        out.signature = make_signature(tier, cols, rows, variant_chain, seed_key, {}, 0,
+                                        template_name, template_version);
          return out;
      }
- 
-@@ -692,7 +702,7 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
-     out.disabled = r.disabled();
+@@ -718,7 +728,7 @@ ResolvedDefault resolve_default_layout(const json& table, const json* overlay,
      std::map<std::string, int> consulted = r.consulted();
      consulted.insert(fit_consulted.begin(), fit_consulted.end());
--    out.signature = make_signature(tier, cols, rows, variant_chain, preset, consulted,
-+    out.signature = make_signature(tier, cols, rows, variant_chain, seed_key, consulted,
-                                    ju::safe_int(doc, "version", 0));
+     out.signature =
+-        make_signature(tier, cols, rows, variant_chain, preset, consulted,
++        make_signature(tier, cols, rows, variant_chain, seed_key, consulted,
+                        ju::safe_int(doc, "version", 0), template_name, template_version);
      out.ok = !out.placed.empty();
      spdlog::debug("[DefaultLayoutResolver] tier={} grid={}x{} table={} placed={} disabled={} "
 diff --git a/src/layout/panel_widget_registry.cpp b/src/layout/panel_widget_registry.cpp
-index 42a2fa9846..0bc9e5cc81 100644
+index 5a16ad0c5d..b7fdb8b14c 100644
 --- a/src/layout/panel_widget_registry.cpp
 +++ b/src/layout/panel_widget_registry.cpp
 @@ -72,7 +72,7 @@ static std::vector<PanelWidgetDef> s_widget_defs = {
@@ -934,49 +1136,56 @@ index 78c2f96447..3cf81dfff1 100644
          handle_cooldown();
          return;
 diff --git a/src/ui/panel_widgets/print_status_widget.cpp b/src/ui/panel_widgets/print_status_widget.cpp
-index 604d294ab5..1427583178 100644
+index 933a14f1c2..0fcd11400a 100644
 --- a/src/ui/panel_widgets/print_status_widget.cpp
 +++ b/src/ui/panel_widgets/print_status_widget.cpp
-@@ -436,6 +436,13 @@ void PrintStatusWidget::on_size_changed(int colspan, int rowspan, int width_px,
-     refresh();
- }
- 
-+void PrintStatusWidget::set_config(const nlohmann::json& config) {
+@@ -434,12 +434,20 @@ void PrintStatusWidget::on_deactivate() {
+ void PrintStatusWidget::set_config(const nlohmann::json& config) {
+     idle_tips_ = !(config.is_object() && config.contains(kConfigIdleTips) &&
+                    config[kConfigIdleTips].is_boolean() && !config[kConfigIdleTips].get<bool>());
 +    // Kiln OS: a layout that has its own temperature tiles (the AD5X default) turns the
 +    // tile's temperature row off; the row is only offered on a big tile (big_tile).
 +    show_temps_ = !(config.is_object() && config.contains("show_temps") &&
 +                    config["show_temps"].is_boolean() && !config["show_temps"].get<bool>());
-+}
-+
- bool PrintStatusWidget::fits_at(int width_px, int height_px) const {
-     return decide(width_px, height_px, TileState::Idle, false, false).fits &&
-            decide(width_px, height_px, TileState::Printing, false, true).fits &&
-@@ -466,7 +473,8 @@ void PrintStatusWidget::schedule_refresh() {
+ }
+ 
+ bool PrintStatusWidget::on_edit_configure() {
+     idle_tips_ = !idle_tips_;
+     nlohmann::json config = nlohmann::json::object();
+     config[kConfigIdleTips] = idle_tips_;
++    // Kiln OS: the saved config replaces the old one whole; keep show_temps in it
++    if (!show_temps_) {
++        config["show_temps"] = false;
++    }
+     save_widget_config(config);
+     spdlog::info("[PrintStatusWidget] Idle tips {}", idle_tips_ ? "on" : "off");
+     ToastManager::instance().show(ToastSeverity::INFO, idle_tips_
+@@ -574,8 +582,8 @@ void PrintStatusWidget::schedule_refresh() {
  
  void PrintStatusWidget::refresh() {
      if (granted_w_ > 0 && granted_h_ > 0)
--        verdict_ = decide(granted_w_, granted_h_, tile_state(), big_tile_, skip_offered());
+-        verdict_ =
+-            decide(granted_w_, granted_h_, tile_state(), big_tile_, skip_offered(), idle_tips_);
 +        verdict_ = decide(granted_w_, granted_h_, tile_state(), big_tile_ && show_temps_,
-+                          skip_offered());
++                          skip_offered(), idle_tips_);
      publish_tile_subjects();
      spdlog::debug("[PrintStatusWidget] {} {}x{} active={} rung={} detail={} controls={} "
                    "labelled={} up_next={} temps={} thumb={}",
 diff --git a/src/ui/panel_widgets/print_status_widget.h b/src/ui/panel_widgets/print_status_widget.h
-index 4cb26dadd4..3ab72be7de 100644
+index 5a181d5cbe..64a400a545 100644
 --- a/src/ui/panel_widgets/print_status_widget.h
 +++ b/src/ui/panel_widgets/print_status_widget.h
-@@ -58,6 +58,10 @@ class PrintStatusWidget : public PanelWidget {
+@@ -64,6 +64,9 @@ class PrintStatusWidget : public PanelWidget {
      void detach() override;
      void on_activate() override;
-     void on_size_changed(int colspan, int rowspan, int width_px, int height_px) override;
-+    /// Kiln OS: config show_temps (default true). False keeps the temperature row off
-+    /// even on a big tile: a layout with temperature tiles of its own (the AD5X
+     void on_deactivate() override;
++    /// Kiln OS: also reads config show_temps (default true). False keeps the temperature
++    /// row off even on a big tile: a layout with temperature tiles of its own (the AD5X
 +    /// default) sets it. Not in any picker.
-+    void set_config(const nlohmann::json& config) override;
-     /// Refuses a box that holds neither the idle tile's buttons nor the
-     /// printing tile's progress line.
-     bool fits_at(int width_px, int height_px) const override;
-@@ -192,6 +196,7 @@ class PrintStatusWidget : public PanelWidget {
+     void set_config(const nlohmann::json& config) override;
+     bool has_edit_configure() const override {
+         return true;
+@@ -225,6 +228,7 @@ class PrintStatusWidget : public PanelWidget {
      int granted_w_ = 0;
      int granted_h_ = 0;
      bool big_tile_ = false;
@@ -1138,10 +1347,10 @@ index 9e9ebffdf0..7a8f11d0ab 100644
      /// tile's label to bind.
      static std::string tool_target_caption(PreheatWidget& widget) {
 diff --git a/tests/unit/test_default_layout.cpp b/tests/unit/test_default_layout.cpp
-index 4e1e488223..52389e6b99 100644
+index d2adef63d5..b5e4400797 100644
 --- a/tests/unit/test_default_layout.cpp
 +++ b/tests/unit/test_default_layout.cpp
-@@ -2406,3 +2406,137 @@ TEST_CASE("default_layout: a printer that is not a tool changer gets the layout
+@@ -2447,3 +2447,198 @@ TEST_CASE("default_layout: a printer that is not a tool changer gets the layout
      }
      samples.done(2 * resolutions + 6 * entries);
  }
@@ -1215,6 +1424,8 @@ index 4e1e488223..52389e6b99 100644
 +        REQUIRE(ps);
 +        CHECK((ps->col == 0 && ps->row == 2 && ps->colspan == 8 && ps->rowspan == 6));
 +        CHECK(ps->config.value("show_temps", true) == false);
++        // Kiln OS: no idle greeting and tips (English only, one language per screen)
++        CHECK(ps->config.value("idle_tips", true) == false);
 +        const auto* preheat = placed_widget(r, "preheat");
 +        REQUIRE(preheat);
 +        CHECK((preheat->col == 8 && preheat->row == 4 && preheat->colspan == 4 &&
@@ -1274,16 +1485,75 @@ index 4e1e488223..52389e6b99 100644
 +            CHECK(a.row == b.row);
 +            CHECK(a.colspan == b.colspan);
 +            CHECK(a.rowspan == b.rowspan);
-+            CHECK(a.config == b.config);
++            // The one difference: the seed turns the print status tile's idle tips
++            // off wherever its print_status entry places the tile (not on the
++            // ultrawide and portrait variants' own anchors)
++            nlohmann::json config = a.config;
++            if (a.id == "print_status" && config.is_object() && config.contains("idle_tips")) {
++                CHECK(config.value("idle_tips", true) == false);
++                config.erase("idle_tips");
++                if (config.empty() && !b.config.is_object()) {
++                    config = b.config;
++                }
++            }
++            CHECK(config == b.config);
 +        }
 +        CHECK(with.disabled == without.disabled);
 +    }
 +}
++
++// Every grid that takes the top-level anchors, which the seed's print_status
++// entry replaces; a variant (ultrawide, portrait) has anchors of its own.
++TEST_CASE("default_layout: the ad5x seed turns the print status tile's idle tips off on "
++          "every grid it carries",
++          "[default_layout][shipped][ad5x]") {
++    const auto layout = load_shipped_layout();
++    const auto seed = load_ad5x_seed();
++    CapabilitySnapshot open = all_closed(layout);
++    for (const auto& s : helix::layout::subjects_named_by(seed)) {
++        open.subjects[s] = 0;
++    }
++    for (auto& [subject, value] : open.subjects) {
++        value = subject == "ams_slot_count" ? 4 : 1;
++    }
++    int checked = 0;
++    for (int tool_changer : {0, 1}) {
++        open.subjects["ams_is_tool_changer"] = tool_changer;
++        // The AD5X's own 800x480 grid, then every measured one
++        {
++            INFO("medium 12x8, tool changer " << tool_changer);
++            const ResolvedDefault r = helix::layout::resolve_default_layout(
++                layout, &seed, "medium", 12, 8, {}, "ad5x", open);
++            const auto* ps = placed_widget(r, "print_status");
++            REQUIRE(ps);
++            CHECK(ps->config.value("idle_tips", true) == false);
++        }
++        for (const auto& g : helix::test::kMeasuredGrids) {
++            LayoutTypeGuard layout_type(g.panel_w, g.panel_h);
++            const std::vector<std::string> chain =
++                helix::LayoutManager::instance().variant_chain();
++            if (!chain.empty()) {
++                continue;
++            }
++            const int bp = static_cast<int>(breakpoint_for(std::min(g.panel_w, g.panel_h)));
++            INFO(g.name << " (" << kBpNames[bp] << " " << g.cols << "x" << g.rows
++                        << "), tool changer " << tool_changer);
++            const ResolvedDefault r = helix::layout::resolve_default_layout(
++                layout, &seed, kBpNames[bp], g.cols, g.rows, chain, "ad5x", open);
++            ++checked;
++            if (const auto* ps = placed_widget(r, "print_status")) {
++                CHECK(ps->config.value("idle_tips", true) == false);
++            }
++        }
++    }
++    CHECK(checked > 0);
++}
++
 diff --git a/tests/unit/test_default_layout_resolver.cpp b/tests/unit/test_default_layout_resolver.cpp
-index 8badc3f2bf..db0021e6f7 100644
+index 45e5a5f673..a183541c91 100644
 --- a/tests/unit/test_default_layout_resolver.cpp
 +++ b/tests/unit/test_default_layout_resolver.cpp
-@@ -620,6 +620,15 @@ TEST_CASE("resolver: signature tracks exactly the consulted subjects",
+@@ -634,6 +634,15 @@ TEST_CASE("resolver: signature tracks exactly the consulted subjects",
                a.signature);
          CHECK(resolve(table, "medium", base, 12, 8, nullptr, {}, "ad5x").signature != a.signature);
      }
@@ -1407,7 +1677,7 @@ index eb62e1f963..1076927800 100644
      auto [cc, cr] = GridEditMode::snap_step_for("clock");
      CHECK(cc == 1);
 diff --git a/tests/unit/test_grid_layout.cpp b/tests/unit/test_grid_layout.cpp
-index b70219eb30..b078922c7d 100644
+index efb92f2799..69b6065d3e 100644
 --- a/tests/unit/test_grid_layout.cpp
 +++ b/tests/unit/test_grid_layout.cpp
 @@ -467,7 +467,7 @@ TEST_CASE("PanelWidgetDef: half-cell capability is classified per widget",
@@ -1467,6 +1737,99 @@ index 31f0b197de..d5be35d003 100644
 +    WidgetAccess::apply_lock(widget, true); // lock_while_printing is off
 +    WidgetAccess::handle_apply(widget);
 +    CHECK(h.client.gcode_script_history().size() == 2);
++}
+diff --git a/tests/unit/test_panel_widget_config.cpp b/tests/unit/test_panel_widget_config.cpp
+index 6621509d5c..b8cfa61e1a 100644
+--- a/tests/unit/test_panel_widget_config.cpp
++++ b/tests/unit/test_panel_widget_config.cpp
+@@ -2847,3 +2847,88 @@ TEST_CASE_METHOD(PanelWidgetConfigFixture,
+     }
+     CHECK(placed > 0);
+ }
++
++// Kiln OS (AD5X, patch 0011): the AD5X seed's "revision" joins the default's
++// signature, so a new revision re-resolves a saved default nobody rearranged and
++// brings the seed's new per-tile config (the print status tile's idle tips off).
++// The tile's own saved config stays on top of it, and a rearranged layout keeps its own.
++TEST_CASE_METHOD(PanelWidgetConfigFixture,
++                 "a seed revision re-resolves an unedited default with the seed's new tile config",
++                 "[panel_widget_config][preset][ad5x]") {
++    ConfigDirGuard guard("preset-revision-config");
++    helix::test::ScopedBreakpoint bp(UiBreakpoint::Medium);
++    const auto path = guard.dir / "panel_widgets" / "testp" / "home.json";
++    const auto seed = [](const char* revision, bool tips_off) {
++        json ps = {{"id", "print_status"},
++                   {"placements",
++                    {{"medium@12x8",
++                      {{"col", 0},
++                       {"row", 2},
++                       {"colspan", 8},
++                       {"rowspan", 6},
++                       {"config", {{"show_temps", false}}}}}}}};
++        if (tips_off) {
++            ps["config"] = {{"idle_tips", false}};
++        }
++        return json{{"revision", revision}, {"anchors", json::array({ps})}};
++    };
++    const auto new_revision = [&] {
++        write_seed(guard, "testp", seed("r2", true));
++        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) +
++                                                   std::chrono::seconds(7));
++    };
++    const auto tile = [](const PanelWidgetConfig& wc) { return wc.get_widget_config("print_status"); };
++
++    setup_empty_config();
++    ConfigTestAccess::data(config)["printers"]["default"]["preset"] = "testp";
++    write_seed(guard, "testp", seed("r1", false));
++    {
++        PanelWidgetConfig wc("home", config);
++        wc.load();
++        REQUIRE(wc.reresolve_default_if_changed(12, 8, /*persist=*/true));
++        wc.flush_pending_save();
++        REQUIRE(tile(wc).value("show_temps", true) == false);
++        REQUIRE_FALSE(tile(wc).contains("idle_tips"));
++    }
++
++    SECTION("an unedited default takes the new revision's tile config") {
++        new_revision();
++        PanelWidgetConfig wc("home", config);
++        wc.load();
++        REQUIRE(wc.is_unedited_default());
++        CHECK(wc.reresolve_default_if_changed(12, 8, /*persist=*/true));
++        CHECK(tile(wc).value("idle_tips", true) == false);
++        CHECK(tile(wc).value("show_temps", true) == false);
++    }
++
++    SECTION("tips switched on on the tile stay on") {
++        {
++            PanelWidgetConfig wc("home", config);
++            wc.load();
++            json c = tile(wc);
++            c["idle_tips"] = true;
++            wc.set_widget_config("print_status", c);
++            wc.flush_pending_save();
++        }
++        new_revision();
++        PanelWidgetConfig wc("home", config);
++        wc.load();
++        CHECK(wc.reresolve_default_if_changed(12, 8, /*persist=*/true));
++        CHECK(tile(wc).value("idle_tips", false) == true);
++    }
++
++    SECTION("a rearranged layout keeps its own") {
++        {
++            PanelWidgetConfig wc("home", config);
++            wc.load();
++            REQUIRE(wc.place_entry("print_status", 0, 0, 2, 6, 6) >= 0);
++            REQUIRE_FALSE(wc.page_is_unedited(0));
++            wc.save();
++        }
++        new_revision();
++        PanelWidgetConfig wc("home", config);
++        wc.load();
++        CHECK_FALSE(wc.reresolve_default_if_changed(12, 8, /*persist=*/true));
++        CHECK_FALSE(tile(wc).contains("idle_tips"));
++    }
 +}
 diff --git a/tests/unit/test_widget_catalog_fit.cpp b/tests/unit/test_widget_catalog_fit.cpp
 index 70934d2cfc..ee9e9afc58 100644

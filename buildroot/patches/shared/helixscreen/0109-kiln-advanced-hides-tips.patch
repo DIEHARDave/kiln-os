@@ -112,7 +112,7 @@ index 4819787088..7acaddc926 100644
  
      std::string last_rendered_version_;
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index b7560032df..d7c3be3cce 100644
+index 201d8edbbe..e9bbb22fd9 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -1448,9 +1448,10 @@ int Application::main_loop() {
@@ -150,18 +150,18 @@ index 47a066dc62..8c8dc56ce7 100644
  
  } // namespace helix
 diff --git a/src/application/printer_session.cpp b/src/application/printer_session.cpp
-index 7ba8c2d494..6a628f3309 100644
+index 6edbf4d402..2b7b231768 100644
 --- a/src/application/printer_session.cpp
 +++ b/src/application/printer_session.cpp
-@@ -69,6 +69,7 @@
+@@ -70,6 +70,7 @@
  #include "sensor_state.h"
  #include "session_wiring.h"
  #include "settings_manager.h"
 +#include "system_settings_manager.h"
  #include "sound_manager.h"
+ #include "spool_tag_service.h"
  #include "spoolman_active_spool_sync.h"
- #include "spoolman_catalog_search.h"
-@@ -380,6 +381,13 @@ void PrinterSession::on_plugin_sync(const helix::plugin::SyncResult& result) {
+@@ -387,6 +388,13 @@ void PrinterSession::on_plugin_sync(const helix::plugin::SyncResult& result) {
      fresh = helix::plugin::loadable_plugin_ids(fresh, m_plugin_host->plugins());
      if (fresh.empty())
          return;
@@ -176,10 +176,10 @@ index 7ba8c2d494..6a628f3309 100644
          // Prefer the manifest's display name; an unreadable manifest falls back
          // to the directory name.
 diff --git a/src/ui/calibration/z_offset_utils.cpp b/src/ui/calibration/z_offset_utils.cpp
-index 76cbaeceb4..170bd100fd 100644
+index 2966e57da1..6f037eab97 100644
 --- a/src/ui/calibration/z_offset_utils.cpp
 +++ b/src/ui/calibration/z_offset_utils.cpp
-@@ -1061,10 +1061,12 @@ void save_dirty_offsets_shared() {
+@@ -1064,10 +1064,12 @@ void save_dirty_offsets_shared() {
                                         "switched off on the printer; tap Save again to store the "
                                         "offset in the probe."));
          } else {
@@ -194,10 +194,10 @@ index 76cbaeceb4..170bd100fd 100644
          return;
      }
 diff --git a/src/ui/controls/ui_panel_controls.cpp b/src/ui/controls/ui_panel_controls.cpp
-index d4f5fad99d..3525a83b1e 100644
+index a2bcc9a4a6..e144c68936 100644
 --- a/src/ui/controls/ui_panel_controls.cpp
 +++ b/src/ui/controls/ui_panel_controls.cpp
-@@ -46,6 +46,7 @@
+@@ -47,6 +47,7 @@
  #include "standard_macros.h"
  #include "subject_managed_panel.h"
  #include "system/subject_registry.h"
@@ -205,7 +205,7 @@ index d4f5fad99d..3525a83b1e 100644
  #include "target_tool.h"
  #include "temperature_controller.h"
  #include "temperature_sensor_manager.h"
-@@ -1154,6 +1155,11 @@ void ControlsPanel::update_secondary_fan_speed(const std::string& object_name, i
+@@ -1161,6 +1162,11 @@ void ControlsPanel::update_secondary_fan_speed(const std::string& object_name, i
  // MORE-SENSORS LINK
  
  void ControlsPanel::handle_secondary_temps_clicked() {
@@ -240,7 +240,7 @@ index 2efbd02c07..e2c513b326 100644
      }
      helix::settings::get_sensor_settings_overlay().show(parent_screen_);
 diff --git a/src/ui/printers/printer_manager_chips.cpp b/src/ui/printers/printer_manager_chips.cpp
-index 1ad76696ef..6397208500 100644
+index 908049cef6..cb46d920fb 100644
 --- a/src/ui/printers/printer_manager_chips.cpp
 +++ b/src/ui/printers/printer_manager_chips.cpp
 @@ -34,6 +34,7 @@
@@ -390,10 +390,10 @@ index 5df7caf70a..06a0892aac 100644
      helix::nav::set_active(PanelId::Settings);
      helix::settings::get_updates_settings_overlay().show(lv_screen_active());
 diff --git a/src/ui/wizard/ui_wizard_telemetry.cpp b/src/ui/wizard/ui_wizard_telemetry.cpp
-index 83b641842a..adaeea59f6 100644
+index 026c42f217..4c84d91159 100644
 --- a/src/ui/wizard/ui_wizard_telemetry.cpp
 +++ b/src/ui/wizard/ui_wizard_telemetry.cpp
-@@ -66,7 +66,7 @@ void WizardTelemetryStep::init_info_text_subject() {
+@@ -62,7 +62,7 @@ void WizardTelemetryStep::init_info_text_subject() {
          "With just a few hundred users reporting anonymously, we can see which "
          "printers crash most, which features nobody uses, and where to spend our "
          "limited time. **You can view the exact data in Settings > System > View "
@@ -601,10 +601,10 @@ index 7bfa8783be..15769d0357 100644
 +    helix::ui::UpdateQueue::instance().drain();
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 796db16bad..d2827d7a98 100644
+index 0f706ef5f1..2916da54ff 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7641,3 +7641,9 @@ translations:
+@@ -7821,3 +7821,9 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Managed by the mainsail-kiln plugin'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Web interface is now {}. Reload the printer''s page in your browser.'
    'Can''t switch the web interface: {}': 'Can''t switch the web interface: {}'
@@ -615,10 +615,10 @@ index 796db16bad..d2827d7a98 100644
 +  'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).': 'This printer''s Moonraker requires a login. Add its API key in Settings > Connection (turn on Settings > Advanced settings first).'
 +  'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.': 'This printer''s start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material (shown with Settings > Advanced settings on) to save it for the print''s material.'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 1f633f2464..f9f85d5108 100644
+index df8069dedb..92d212315e 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2259,6 +2259,12 @@ translations:
+@@ -2304,6 +2304,12 @@ translations:
    'Managed by the mainsail-kiln plugin': 'Управляется плагином mainsail-kiln'
    'Web interface is now {}. Reload the printer''s page in your browser.': 'Теперь веб-интерфейс — {}. Обновите страницу принтера в браузере.'
    'Can''t switch the web interface: {}': 'Не удалось переключить веб-интерфейс: {}'

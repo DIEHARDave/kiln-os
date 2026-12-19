@@ -68,18 +68,18 @@ Kiln per-printer split: the shared part; the ad5x part is ad5x/0086-wifi-saved-p
 ---
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index 72b093656a..d623daab2b 100644
+index 4141d3059a..cf77b18c36 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -12,6 +12,7 @@
- // ============================================================================
+@@ -10,6 +10,7 @@
+ // Linux Implementation: NetworkManager fallback via nmcli
  
  #include <atomic>
 +#include <chrono>
  #include <condition_variable>
  #include <functional>
  #include <map>
-@@ -308,8 +309,9 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -300,8 +301,9 @@ class WifiBackendNetworkManager : public WifiBackend {
                                       bool is_hidden);
  
      // Single fork/exec of `nmcli <args>` (no shell), stderr captured, 30 s limit.
@@ -91,7 +91,7 @@ index 72b093656a..d623daab2b 100644
  
      /// A saved NetworkManager Wi-Fi profile, as found by find_saved_profile().
      struct SavedProfile {
-@@ -318,12 +320,14 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -310,12 +312,14 @@ class WifiBackendNetworkManager : public WifiBackend {
          std::string mode;        ///< 802-11-wireless.mode ("" or "infrastructure" for a client)
          std::string key_mgmt;    ///< 802-11-wireless-security.key-mgmt ("" = open)
          std::string psk;         ///< Stored psk (empty when not stored in the profile)
@@ -107,7 +107,7 @@ index 72b093656a..d623daab2b 100644
      SavedProfile parse_profile_fields(const std::string& output);
  
      /// The saved client profile whose SSID is `ssid`, if there is one.
-@@ -348,6 +352,24 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -340,6 +344,24 @@ class WifiBackendNetworkManager : public WifiBackend {
                                                           const std::string& password,
                                                           bool is_hidden);
  

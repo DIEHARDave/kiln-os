@@ -125,7 +125,7 @@ index 0000000000..fbb97b6d85
 +
 +} // namespace helix::kiln_wizard_offer
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index d7c3be3cce..8ff0fbfe89 100644
+index e9bbb22fd9..f3ebb7b208 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -231,6 +231,7 @@

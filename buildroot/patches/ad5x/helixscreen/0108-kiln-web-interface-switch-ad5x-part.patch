@@ -13,10 +13,10 @@ Kiln per-printer split: the ad5x part of shared/0108-kiln-web-interface-switch.p
 ---
 
 diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
-index d935bf8a79..734cf053e9 100644
+index 8a5f5fff91..1fee905ce1 100644
 --- a/src/application/web_setup_settings.cpp
 +++ b/src/application/web_setup_settings.cpp
-@@ -417,7 +417,12 @@ const std::vector<HubPage> kHubPages = {
+@@ -415,7 +415,12 @@ const std::vector<HubPage> kHubPages = {
      {"row_devices", "settings_hardware_overlay"},
      {"row_safety", "settings_safety_overlay"},
      {"row_connection", "settings_connection_overlay"},

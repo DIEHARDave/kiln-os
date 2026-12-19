@@ -20,10 +20,10 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 05c00b252c..b4b1a8fbea 100644
+index b5e3373123..94038ecfbc 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1910,12 +1910,13 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1927,12 +1927,13 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  

@@ -8,7 +8,7 @@ Subject: [PATCH] ams: AD5X IFS ports count as prep sensors (open the slot
 ---
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index 9bb3e0d467..40f85ac816 100644
+index 9d17f36957..c4e2d83ca8 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
 @@ -154,6 +154,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,

@@ -29,7 +29,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index fedaa4c726..a40f1662aa 100644
+index 416b6e99f3..00463e43d5 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -169,6 +169,8 @@ class SettingsPanel : public PanelBase {
@@ -299,10 +299,10 @@ index 0000000000..a8e8ec1d55
 +
 +} // namespace helix::settings
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 2e3d87f706..752aeb7ad4 100644
+index 44455f29fb..f885d6f6c8 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1942,6 +1942,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1959,6 +1959,20 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  
@@ -324,7 +324,7 @@ index 2e3d87f706..752aeb7ad4 100644
      // small fields that change only with LOG_MODE, so the whole object.
      {
 diff --git a/src/application/discovery_steps.cpp b/src/application/discovery_steps.cpp
-index b5c72edef1..fc13d9326b 100644
+index 9bf62cef1e..43911002b5 100644
 --- a/src/application/discovery_steps.cpp
 +++ b/src/application/discovery_steps.cpp
 @@ -10,6 +10,7 @@
@@ -335,8 +335,8 @@ index b5c72edef1..fc13d9326b 100644
  #include "ui_settings_ad5x_log.h"
  #include "ui_settings_ad5x_nozzle_guard.h"
  #include "ui_wizard.h"
-@@ -177,6 +178,13 @@ void remote_screen_webcam_step(DiscoveryContext&) {
-     RemoteScreenService::instance().apply_settings();
+@@ -185,6 +186,13 @@ void chamber_light_sleep_step(DiscoveryContext& ctx) {
+                              Config::get_instance()->get_active_printer_id());
  }
  
 +// AD5X filament auto-refill: follow the IFS's refill state from now on, so its
@@ -349,10 +349,10 @@ index b5c72edef1..fc13d9326b 100644
  // Kiln OS log detail: follow Klipper's LOG_MODE, so this screen's own log level
  // follows a change made anywhere. Nothing on a Klipper without ad5x_log.
  void ad5x_log_watch_step(DiscoveryContext& ctx) {
-@@ -206,6 +214,7 @@ constexpr DiscoveryStep kTailSteps[] = {
-     {"filament_temperatures", false, filament_temperatures_step, nullptr},
+@@ -215,6 +223,7 @@ constexpr DiscoveryStep kTailSteps[] = {
      {"remote_screen_webcam", false, remote_screen_webcam_step, nullptr},
      {"manual_probe_autoopen", false, manual_probe_autoopen_step, nullptr},
+     {"chamber_light_sleep", false, chamber_light_sleep_step, nullptr},
 +    {"ad5x_refill_watch", false, ad5x_refill_watch_step, nullptr},
      {"ad5x_log_watch", false, ad5x_log_watch_step, nullptr},
      {"ad5x_nozzle_guard_watch", false, ad5x_nozzle_guard_watch_step, nullptr},
@@ -1114,13 +1114,13 @@ index 0000000000..8a5312924b
 +
 +} // namespace helix::settings
 diff --git a/tests/unit/test_discovery_steps.cpp b/tests/unit/test_discovery_steps.cpp
-index 4342fa2c1f..0ca73cb1ee 100644
+index 63d3b04124..95af5e1ddb 100644
 --- a/tests/unit/test_discovery_steps.cpp
 +++ b/tests/unit/test_discovery_steps.cpp
-@@ -165,6 +165,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
-         "filament_temperatures",
+@@ -167,6 +167,7 @@ TEST_CASE("the tail discovery steps run in this order", "[discovery_steps]") {
          "remote_screen_webcam",
          "manual_probe_autoopen",
+         "chamber_light_sleep",
 +        "ad5x_refill_watch",
          "ad5x_log_watch",
          "ad5x_nozzle_guard_watch",

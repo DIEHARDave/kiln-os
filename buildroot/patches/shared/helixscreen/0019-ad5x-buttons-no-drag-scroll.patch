@@ -13,7 +13,7 @@ starts on a row still scrolls the list.
 ---
 
 diff --git a/include/ui_utils.h b/include/ui_utils.h
-index 30ca16e7b0..33806cddb6 100644
+index f81411b422..5869130f56 100644
 --- a/include/ui_utils.h
 +++ b/include/ui_utils.h
 @@ -12,6 +12,7 @@
@@ -23,8 +23,8 @@ index 30ca16e7b0..33806cddb6 100644
 +#include <cstring>
  #include <string_view>
  
- // ============================================================================
-@@ -523,6 +524,31 @@ inline void set_event_bubble_recursive(lv_obj_t* obj) {
+ // Responsive Layout Utilities
+@@ -513,6 +514,31 @@ inline void set_event_bubble_recursive(lv_obj_t* obj) {
      }
  }
  

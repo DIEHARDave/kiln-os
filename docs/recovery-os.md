@@ -623,6 +623,21 @@ install screens),
 Noto Sans (subset embedded, `recovery-ui/fonts/`, OFL: Latin-1, the whole
 Russian alphabet and every other character of the string table), buttons at least
 60 px high.
+Other screen sizes: the UI takes the framebuffer's size (and turns it as
+the panel file says) and lays its screens out from the 800x480 ones,
+scaled by the smaller of width/800 and height/480 (`S()` in `src/ui.c`).
+At 800x480 every length is as written, so the AD5X's screens stay the
+same pixel for pixel (`tools/test_recovery_sizes.sh BASE_REF`). On a
+smaller screen (the FLSUN T1's 480x272) text stays at least 70 % of its
+size and 12 px, buttons, rows and tabs at least 44 px high, checkboxes
+and the switch take taps 44 px around, page bodies, cards and dialogs
+scroll where they don't fit, and a button's words too long for it end in
+"...". A larger screen (the V400's 1024x600) scales everything up. Touch:
+LVGL spreads the calibrated range over the whole screen, whatever its
+size; a panel file with `touch_name` but no `touch` range uses the
+device's own range (`src/main.c`). Screenshots at a size:
+`sim/run-sim.sh build/headless/ad5x-recovery-ui --size 480x272 --shots DIR`
+(`--size` for the SDL window too).
 Language: the touch screen's, read from the `language` key of HelixScreen's
 `settings.json` (`src/lang.c`): English or Russian, as on the touch screen.
 Any other code, such as one saved before Kiln OS left out its other

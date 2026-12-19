@@ -36,10 +36,10 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 353eea878d..fbb8a4626d 100644
+index 782dbb6cc3..ea4fde92cf 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -377,7 +377,7 @@ translations:
+@@ -387,7 +387,7 @@ translations:
    'Accepted Z Position: 0.000': 'Принятая позиция Z: 0.000'
    'Accepted Z Position: {:.3f}': 'Принятая позиция Z: {:.3f}'
    Accepted at Z {:.3f} mm: 'Принято при Z {:.3f} мм'
@@ -48,7 +48,7 @@ index 353eea878d..fbb8a4626d 100644
    Accessories: 'Аксессуары'
    Accuracy: Точность
    Action Required: Требуется действие
-@@ -1039,7 +1039,7 @@ translations:
+@@ -1066,7 +1066,7 @@ translations:
    ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
    : Убедитесь, что модель помещается на столе и что размер стола в слайсере совпадает с этим принтером, и проверьте макросы парковки и прочистки.
    Check that the printer is powered on and connected to the network: Проверьте, что принтер включён и подключён к сети
@@ -57,7 +57,7 @@ index 353eea878d..fbb8a4626d 100644
    Check that the toolhead is really empty, then resume.: Убедитесь, что печатающая головка действительно пуста, затем продолжите.
    Check the CAN wiring and bitrate and the host's load, then home again.: Проверьте проводку CAN, скорость шины и нагрузку на хост, затем снова выполните парковку.
    Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Проверьте кабель IFS, убедитесь, что родной экран выключен, и выключите и включите принтер.
-@@ -1067,7 +1067,7 @@ translations:
+@@ -1094,7 +1094,7 @@ translations:
    ? Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
    : Проверьте проводку нагревателя и термистора и посадку термистора, не направляйте вентиляторы на нагревательный блок и снова выполните калибровку PID, затем перезапустите прошивку.
    Check the lane and the toolhead before you run it again.: 'Проверьте канал и печатающую головку перед повтором.'
@@ -66,7 +66,7 @@ index 353eea878d..fbb8a4626d 100644
    Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Проверьте кабель мотора, охлаждение драйвера и питание моторов, затем перезапустите прошивку.
    Check the nozzle temperature in the slicer's filament profile.: 'Проверьте температуру сопла в профиле филамента в слайсере.'
    ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
-@@ -1313,7 +1313,7 @@ translations:
+@@ -1346,7 +1346,7 @@ translations:
    Connected to {}: Подключено к {}
    Connected! Discovering printer...: Подключено! Обнаружение принтера...
    Connected, discovering...: Подключено, обнаружение...
@@ -75,7 +75,7 @@ index 353eea878d..fbb8a4626d 100644
    Connecting Camera...: Подключение камеры...
    'Connecting to ': 'Подключение к '
    Connecting to %s...: Подключение к %s...
-@@ -2283,7 +2283,7 @@ translations:
+@@ -2328,7 +2328,7 @@ translations:
    Filament slot menu: 'Меню слота филамента'
    Filament snapped inside CFS: Филамент сломался внутри CFS
    Filament stalled between CFS hub and extruder sensor: Филамент остановился между хабом CFS и датчиком экструдера
@@ -84,7 +84,7 @@ index 353eea878d..fbb8a4626d 100644
    Filament still feeding: 'Филамент ещё подаётся'
    Filament stuck in connector during unload: Филамент застрял в разъёме при выгрузке
    Filament stuck in the extruder: Филамент застрял в экструдере
-@@ -2784,7 +2784,7 @@ translations:
+@@ -2844,7 +2844,7 @@ translations:
    'Printer Setup: Self-Check': 'Настройка принтера: самопроверка'
    'Printer Setup: Summary': 'Настройка принтера: итоги'
    'Printer Setup: Vibration Compensation': 'Настройка принтера: вибрации'
@@ -93,7 +93,7 @@ index 353eea878d..fbb8a4626d 100644
    'PRINTER SOUNDS': 'ЗВУКИ ПРИНТЕРА'
    'Printer Sounds': 'Звуки принтера'
    'Printer Volume': 'Громкость принтера'
-@@ -2850,7 +2850,7 @@ translations:
+@@ -2913,7 +2913,7 @@ translations:
    Input Shaper Calibration: 'Калибровка компенсации вибраций'
    Input Shaper Help: 'Справка: компенсация вибраций'
    Input Shaping: Компенсация вибраций
@@ -102,7 +102,7 @@ index 353eea878d..fbb8a4626d 100644
    Input shaper calibration sensors: Датчики калибровки компенсации вибраций
    Input shaper calibration...: Калибровка компенсации вибраций...
    Input shaper settings applied!: Настройки компенсатора вибраций применены!
-@@ -2862,7 +2862,7 @@ translations:
+@@ -2925,7 +2925,7 @@ translations:
    Insert a USB stick with the {} firmware file in its top folder.: 'Вставьте USB-накопитель с файлом прошивки {} в корневой папке.'
    Insert filament: 'Вставить филамент'
    Insert filament before resuming: Вставьте филамент перед возобновлением
@@ -111,7 +111,7 @@ index 353eea878d..fbb8a4626d 100644
    Insert filament into this head's feeder until it grabs, then load the head again.: 'Вставьте филамент в фидер этой головки до захвата, затем снова загрузите головку.'
    Insert the filament again and read the tag again.: Вставьте филамент снова и ещё раз прочитайте метку.
    Inspecting bed...: Осмотр стола...
-@@ -3075,13 +3075,15 @@ translations:
+@@ -3141,13 +3141,15 @@ translations:
    Lane name contains invalid characters: 'Имя канала содержит недопустимые символы'
    Lane tests and motor resets: 'Тесты каналов и сброс моторов'
    ? "Lane {1}'s motor turns but its motion sensor sees no movement: a tangle on the spool, a kinked PTFE tube, or a slipping drive roller."
@@ -129,7 +129,7 @@ index 353eea878d..fbb8a4626d 100644
    Lanes: Каналы
    Language: Язык
    Language & Time: Язык и время
-@@ -3218,7 +3220,7 @@ translations:
+@@ -3286,7 +3288,7 @@ translations:
    Load filament by hand and resume.: Загрузите филамент вручную и продолжите.
    Load filament first: Сначала загрузите филамент
    Load filament into head T{1}, then resume.: Загрузите филамент в головку T{1}, затем продолжите.
@@ -138,7 +138,7 @@ index 353eea878d..fbb8a4626d 100644
    Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: 'Загрузите филамент в эту головку, затем продолжите. Если филамент есть, проверьте, нет ли обрыва между катушкой и головкой.'
    Load filament into {}, then resume.: Загрузите филамент в {}, затем продолжите.
    Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Загрузите филамент или устраните замятие, затем продолжите. При ложных срабатываниях настройте detection_length (от 8 до 17).
-@@ -3662,7 +3664,7 @@ translations:
+@@ -3737,7 +3739,7 @@ translations:
    No feeder attached: "Фидер не подключён"
    No filament: Нет филамента
    No filament environment sensors: Нет датчиков среды филамента
@@ -147,7 +147,7 @@ index 353eea878d..fbb8a4626d 100644
    No filament loaded: Филамент не загружен
    No filament loaded to unload: Нет загруженного филамента для выгрузки
    No filament sensor detected: 'Датчик филамента не обнаружен'
-@@ -3675,7 +3677,7 @@ translations:
+@@ -3750,7 +3752,7 @@ translations:
    No hub configured: 'Hub не настроен'
    No humidity sensor detected: 'Датчик влажности не обнаружен'
    No images found on USB drive: Изображения на USB-накопителе не найдены
@@ -156,7 +156,7 @@ index 353eea878d..fbb8a4626d 100644
    No jobs in queue: Очередь пуста
    No lane holds filament: 'Ни в одном канале нет филамента'
    No lane holds filament, so none can be pulled back. Clearing cuts the filament in the extruder and withdraws it.: 'Ни в одном канале нет филамента, поэтому втянуть нечего. Очистка обрезает филамент в экструдере и извлекает его.'
-@@ -4395,7 +4397,7 @@ translations:
+@@ -4484,7 +4486,7 @@ translations:
    Probing point {} of {}: 'Точка замера {} из {}'
    Probing stopped at {}: 'Измерение остановлено: {}'
    'Probing stopped: toolhead state': 'Измерение остановлено: состояние головки'
@@ -165,7 +165,7 @@ index 353eea878d..fbb8a4626d 100644
    'Measuring vibrations on X': 'Измерение вибраций по X'
    'Measuring vibrations on Y': 'Измерение вибраций по Y'
    'Setting the slot materials': 'Сохранение материалов слотов'
-@@ -4533,7 +4535,7 @@ translations:
+@@ -4623,7 +4625,7 @@ translations:
    Raspberry Pi: Raspberry Pi
    Raspberry Pi (32-bit): Raspberry Pi (32-bit)
    'Re-apply spool': 'Применить катушку снова'
@@ -174,7 +174,7 @@ index 353eea878d..fbb8a4626d 100644
    Re-identify: Определить снова
    Re-measure: 'Измерить снова'
    Re-measure (~{} min): "Замер (~{} мин)"
-@@ -4820,7 +4822,7 @@ translations:
+@@ -4916,7 +4918,7 @@ translations:
    Round {}: "Раунд {}"
    Rounded: Скруглённый
    Run: Запуск
@@ -183,7 +183,7 @@ index 353eea878d..fbb8a4626d 100644
    'Run Setup Wizard': 'Запустить мастер настройки'
    'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Запустить сейчас настройку PID хотенда и тест смещения по Z на первом слое? (Стол перенастраивать не нужно.)'
    'Save the results to the printer configuration': 'Сохранение результатов в конфигурацию принтера'
-@@ -5711,8 +5713,8 @@ translations:
+@@ -5842,8 +5844,8 @@ translations:
    The IFS board reported a driver error on every retry.: Плата IFS сообщала об ошибке драйвера при каждой повторной попытке.
    The IFS did not answer: IFS не ответил
    The IFS did not finish moving filament: IFS не завершил перемещение филамента
@@ -194,7 +194,7 @@ index 353eea878d..fbb8a4626d 100644
    ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    : 'Датчик движения IFS не видел движения филамента во время печати: катушка запуталась, трубка пережата, записан неверный загруженный слот или в головке остался старый филамент.'
    The IFS state file can't be read.: "Не удаётся прочитать файл состояния IFS."
-@@ -5723,7 +5725,7 @@ translations:
+@@ -5854,7 +5856,7 @@ translations:
    ? 'The QIDI Box dryer could not reach its target: an open lid, a failed heater or a cold room. Only the dryer stopped; the print goes on.'
    : 'Сушилка QIDI Box не смогла достичь заданной температуры: открыта крышка, неисправен нагреватель или в помещении холодно. Остановилась только сушилка, печать продолжается.'
    The Spoolman spool currently loaded: Текущая катушка Spoolman
@@ -203,7 +203,7 @@ index 353eea878d..fbb8a4626d 100644
    The accelerometer did not respond as expected, usually from a loose cable.: 'Акселерометр ответил не так, как ожидалось, обычно из-за отошедшего кабеля.'
    The accelerometer is attached: 'Акселерометр установлен'
    The accelerometer stopped answering in the middle of a measurement.: Акселерометр перестал отвечать во время измерения.
-@@ -6145,7 +6147,7 @@ translations:
+@@ -6281,7 +6283,7 @@ translations:
    : 'Печатающая головка движется взад и вперёд на скоростях от 20 до 300 mm/s, а акселерометр измеряет, насколько сильно трясёт каждый мотор. Скорости с самой сильной тряской и есть те, которых следует избегать для внешних стенок.'
    The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: Датчик печатающей головки показывает, что филамент уже загружен. Всё равно продолжить загрузку?
    The toolhead sensor indicates no filament is present. Proceed with unload anyway?: Датчик печатающей головки показывает, что филамент отсутствует. Всё равно продолжить выгрузку?
@@ -212,7 +212,7 @@ index 353eea878d..fbb8a4626d 100644
    The toolhead shakes along each belt path and the two responses are compared. Hands off.: 'Печатающая головка вибрирует вдоль каждого пути ремня, и два отклика сравниваются. Не трогайте.'
    The toolhead this lane loads into: 'Печатающая головка, в которую подаёт этот канал'
    The toolhead's pogo pins are not making contact.: 'Пого-контакты печатающей головки не замыкаются.'
-@@ -6318,7 +6320,7 @@ translations:
+@@ -6459,7 +6461,7 @@ translations:
    This printer's network service manages saved WiFi networks: Сохранёнными сетями Wi-Fi управляет сетевая служба этого принтера
    This printer's screen has not shared a layout: "Экран этого принтера не поделился раскладкой"
    ? This printer's start macro sets a Z offset for each material, so saving it into the probe would apply it twice. Turn on Settings > Printing > Z Offset by Material to save it for the print's material.
@@ -221,7 +221,7 @@ index 353eea878d..fbb8a4626d 100644
    This printer's travel or settings cannot hold the test moves.: 'Ход или настройки этого принтера не позволяют выполнить тестовые движения.'
    ? This removes the plugin's Moonraker component and restarts Moonraker. The printer will briefly disconnect. If old phase-tracking lines are still in PRINT_START, they are removed too, with backups kept. A Klipper restart applies that.
    : Это удаляет компонент Moonraker плагина и перезапускает Moonraker. Принтер ненадолго отключится. Если в PRINT_START всё ещё остались старые строки отслеживания фаз, они также удаляются, при этом резервные копии сохраняются. Перезапуск Klipper применяет эти изменения.
-@@ -6350,10 +6352,8 @@ translations:
+@@ -6491,10 +6493,8 @@ translations:
    This upgrades the printer's operating system packages.: 'Будут обновлены пакеты операционной системы принтера.'
    This video could not be played: 'Не удалось воспроизвести это видео'
    'This wait ends only at its temperature: canceling takes an emergency stop and a firmware restart.': 'Это ожидание заканчивается только по достижении температуры: для отмены нужны аварийная остановка и перезапуск прошивки.'
@@ -234,7 +234,7 @@ index 353eea878d..fbb8a4626d 100644
    ? This will collect system info, logs, settings, and printer data to help diagnose issues. No passwords or sensitive data will be included.
    : Будут собраны системная информация, логи, настройки и данные принтера для диагностики. Пароли и конфиденциальные данные включены не будут.
    This will immediately halt all printer operations. The printer will require a restart to resume.: Это немедленно остановит все операции принтера. Для продолжения потребуется перезапуск.
-@@ -6831,7 +6831,7 @@ translations:
+@@ -6990,7 +6990,7 @@ translations:
    Waiting for the printer to finish its command: "Ожидание завершения команды принтера"
    Waiting for the printer to start the tower: "Ожидание запуска башни принтером"
    Waiting for the printer's status; try again once it is connected: 'Ожидание состояния принтера; повторите попытку после подключения'
@@ -243,7 +243,7 @@ index 353eea878d..fbb8a4626d 100644
    Waiting to continue: "Ждёт продолжения"
    Waiting to read the printer's configuration from Klipper.: "Ожидание чтения конфигурации принтера из Klipper."
    Walk away, about {} min: Можно отойти, около {} мин
-@@ -6890,7 +6890,7 @@ translations:
+@@ -7050,7 +7050,7 @@ translations:
    WiFi: Wi-Fi
    WiFi Disabled: Wi-Fi отключён
    WiFi Enabled: Wi-Fi включён
@@ -252,7 +252,7 @@ index 353eea878d..fbb8a4626d 100644
    WiFi Network: Сеть Wi-Fi
    WiFi Permission Denied: Нет доступа к Wi-Fi
    WiFi Service Not Running: Служба Wi-Fi не запущена
-@@ -7004,9 +7004,9 @@ translations:
+@@ -7166,9 +7166,9 @@ translations:
    Z Calibration: Калибровка Z
    Z Movement: Движение Z
    Z Offset: Смещение по Z
@@ -264,7 +264,7 @@ index 353eea878d..fbb8a4626d 100644
    Z POSITION: "ПОЛОЖЕНИЕ Z"
    Z Probe: Z-зонд
    Z Range: Диапазон Z
-@@ -7020,10 +7020,10 @@ translations:
+@@ -7182,10 +7182,10 @@ translations:
    Z jog feedrate: Скорость перемещения по оси Z
    Z motor: "Мотор Z"
    Z motor calibration failed: Не удалась калибровка двигателя Z
@@ -278,7 +278,7 @@ index 353eea878d..fbb8a4626d 100644
    Z offset now: Смещение Z сейчас
    Z probes for bed leveling and mesh generation: Z-зонды для выравнивания стола и создания сетки
    Z tilt: Наклон Z
-@@ -7046,7 +7046,7 @@ translations:
+@@ -7208,7 +7208,7 @@ translations:
    'Z-offset failed: {}': 'Ошибка смещения по Z: {}'
    Z-offset is auto-saved by firmware: Смещение по Z автосохраняется прошивкой
    Z-offset saved: Смещение по Z сохранено
@@ -287,7 +287,7 @@ index 353eea878d..fbb8a4626d 100644
    Z-offset saved - Klipper restarting...: Смещение по Z сохранено — Klipper перезапускается...
    'Z-offset saving is off, so HelixScreen did not save this. Klipper holds it until the next config save.': 'Сохранение смещения по Z выключено, поэтому HelixScreen не сохранил его. Klipper хранит значение до следующего сохранения конфигурации.'
    Z1 motor: "Мотор Z1"
-@@ -7586,7 +7586,7 @@ translations:
+@@ -7761,7 +7761,7 @@ translations:
    'Product': 'Продукт'
    'Remaining weight': 'Остаток веса'
    'Reset to tag': 'Восстановить по метке'

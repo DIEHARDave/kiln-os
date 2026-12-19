@@ -24,7 +24,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ui_settings_sound.h b/include/ui_settings_sound.h
-index da7d34b7b2..bedea5cc96 100644
+index afe1dea1f4..aeb698a68c 100644
 --- a/include/ui_settings_sound.h
 +++ b/include/ui_settings_sound.h
 @@ -5,8 +5,12 @@
@@ -130,10 +130,10 @@ index da7d34b7b2..bedea5cc96 100644
  
  inline SoundSettingsOverlay& get_sound_settings_overlay() {
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index d6c71111e3..1f91bc8e10 100644
+index 6cb31b52d5..ceea1c71ad 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1858,6 +1858,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1875,6 +1875,15 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  

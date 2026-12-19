@@ -40,7 +40,7 @@ Upstream-Status: Pending
  6 files changed, 175 insertions(+), 19 deletions(-)
 
 diff --git a/include/bed_mesh_probe_parser.h b/include/bed_mesh_probe_parser.h
-index eeefc64..db49013 100644
+index eeefc64ce8..db490136c0 100644
 --- a/include/bed_mesh_probe_parser.h
 +++ b/include/bed_mesh_probe_parser.h
 @@ -30,7 +30,9 @@ struct ProbeProgress {
@@ -154,10 +154,10 @@ index eeefc64..db49013 100644
          return sample_lines_;
      }
 diff --git a/src/api/moonraker_advanced_api.cpp b/src/api/moonraker_advanced_api.cpp
-index 654bb6c..1860a19 100644
+index fcb3ddccd3..f76e046faf 100644
 --- a/src/api/moonraker_advanced_api.cpp
 +++ b/src/api/moonraker_advanced_api.cpp
-@@ -2649,9 +2649,10 @@ class BedMeshProgressCollector : public std::enable_shared_from_this<BedMeshProg
+@@ -2643,9 +2643,10 @@ class BedMeshProgressCollector : public std::enable_shared_from_this<BedMeshProg
              return;
          }
  
@@ -171,7 +171,7 @@ index 654bb6c..1860a19 100644
          //
          // These lines are per SAMPLE, not per mesh point, so they are deduped by
          // position rather than divided by the configured sample count — the
-@@ -2721,7 +2722,7 @@ class BedMeshProgressCollector : public std::enable_shared_from_this<BedMeshProg
+@@ -2715,7 +2716,7 @@ class BedMeshProgressCollector : public std::enable_shared_from_this<BedMeshProg
      int expected_probes_ = 0; // hint from configfile (0 = unknown)
      // Every command the script calls is meant to exist (a shipped sequence).
      bool unknown_command_fails_ = false;
@@ -181,10 +181,10 @@ index 654bb6c..1860a19 100644
      // cannot be parsed.
      helix::ProbePointCounter point_counter_;
 diff --git a/src/print/print_start_collector.cpp b/src/print/print_start_collector.cpp
-index 4e80c06..7060f2f 100644
+index 2f09b08ae3..a41ab54ac5 100644
 --- a/src/print/print_start_collector.cpp
 +++ b/src/print/print_start_collector.cpp
-@@ -1517,7 +1517,7 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
+@@ -1491,7 +1491,7 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
      {
          std::lock_guard<std::mutex> lock(state_mutex_);
          in_mesh = (current_phase_ == PrintStartPhase::BED_MESH);
@@ -193,7 +193,7 @@ index 4e80c06..7060f2f 100644
          // shared probe routine; a Voron 2.4 QGL touches 4 corner pads with
          // `samples: 3`. Those must neither enter BED_MESH nor count
          // against its probe total. With the configured leveling points
-@@ -1619,7 +1619,8 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
+@@ -1588,7 +1588,8 @@ bool PrintStartCollector::handle_probe_line(const std::string& line) {
          return true; // Handled — skip check_phase_patterns
      }
  
@@ -204,7 +204,7 @@ index 4e80c06..7060f2f 100644
      // probes at the same position; we count unique points, not samples.
      int count;
 diff --git a/tests/unit/test_bed_mesh_calibration_flow.cpp b/tests/unit/test_bed_mesh_calibration_flow.cpp
-index da3c9f7..9ffc2d5 100644
+index da3c9f71b1..9ffc2d5e10 100644
 --- a/tests/unit/test_bed_mesh_calibration_flow.cpp
 +++ b/tests/unit/test_bed_mesh_calibration_flow.cpp
 @@ -235,6 +235,32 @@ TEST_CASE_METHOD(
@@ -241,7 +241,7 @@ index da3c9f7..9ffc2d5 100644
                   "an unknown BED_MESH_CALIBRATE still points at the missing [bed_mesh]",
                   "[bed_mesh_flow]") {
 diff --git a/tests/unit/test_bed_mesh_collector.cpp b/tests/unit/test_bed_mesh_collector.cpp
-index a282f25..f4755b8 100644
+index a282f25223..f4755b8fef 100644
 --- a/tests/unit/test_bed_mesh_collector.cpp
 +++ b/tests/unit/test_bed_mesh_collector.cpp
 @@ -405,6 +405,58 @@ TEST_CASE("parse_probe_position rejects non-probe lines", "[bed_mesh_collector][
@@ -338,7 +338,7 @@ index a282f25..f4755b8 100644
            "[bed_mesh_collector][dedupe][1224]") {
      helix::ProbePointCounter counter(1);
 diff --git a/tests/unit/test_print_start_collector.cpp b/tests/unit/test_print_start_collector.cpp
-index 656f52e..463ac19 100644
+index 656f52ed4f..463ac19ed7 100644
 --- a/tests/unit/test_print_start_collector.cpp
 +++ b/tests/unit/test_print_start_collector.cpp
 @@ -2527,6 +2527,37 @@ TEST_CASE_METHOD(VoronCollectorFixture, "BED_MESH_CALIBRATE after QGL enters BED

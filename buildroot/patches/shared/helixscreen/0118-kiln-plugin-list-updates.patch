@@ -109,7 +109,7 @@ index 6274da667f..b998b4a884 100644
      char warnings_buf_[512] = "";
  
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 7c45ef18b2..735bd358a7 100644
+index 8d89ac22d1..3eb3e90278 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
 @@ -5,6 +5,7 @@
@@ -120,7 +120,7 @@ index 7c45ef18b2..735bd358a7 100644
  #include "ui_settings_kiln_memory.h"
  #include "ui_settings_kiln_webui.h"
  #include "accel_sensor_manager.h"
-@@ -1018,6 +1019,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
+@@ -1022,6 +1023,10 @@ void MoonrakerDiscoverySequence::on_server_info(uint64_t seq, const json& info_r
          // notice) from kiln_os, on every run like the warnings
          helix::ui::queue_update("kiln_memory::fetch",
                                  []() { helix::kiln_memory::model().fetch(); });
@@ -564,10 +564,10 @@ index 8ee6a4ca39..c145d3e0f2 100644
 +    CHECK(message == "Есть проверенное обновление для Timelapse. Обновить: Настройки > Плагины.");
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 1b09330132..22ea12a845 100644
+index a94f83a87a..73774c0f5a 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7618,6 +7618,18 @@ translations:
+@@ -7798,6 +7798,18 @@ translations:
    'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'This plugin needs root access, so it can change system files. Install it only if you trust the author.'
    'No community plugins installed': 'No community plugins installed'
    'No community plugins in the catalog': 'No community plugins in the catalog'
@@ -587,10 +587,10 @@ index 1b09330132..22ea12a845 100644
    'Reset root password': 'Reset root password'
    'Hold 5 seconds: SSH login root / root': 'Hold 5 seconds: SSH login root / root'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index eb6b7b43d2..c2dca5c315 100644
+index a95793e7b6..a215c597d4 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2235,6 +2235,18 @@ translations:
+@@ -2280,6 +2280,18 @@ translations:
    'This plugin needs root access, so it can change system files. Install it only if you trust the author.': 'Этому плагину нужен доступ root, поэтому он может менять системные файлы. Устанавливайте его, только если доверяете автору.'
    'No community plugins installed': 'Нет установленных плагинов сообщества'
    'No community plugins in the catalog': 'В каталоге нет плагинов сообщества'

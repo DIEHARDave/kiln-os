@@ -18,10 +18,10 @@ Signed-off-by: djvalic <djvalic@users.noreply.github.com>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/Makefile b/Makefile
-index ec5edd1..e794493 100644
+index fc0694703b..a7907348cd 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -402,7 +402,7 @@ ifeq ($(ENABLE_OPENGLES),yes)
+@@ -416,7 +416,7 @@ ifeq ($(ENABLE_OPENGLES),yes)
    endif
  endif
  # Exclude XML and expat sources from LVGL — those are now in lib/helix-xml
@@ -30,7 +30,7 @@ index ec5edd1..e794493 100644
  LVGL_OBJS := $(patsubst $(LVGL_DIR)/%.c,$(OBJ_DIR)/lvgl/%.o,$(LVGL_SRCS))
  
  # When OpenGL ES is enabled, the shader asset file uses C++11 raw string literals
-@@ -450,7 +450,7 @@ LIBYUV_OBJS := $(patsubst $(LIBYUV_DIR)/%.cc,$(OBJ_DIR)/libyuv/%.o,$(LIBYUV_SRCS
+@@ -464,7 +464,7 @@ LIBYUV_OBJS := $(patsubst $(LIBYUV_DIR)/%.cc,$(OBJ_DIR)/libyuv/%.o,$(LIBYUV_SRCS
  LIBYUV_COMPILE = $(CXX) $(SUBMODULE_CXXFLAGS) -DLIBYUV_DISABLE_ASM $(1) $(LIBYUV_INC)
  
  # ThorVG sources (.cpp files for SVG support)

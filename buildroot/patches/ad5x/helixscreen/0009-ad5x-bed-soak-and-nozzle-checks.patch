@@ -61,7 +61,7 @@ index 451fe764ba..004cf40a9f 100644
  
  namespace helix::ui {
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index 690369ed11..fedaa4c726 100644
+index 7d893e22b9..416b6e99f3 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -167,6 +167,8 @@ class SettingsPanel : public PanelBase {
@@ -377,10 +377,10 @@ index 09a2e251d9..cf6906a639 100644
  /// `// action:ad5x_setup_wizard`, and drop the start-up flag file it wrote
  /// (HELIX_WIZARD_FLAG_FILE), which this run then answers. Idempotent per client.
 diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
-index 9ba44a2008..2e3d87f706 100644
+index cca1cab846..44455f29fb 100644
 --- a/src/api/moonraker_discovery_sequence.cpp
 +++ b/src/api/moonraker_discovery_sequence.cpp
-@@ -1932,6 +1932,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+@@ -1949,6 +1949,16 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
          }
      }
  

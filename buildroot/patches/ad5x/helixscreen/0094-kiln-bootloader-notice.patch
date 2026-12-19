@@ -163,7 +163,7 @@ index 0000000000..98dd95bebd
 +
 +} // namespace helix::kiln_bl_notice
 diff --git a/src/application/application.cpp b/src/application/application.cpp
-index 8ff0fbfe89..0caa66826f 100644
+index f3ebb7b208..1285d25995 100644
 --- a/src/application/application.cpp
 +++ b/src/application/application.cpp
 @@ -231,6 +231,7 @@

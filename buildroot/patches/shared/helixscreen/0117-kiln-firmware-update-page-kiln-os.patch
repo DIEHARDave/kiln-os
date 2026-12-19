@@ -215,10 +215,10 @@ index 4f7fc3620b..25697ab3a0 100644
            "row_kiln_boot_recovery", "row_kiln_return_stock", "container_kiln_extended_memory",
            "container_kiln_webui"},
 diff --git a/translations/en.yml b/translations/en.yml
-index d2827d7a98..1b09330132 100644
+index 2916da54ff..a94f83a87a 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -5804,6 +5804,7 @@ translations:
+@@ -5938,6 +5938,7 @@ translations:
    The printer stopped itself for safety; the firmware gave no specific reason.: The printer stopped itself for safety; the firmware gave no specific reason.
    ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
    : The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
@@ -227,10 +227,10 @@ index d2827d7a98..1b09330132 100644
    The printer stops and cannot print until the update is done.: The printer stops and cannot print until the update is done.
    The printer swaps between several toolheads. Manage the tools on the filament system screen.: The printer swaps between several toolheads. Manage the tools on the filament system screen.
 diff --git a/translations/ru.yml b/translations/ru.yml
-index f9f85d5108..eb6b7b43d2 100644
+index 92d212315e..a95793e7b6 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -6112,6 +6112,7 @@ translations:
+@@ -6245,6 +6245,7 @@ translations:
    The printer stopped itself for safety; the firmware gave no specific reason.: 'Принтер остановился ради безопасности; прошивка не указала конкретной причины.'
    ? The printer restarts with the Snapmaker screen, and HelixScreen no longer starts. Your HelixScreen settings stay on the printer; run the installer again to come back.
    : 'Принтер перезапустится со штатным экраном Snapmaker, и HelixScreen больше не будет запускаться. Настройки HelixScreen останутся на принтере; чтобы вернуться, снова запустите установщик.'

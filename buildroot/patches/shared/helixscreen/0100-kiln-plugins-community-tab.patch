@@ -510,10 +510,10 @@ index 6b8110c334..29fd183693 100644
              if (!lv_xml_create(group, "ad5x_catalog_row", attrs)) {
                  spdlog::warn("[AD5X plugins] cannot create a row for {}", p.name);
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index b9a26671c2..aa30c80a62 100644
+index ccf3419219..a2cbab47b5 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -833,6 +833,9 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -855,6 +855,9 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_wifi_setup.xml",
      // Kiln OS: a sound row picks and plays a sound
      "ui_xml/components/ad5x_sound_event_row.xml",
@@ -839,10 +839,10 @@ index 49480d888d..8ee6a4ca39 100644
 +    CHECK(ad5x_community_notice().button == "Понятно");
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index add354f34a..c09a80ba5e 100644
+index 5cbac033ff..2a8e0214aa 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7601,3 +7601,14 @@ translations:
+@@ -7781,3 +7781,14 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.'
@@ -858,10 +858,10 @@ index add354f34a..c09a80ba5e 100644
 +  'No community plugins installed': 'No community plugins installed'
 +  'No community plugins in the catalog': 'No community plugins in the catalog'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 91365d987a..353eea878d 100644
+index 7ef5ee742c..782dbb6cc3 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2223,6 +2223,17 @@ translations:
+@@ -2268,6 +2268,17 @@ translations:
    'Nozzle hit: the bed felt {} g (limit {} g) at Z {}. Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г) на Z {}. Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit: the bed felt {} g (limit {} g). Check the print and the nozzle, then resume or cancel.': 'Удар сопла: стол почувствовал {} г (предел {} г). Проверьте модель и сопло, затем продолжите или отмените печать.'
    'Nozzle hit detected. Check the print and the nozzle, then resume or cancel.': 'Обнаружен удар сопла. Проверьте модель и сопло, затем продолжите или отмените печать.'

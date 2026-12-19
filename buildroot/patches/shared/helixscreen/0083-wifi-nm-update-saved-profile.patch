@@ -62,10 +62,10 @@ and no profile (connect as before).
 ---
 
 diff --git a/include/wifi_backend_networkmanager.h b/include/wifi_backend_networkmanager.h
-index 248665828b..72b093656a 100644
+index dd0e94f177..4141d3059a 100644
 --- a/include/wifi_backend_networkmanager.h
 +++ b/include/wifi_backend_networkmanager.h
-@@ -307,6 +307,51 @@ class WifiBackendNetworkManager : public WifiBackend {
+@@ -299,6 +299,51 @@ class WifiBackendNetworkManager : public WifiBackend {
      ConnectAttempt try_nmcli_connect(const std::string& ssid, const std::string& password,
                                       bool is_hidden);
  

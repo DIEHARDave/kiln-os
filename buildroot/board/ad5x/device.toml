@@ -171,9 +171,9 @@ notes = "Kept in the kernel partitions with Flashforge's boot loader; drivers ar
 
 [boot.kernel]
 # kernel-ingenic66/README.md, buildroot/PINS (INGENIC_SDK_URL/COMMIT)
-release = "6.6.164-rt86-ad5x"
+release = "6.6.165-rt87-ad5x"
 source = "https://github.com/kilnos-labs/ingenic-sdk-6.6.git"
-source_ref = "3a6ee6b5d13a30e3743120f290b7204a0166ce75"
+source_ref = "db1d5012a9fff2e99d8a2b31bf2c79c3c6621ea4"
 defconfig = "x2600_halley7_linux_defconfig"
 config_fragment = "kernel-ingenic66/ad5x.config"
 dts = "kernel-ingenic66/ad5x.dts"

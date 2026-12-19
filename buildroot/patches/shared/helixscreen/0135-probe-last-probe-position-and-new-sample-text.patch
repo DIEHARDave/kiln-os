@@ -60,7 +60,7 @@ Upstream-Status: Pending
  21 files changed, 104 insertions(+), 21 deletions(-)
 
 diff --git a/include/probe_sensor_manager.h b/include/probe_sensor_manager.h
-index 06b832d..ec19432 100644
+index 06b832d460..ec194324f4 100644
 --- a/include/probe_sensor_manager.h
 +++ b/include/probe_sensor_manager.h
 @@ -23,8 +23,8 @@ namespace helix::sensors {
@@ -75,7 +75,7 @@ index 06b832d..ec19432 100644
   * QIDI forks publish it on their probe. Per-type table:
   * docs/devel/SENSOR_MANAGEMENT.md.
 diff --git a/src/sensors/probe_sensor_manager.cpp b/src/sensors/probe_sensor_manager.cpp
-index 5bce4d8..f64277c 100644
+index 5bce4d8de4..f64277cf15 100644
 --- a/src/sensors/probe_sensor_manager.cpp
 +++ b/src/sensors/probe_sensor_manager.cpp
 @@ -11,6 +11,7 @@
@@ -136,7 +136,7 @@ index 5bce4d8..f64277c 100644
          const auto query = sensor->find("last_query");
          if (query != sensor->end() && (query->is_boolean() || query->is_number())) {
 diff --git a/src/ui/calibration/ui_probe_overlay.cpp b/src/ui/calibration/ui_probe_overlay.cpp
-index cf72374..29c07c3 100644
+index cf72374944..29c07c3e48 100644
 --- a/src/ui/calibration/ui_probe_overlay.cpp
 +++ b/src/ui/calibration/ui_probe_overlay.cpp
 @@ -605,10 +605,24 @@ void ProbeOverlay::run_probe_accuracy() {
@@ -169,10 +169,10 @@ index cf72374..29c07c3 100644
                  // Accuracy (post-startup); samples are a high-frequency stream where
                  // a dropped progress tick is harmless.
 diff --git a/tests/fixtures/sensor_discovery_golden/ad5m.json b/tests/fixtures/sensor_discovery_golden/ad5m.json
-index c53806b..e0eea0d 100644
+index 84a1cf40ef..ec4a53a46f 100644
 --- a/tests/fixtures/sensor_discovery_golden/ad5m.json
 +++ b/tests/fixtures/sensor_discovery_golden/ad5m.json
-@@ -378,6 +378,7 @@
+@@ -392,6 +392,7 @@
      ],
      "probe": [
        "last_query",
@@ -181,7 +181,7 @@ index c53806b..e0eea0d 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/ad5x.json b/tests/fixtures/sensor_discovery_golden/ad5x.json
-index 5026ef2..6138191 100644
+index 5026ef2c64..6138191d06 100644
 --- a/tests/fixtures/sensor_discovery_golden/ad5x.json
 +++ b/tests/fixtures/sensor_discovery_golden/ad5x.json
 @@ -271,6 +271,7 @@
@@ -193,7 +193,7 @@ index 5026ef2..6138191 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/cc1.json b/tests/fixtures/sensor_discovery_golden/cc1.json
-index f69445d..f9d8084 100644
+index f69445d0fa..f9d808410e 100644
 --- a/tests/fixtures/sensor_discovery_golden/cc1.json
 +++ b/tests/fixtures/sensor_discovery_golden/cc1.json
 @@ -301,6 +301,7 @@
@@ -205,7 +205,7 @@ index f69445d..f9d8084 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/cc2.json b/tests/fixtures/sensor_discovery_golden/cc2.json
-index 81d5e27..41b2a7d 100644
+index 81d5e27fac..41b2a7dacf 100644
 --- a/tests/fixtures/sensor_discovery_golden/cc2.json
 +++ b/tests/fixtures/sensor_discovery_golden/cc2.json
 @@ -552,6 +552,7 @@
@@ -217,7 +217,7 @@ index 81d5e27..41b2a7d 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/creator5.json b/tests/fixtures/sensor_discovery_golden/creator5.json
-index 110ad08..ee38de3 100644
+index 110ad084e3..ee38de387d 100644
 --- a/tests/fixtures/sensor_discovery_golden/creator5.json
 +++ b/tests/fixtures/sensor_discovery_golden/creator5.json
 @@ -539,6 +539,7 @@
@@ -229,7 +229,7 @@ index 110ad08..ee38de3 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/creator5_afc.json b/tests/fixtures/sensor_discovery_golden/creator5_afc.json
-index 06a9934..a29fe6b 100644
+index 06a99348b7..a29fe6b1ca 100644
 --- a/tests/fixtures/sensor_discovery_golden/creator5_afc.json
 +++ b/tests/fixtures/sensor_discovery_golden/creator5_afc.json
 @@ -829,6 +829,7 @@
@@ -241,7 +241,7 @@ index 06a9934..a29fe6b 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/creator5_zmod.json b/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
-index bd7d80d..bb45007 100644
+index bd7d80df25..bb45007fce 100644
 --- a/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
 +++ b/tests/fixtures/sensor_discovery_golden/creator5_zmod.json
 @@ -703,6 +703,7 @@
@@ -253,10 +253,10 @@ index bd7d80d..bb45007 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/delta.json b/tests/fixtures/sensor_discovery_golden/delta.json
-index e38b928..80bc387 100644
+index 621a69e1c3..185e0e77f0 100644
 --- a/tests/fixtures/sensor_discovery_golden/delta.json
 +++ b/tests/fixtures/sensor_discovery_golden/delta.json
-@@ -363,6 +363,7 @@
+@@ -377,6 +377,7 @@
      ],
      "probe": [
        "last_query",
@@ -265,10 +265,10 @@ index e38b928..80bc387 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json b/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
-index e38b928..80bc387 100644
+index 621a69e1c3..185e0e77f0 100644
 --- a/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
 +++ b/tests/fixtures/sensor_discovery_golden/generic_bedslinger.json
-@@ -363,6 +363,7 @@
+@@ -377,6 +377,7 @@
      ],
      "probe": [
        "last_query",
@@ -277,10 +277,10 @@ index e38b928..80bc387 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/generic_corexy.json b/tests/fixtures/sensor_discovery_golden/generic_corexy.json
-index 7f08bc5..caf98b4 100644
+index 3540d2436f..f11396a5cb 100644
 --- a/tests/fixtures/sensor_discovery_golden/generic_corexy.json
 +++ b/tests/fixtures/sensor_discovery_golden/generic_corexy.json
-@@ -378,6 +378,7 @@
+@@ -392,6 +392,7 @@
      ],
      "probe": [
        "last_query",
@@ -289,10 +289,10 @@ index 7f08bc5..caf98b4 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/k1.json b/tests/fixtures/sensor_discovery_golden/k1.json
-index 601fe09..140658f 100644
+index 588dca03a6..f2cbbbdd26 100644
 --- a/tests/fixtures/sensor_discovery_golden/k1.json
 +++ b/tests/fixtures/sensor_discovery_golden/k1.json
-@@ -393,6 +393,7 @@
+@@ -407,6 +407,7 @@
      ],
      "probe": [
        "last_query",
@@ -301,10 +301,10 @@ index 601fe09..140658f 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/k1max.json b/tests/fixtures/sensor_discovery_golden/k1max.json
-index 601fe09..140658f 100644
+index 588dca03a6..f2cbbbdd26 100644
 --- a/tests/fixtures/sensor_discovery_golden/k1max.json
 +++ b/tests/fixtures/sensor_discovery_golden/k1max.json
-@@ -393,6 +393,7 @@
+@@ -407,6 +407,7 @@
      ],
      "probe": [
        "last_query",
@@ -313,7 +313,7 @@ index 601fe09..140658f 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/kitchen_sink.json b/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
-index d738d37..f597381 100644
+index d738d374c2..f5973815bb 100644
 --- a/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
 +++ b/tests/fixtures/sensor_discovery_golden/kitchen_sink.json
 @@ -242,6 +242,7 @@
@@ -341,10 +341,10 @@ index d738d37..f597381 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/multi_extruder.json b/tests/fixtures/sensor_discovery_golden/multi_extruder.json
-index fa4a37e..06b0417 100644
+index 49735aa06a..f6051982ea 100644
 --- a/tests/fixtures/sensor_discovery_golden/multi_extruder.json
 +++ b/tests/fixtures/sensor_discovery_golden/multi_extruder.json
-@@ -406,6 +406,7 @@
+@@ -420,6 +420,7 @@
      ],
      "probe": [
        "last_query",
@@ -353,10 +353,10 @@ index fa4a37e..06b0417 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/voron_24.json b/tests/fixtures/sensor_discovery_golden/voron_24.json
-index 0ceeda1..cfcc242 100644
+index 216e0d0ba6..a01ab38040 100644
 --- a/tests/fixtures/sensor_discovery_golden/voron_24.json
 +++ b/tests/fixtures/sensor_discovery_golden/voron_24.json
-@@ -450,6 +450,7 @@
+@@ -464,6 +464,7 @@
      ],
      "probe": [
        "last_query",
@@ -365,10 +365,10 @@ index 0ceeda1..cfcc242 100644
        "z_offset",
        "name"
 diff --git a/tests/fixtures/sensor_discovery_golden/voron_trident.json b/tests/fixtures/sensor_discovery_golden/voron_trident.json
-index fb3b2b5..08c9f04 100644
+index aa82e16bb0..45dd9989ee 100644
 --- a/tests/fixtures/sensor_discovery_golden/voron_trident.json
 +++ b/tests/fixtures/sensor_discovery_golden/voron_trident.json
-@@ -434,6 +434,7 @@
+@@ -448,6 +448,7 @@
      ],
      "probe": [
        "last_query",
@@ -377,7 +377,7 @@ index fb3b2b5..08c9f04 100644
        "z_offset",
        "name"
 diff --git a/tests/unit/test_moonraker_subscription_fields.cpp b/tests/unit/test_moonraker_subscription_fields.cpp
-index 20a70e5..4b2584f 100644
+index 20a70e532f..4b2584fd03 100644
 --- a/tests/unit/test_moonraker_subscription_fields.cpp
 +++ b/tests/unit/test_moonraker_subscription_fields.cpp
 @@ -596,35 +596,35 @@ TEST_CASE("Subscription: probe objects narrow to ProbeSensorManager reads",
@@ -425,7 +425,7 @@ index 20a70e5..4b2584f 100644
          REQUIRE_FALSE(subs.contains("probe_eddy_current carto"));
      }
 diff --git a/tests/unit/test_probe_sensor_manager.cpp b/tests/unit/test_probe_sensor_manager.cpp
-index 98a85f6..8e84626 100644
+index 98a85f6c34..8e84626f01 100644
 --- a/tests/unit/test_probe_sensor_manager.cpp
 +++ b/tests/unit/test_probe_sensor_manager.cpp
 @@ -376,6 +376,37 @@ TEST_CASE_METHOD(ProbeSensorTestFixture, "ProbeSensorManager - state updates", "

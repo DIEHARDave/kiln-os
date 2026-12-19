@@ -60,7 +60,7 @@ index 8f2a254bf2..5e7d369308 100644
  
  } // namespace helix::kiln_hardware
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index bcee833622..739476410b 100644
+index edadac2634..c2dbc8460b 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -25,8 +25,10 @@
@@ -143,10 +143,10 @@ index 567b3c86c8..a685523197 100644
  
  } // namespace helix::kiln_hardware
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index 1e4526818a..71259ac4b4 100644
+index d1817d7709..4040c64723 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
-@@ -106,15 +106,14 @@ void AboutSettingsOverlay::init_subjects() {
+@@ -105,15 +105,14 @@ void AboutSettingsOverlay::init_subjects() {
                                    diag.identity.host_arch.c_str(), "host_arch_value", subjects_);
  
          // Kiln OS on the AD5X: the eMMC (a part that differs between
@@ -168,7 +168,7 @@ index 1e4526818a..71259ac4b4 100644
                                 subjects_);
      });
  }
-@@ -288,6 +287,26 @@ void AboutSettingsOverlay::setup_contributor_marquee() {
+@@ -287,6 +286,26 @@ void AboutSettingsOverlay::setup_contributor_marquee() {
  
  // INFO ROWS
  
@@ -195,7 +195,7 @@ index 1e4526818a..71259ac4b4 100644
  void AboutSettingsOverlay::populate_info_rows() {
      // Version
      lv_subject_set_string(&version_value_subject_, helix_version());
-@@ -301,6 +320,11 @@ void AboutSettingsOverlay::populate_info_rows() {
+@@ -300,6 +319,11 @@ void AboutSettingsOverlay::populate_info_rows() {
          config->get_printer_display_name(config->get_active_printer_id(), lv_tr("Unknown"));
      lv_subject_set_string(&printer_value_subject_, printer_name.c_str());
      spdlog::trace("[{}] Printer: {}", get_name(), printer_name);
@@ -265,7 +265,7 @@ index 2ca5243647..94fc531456 100644
      }
  }
 diff --git a/translations/en.yml b/translations/en.yml
-index 8dec546198..c2a3561f4c 100644
+index da5cb68df2..30aecccd0b 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -2,6 +2,7 @@ locale: en
@@ -276,7 +276,7 @@ index 8dec546198..c2a3561f4c 100644
    ' (timed out)': ' (timed out)'
    ' frames': ' frames'
    ' left': ' left'
-@@ -103,6 +104,7 @@ translations:
+@@ -111,6 +112,7 @@ translations:
    +{} more: +{} more
    +{} tools: +{} tools
    ', also {}': ', also {}'
@@ -285,7 +285,7 @@ index 8dec546198..c2a3561f4c 100644
    '- Ensure ADXL345 is connected': '- Ensure ADXL345 is connected'
    '- Try Measure Noise first': '- Try Measure Noise first'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index dc0df28e57..5dfd02267d 100644
+index 2ad1a23ffc..0818faaa85 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
 @@ -2,6 +2,7 @@ locale: ru
@@ -296,7 +296,7 @@ index dc0df28e57..5dfd02267d 100644
    ' (timed out)': ' (время ожидания истекло)'
    ' frames': ' кадров'
    ' left': ' осталось'
-@@ -104,6 +105,7 @@ translations:
+@@ -112,6 +113,7 @@ translations:
    +{} tools: '+{} инструмента'
    ', also {}': ', также {}'
    '- Check [resonance_tester] in printer.cfg': '- Проверьте блок [resonance_tester] в printer.cfg'

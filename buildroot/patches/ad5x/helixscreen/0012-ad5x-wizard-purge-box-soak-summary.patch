@@ -15,7 +15,7 @@ own (launch_purge_box); it does nothing while a wizard is open.
 ---
 
 diff --git a/include/ui_panel_settings.h b/include/ui_panel_settings.h
-index a40f1662aa..3986872f4b 100644
+index 00463e43d5..d39da16c0f 100644
 --- a/include/ui_panel_settings.h
 +++ b/include/ui_panel_settings.h
 @@ -222,6 +222,7 @@ class SettingsPanel : public PanelBase {

@@ -215,10 +215,10 @@ index 82651e161e..5e42f2012b 100644
      if (!parent) {
          spdlog::error("[UI Effects] Cannot create backdrop: parent is null");
 diff --git a/src/ui/ui_nav_manager.cpp b/src/ui/ui_nav_manager.cpp
-index 5e234f442b..c5f7b1a3b4 100644
+index 0c1cedb5a4..2ccfcf5139 100644
 --- a/src/ui/ui_nav_manager.cpp
 +++ b/src/ui/ui_nav_manager.cpp
-@@ -524,6 +524,7 @@ void NavigationManager::switch_to_panel_impl(int panel_id) {
+@@ -516,6 +516,7 @@ void NavigationManager::switch_to_panel_impl(int panel_id) {
  
              // Screen chrome (the navbar E-stop) and open modals are not overlays.
              if (child == app_layout_widget_ || helix::ui::is_screen_chrome(child) ||
@@ -226,7 +226,7 @@ index 5e234f442b..c5f7b1a3b4 100644
                  ModalStack::instance().backdrop_for_backdrop(child)) {
                  continue;
              }
-@@ -1786,7 +1787,7 @@ void NavigationManager::go_back_now(lv_obj_t* user_target) {
+@@ -1776,7 +1777,7 @@ void NavigationManager::go_back_now(lv_obj_t* user_target) {
                  lv_obj_t* child = lv_obj_get_child(screen, static_cast<int32_t>(i));
                  if (child == mgr.app_layout_widget_ || child == mgr.backdrop_.primary() ||
                      child == current_top || child == previous_panel ||
@@ -236,7 +236,7 @@ index 5e234f442b..c5f7b1a3b4 100644
                      continue;
                  }
 diff --git a/src/ui/wizard/ui_wizard.cpp b/src/ui/wizard/ui_wizard.cpp
-index a89805c23e..22f54c92b5 100644
+index 8e6622bff1..2a32eb1d0f 100644
 --- a/src/ui/wizard/ui_wizard.cpp
 +++ b/src/ui/wizard/ui_wizard.cpp
 @@ -3,6 +3,7 @@
@@ -247,7 +247,7 @@ index a89805c23e..22f54c92b5 100644
  #include "ui_error_reporting.h"
  #include "ui_keyboard_manager.h"
  #include "ui_nav.h"
-@@ -486,6 +487,7 @@ void ui_wizard_deinit_subjects() {
+@@ -484,6 +485,7 @@ void ui_wizard_deinit_subjects() {
      // in lv_deinit() when those widgets are deleted.
      if (wizard_container && lv_is_initialized()) {
          spdlog::debug("[Wizard] Deleting wizard container during deinit");
@@ -255,7 +255,7 @@ index a89805c23e..22f54c92b5 100644
          helix::ui::safe_delete(wizard_container);
          current_screen_step.reset();
      }
-@@ -557,6 +559,11 @@ lv_obj_t* ui_wizard_create(lv_obj_t* parent) {
+@@ -555,6 +557,11 @@ lv_obj_t* ui_wizard_create(lv_obj_t* parent) {
      // Update layout to ensure SIZE_CONTENT calculates correctly
      lv_obj_update_layout(wizard_container);
  
@@ -267,7 +267,7 @@ index a89805c23e..22f54c92b5 100644
      spdlog::debug("[Wizard] Wizard container created successfully");
      return wizard_container;
  }
-@@ -933,6 +940,20 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
+@@ -925,6 +932,20 @@ static void ui_wizard_load_screen(helix::wizard::StepId step) {
  // It deliberately does NOT touch config flags, the hardware inventory, the
  // post-wizard re-discovery, or the deferred Home navigation — those are
  // completion-mode specific and remain in ui_wizard_complete().
@@ -288,7 +288,7 @@ index a89805c23e..22f54c92b5 100644
  static void dismiss_wizard_container() {
      ui_wizard_cleanup_current_screen();
      // Kiln OS: the wizard is over, so no touch step stays forced
-@@ -948,6 +969,7 @@ static void dismiss_wizard_container() {
+@@ -940,6 +961,7 @@ static void dismiss_wizard_container() {
      // Hide immediately so user sees the app layout underneath without waiting for async delete.
      if (wizard_container) {
          spdlog::debug("[Wizard] Hiding and deleting wizard container (async)");

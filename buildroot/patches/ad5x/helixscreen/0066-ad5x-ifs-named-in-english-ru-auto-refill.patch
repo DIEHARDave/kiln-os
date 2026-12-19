@@ -43,10 +43,10 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ams_error.h b/include/ams_error.h
-index a258433a9f..5d3a95cd14 100644
+index b744f767be..a9b535ef01 100644
 --- a/include/ams_error.h
 +++ b/include/ams_error.h
-@@ -366,6 +366,17 @@ class AmsErrorHelper {
+@@ -378,6 +378,17 @@ class AmsErrorHelper {
                          lv_tr("AMS is busy"), lv_tr("Wait for the current operation to complete"));
      }
  
@@ -65,7 +65,7 @@ index a258433a9f..5d3a95cd14 100644
       * @brief Create a "print in progress" refusal for toolhead-motion ops.
       *
 diff --git a/include/print_start_checks.h b/include/print_start_checks.h
-index 9e8d3d49d3..e4d2cf0594 100644
+index 9b91571937..c3932588e7 100644
 --- a/include/print_start_checks.h
 +++ b/include/print_start_checks.h
 @@ -152,6 +152,9 @@ struct PrintStartContext {
@@ -79,7 +79,7 @@ index 9e8d3d49d3..e4d2cf0594 100644
      /// (AmsState::collect_firmware_routing().chosen_at_print).
      bool lanes_picked_at_print = false;
 diff --git a/src/printer/ams_subscription_backend.cpp b/src/printer/ams_subscription_backend.cpp
-index 367570d01b..298334e736 100644
+index 3e5ec701a5..2da790a217 100644
 --- a/src/printer/ams_subscription_backend.cpp
 +++ b/src/printer/ams_subscription_backend.cpp
 @@ -22,6 +22,15 @@
@@ -98,7 +98,7 @@ index 367570d01b..298334e736 100644
  AmsSubscriptionBackend::AmsSubscriptionBackend(IMoonrakerAPI* api, helix::IMoonrakerClient* client)
      : api_(api), client_(client) {
      // Common defaults -- derived constructors set type-specific fields
-@@ -937,7 +946,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
+@@ -950,7 +959,7 @@ AmsError AmsSubscriptionBackend::claim_filament_op(FilamentOp op, bool check_sta
          return e;
      }
      if (filament_op_in_flight_) {
@@ -107,7 +107,7 @@ index 367570d01b..298334e736 100644
      }
      filament_op_in_flight_ = true;
      filament_op_claimed_action_ = pending;
-@@ -1068,12 +1077,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
+@@ -1081,12 +1090,12 @@ AmsError AmsSubscriptionBackend::state_preconditions_unlocked() const {
                                               " backend not started");
      }
      if (system_info_.is_busy()) {
@@ -122,7 +122,7 @@ index 367570d01b..298334e736 100644
      }
      return unit_link_refusal(*this);
  }
-@@ -1234,7 +1243,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
+@@ -1247,7 +1256,7 @@ AmsError AmsSubscriptionBackend::device_action_refusal(const std::string& action
      }
      if (it->moves_machine) {
          if (tracked_run_active_.load()) {
@@ -160,7 +160,7 @@ index 78d750532e..c46cee6163 100644
              result.expected_missing.push_back(std::move(issue));
          } else if (item.present && item.state == inv::State::New) {
 diff --git a/src/printer/print_start_checks.cpp b/src/printer/print_start_checks.cpp
-index 769ecb8d15..e8b54b8b48 100644
+index 71d26effdf..81f32067af 100644
 --- a/src/printer/print_start_checks.cpp
 +++ b/src/printer/print_start_checks.cpp
 @@ -219,11 +219,16 @@ CheckResult gate_bypass_engaged_lane_print(const PrintStartContext& ctx) {
@@ -230,7 +230,7 @@ index 35cd1ec5c3..2fd8961d4f 100644
      if (auto* backend = ams.get_backend()) {
          // One presenting no filament system feeds the external spool alone,
 diff --git a/src/ui/settings/ui_settings_telemetry_data.cpp b/src/ui/settings/ui_settings_telemetry_data.cpp
-index 56b004b3bd..c433925714 100644
+index eebef6becb..6bb64279c1 100644
 --- a/src/ui/settings/ui_settings_telemetry_data.cpp
 +++ b/src/ui/settings/ui_settings_telemetry_data.cpp
 @@ -13,6 +13,8 @@
@@ -242,7 +242,7 @@ index 56b004b3bd..c433925714 100644
  #include "i18n_plural.h"
  #include "json_utils.h"
  #include "lvgl.h"
-@@ -558,7 +560,11 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
+@@ -554,7 +556,11 @@ std::vector<TelemetryEventLine> describe_telemetry_event(const nlohmann::json& e
          add_field_str("slicer", lv_tr("Slicer"));
          add_field_num("tool_count_used", lv_tr("Tools Used"), "");
          if (auto ams_active = read_field<bool>(event, "ams_active")) {

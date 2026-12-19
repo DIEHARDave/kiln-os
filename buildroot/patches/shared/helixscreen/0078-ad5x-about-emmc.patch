@@ -54,7 +54,7 @@ index 0000000000..8f2a254bf2
 +
 +} // namespace helix::kiln_hardware
 diff --git a/include/ui_settings_about.h b/include/ui_settings_about.h
-index 9a250d19e3..bcee833622 100644
+index 9e1d1f6361..edadac2634 100644
 --- a/include/ui_settings_about.h
 +++ b/include/ui_settings_about.h
 @@ -124,6 +124,8 @@ class AboutSettingsOverlay : public OverlayBase {
@@ -137,10 +137,10 @@ index 0000000000..567b3c86c8
 +
 +} // namespace helix::kiln_hardware
 diff --git a/src/ui/settings/ui_settings_about.cpp b/src/ui/settings/ui_settings_about.cpp
-index a0c9dbd376..1e4526818a 100644
+index c3d59cc41d..d1817d7709 100644
 --- a/src/ui/settings/ui_settings_about.cpp
 +++ b/src/ui/settings/ui_settings_about.cpp
-@@ -38,6 +38,7 @@ inline constexpr int kContributorCount = sizeof(kContributors) / sizeof(kContrib
+@@ -37,6 +37,7 @@ inline constexpr int kContributorCount = sizeof(kContributors) / sizeof(kContrib
  #include "lvgl.h"
  #include "replace_method_callback.h"
  #include "system/diagnostics.h"
@@ -148,7 +148,7 @@ index a0c9dbd376..1e4526818a 100644
  #include "theme_manager.h"
  #include "ui/ui_widget_helpers.h"
  #include "wizard_config_paths.h"
-@@ -103,6 +104,18 @@ void AboutSettingsOverlay::init_subjects() {
+@@ -102,6 +103,18 @@ void AboutSettingsOverlay::init_subjects() {
          }
          UI_MANAGED_SUBJECT_STRING(host_arch_value_subject_, host_arch_value_buf_,
                                    diag.identity.host_arch.c_str(), "host_arch_value", subjects_);
@@ -235,10 +235,10 @@ index 0000000000..2ca5243647
 +    }
 +}
 diff --git a/translations/en.yml b/translations/en.yml
-index 941258ebfa..8dec546198 100644
+index 311cf4ee96..da5cb68df2 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -6795,6 +6795,7 @@ translations:
+@@ -6958,6 +6958,7 @@ translations:
    e.g. Jet Black: e.g. Jet Black
    e.g. NAME=my_var VALUE=123: e.g. NAME=my_var VALUE=123
    e.g. Polymaker: e.g. Polymaker
@@ -247,10 +247,10 @@ index 941258ebfa..8dec546198 100644
    eSpooler, clog detection, and sensor settings: eSpooler, clog detection, and sensor settings
    elapsed: elapsed
 diff --git a/translations/ru.yml b/translations/ru.yml
-index 7c6b781bba..dc0df28e57 100644
+index 8b34d819cf..2ad1a23ffc 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7010,6 +7010,7 @@ translations:
+@@ -7172,6 +7172,7 @@ translations:
    e.g. Jet Black: напр. Чёрный
    e.g. NAME=my_var VALUE=123: напр. NAME=my_var VALUE=123
    e.g. Polymaker: напр. Polymaker

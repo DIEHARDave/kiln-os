@@ -27,7 +27,7 @@ Upstream: not applicable (AD5X OS specific)
 ---
 
 diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
-index e7525adce6..e2e37c755a 100644
+index f196277fa1..b44a647334 100644
 --- a/include/ams_backend_ad5x_ifs.h
 +++ b/include/ams_backend_ad5x_ifs.h
 @@ -702,7 +702,21 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,

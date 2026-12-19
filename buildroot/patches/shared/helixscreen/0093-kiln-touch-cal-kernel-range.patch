@@ -92,7 +92,7 @@ Upstream: not applicable (Kiln OS specific)
 ---
 
 diff --git a/include/display_manager.h b/include/display_manager.h
-index 141872011d..8d573208a4 100644
+index 4602f1f89b..abfa918654 100644
 --- a/include/display_manager.h
 +++ b/include/display_manager.h
 @@ -527,6 +527,8 @@ class DisplayManager : public helix::ICalibrationSink {
@@ -317,7 +317,7 @@ index ba919ee011..c125549dcf 100644
  /// Sets up ctx with the calibration data, chains to the existing read callback,
  /// and records ctx as the process-wide active calibration context (see the .cpp
 diff --git a/src/application/display_manager.cpp b/src/application/display_manager.cpp
-index 3a3215cd0e..796409f806 100644
+index 76c044549d..738a8edfc6 100644
 --- a/src/application/display_manager.cpp
 +++ b/src/application/display_manager.cpp
 @@ -942,6 +942,17 @@ helix::LiveTouchRange DisplayManager::current_touch_range() const {
@@ -339,7 +339,7 @@ index 3a3215cd0e..796409f806 100644
      if (!m_backend) {
          return {};
 diff --git a/src/platform/display/display_backend_drm.cpp b/src/platform/display/display_backend_drm.cpp
-index 8c475d3619..05267e8de2 100644
+index d69d110764..69162f8d48 100644
 --- a/src/platform/display/display_backend_drm.cpp
 +++ b/src/platform/display/display_backend_drm.cpp
 @@ -963,6 +963,14 @@ bool DisplayBackendDRM::open_touch_device(bool reopening) {
@@ -358,10 +358,10 @@ index 8c475d3619..05267e8de2 100644
                  pointer_is_evdev_ ? helix::load_touch_range() : helix::TouchRangeSettings{};
              // Asked of the display, not of `/display/rotate`, and via the same
 diff --git a/src/platform/display/display_backend_fbdev.cpp b/src/platform/display/display_backend_fbdev.cpp
-index 7886262c3d..b3f5bc8ac3 100644
+index a036bd0f48..cd351ac0d6 100644
 --- a/src/platform/display/display_backend_fbdev.cpp
 +++ b/src/platform/display/display_backend_fbdev.cpp
-@@ -496,6 +496,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
+@@ -497,6 +497,11 @@ bool DisplayBackendFbdev::open_touch_device(const std::string& touch_path, bool
      // no stored range, so it runs on the declared one (#1259, #1276).
      const bool env_range_override = env_min_x && env_max_x && env_min_y && env_max_y;
      const bool env_swap_override = swap_axes != nullptr;

@@ -15,7 +15,7 @@ WiFiManager nor the Network Settings overlay saves anything for it.
 ---
 
 diff --git a/include/wifi_manager.h b/include/wifi_manager.h
-index a579a9fcb4..f43b1d8aa7 100644
+index 9f6c133e75..b0b6fa6381 100644
 --- a/include/wifi_manager.h
 +++ b/include/wifi_manager.h
 @@ -12,6 +12,7 @@
@@ -26,7 +26,7 @@ index a579a9fcb4..f43b1d8aa7 100644
  #include <chrono>
  #include <condition_variable>
  #include <cstdint>
-@@ -526,7 +527,21 @@ class WiFiManager {
+@@ -514,7 +515,21 @@ class WiFiManager {
       */
      bool has_non_wifi_fallback();
  

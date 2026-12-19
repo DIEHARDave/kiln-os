@@ -26,10 +26,10 @@ Kiln per-printer split: 0102-kiln-ifs-errors-say-slot.patch's strings, in the sh
 ---
 
 diff --git a/translations/en.yml b/translations/en.yml
-index c09a80ba5e..93e1d91484 100644
+index 2a8e0214aa..d3cdeee653 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -1045,7 +1045,7 @@ translations:
+@@ -1073,7 +1073,7 @@ translations:
    ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
    : Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
    Check that the printer is powered on and connected to the network: Check that the printer is powered on and connected to the network
@@ -38,7 +38,7 @@ index c09a80ba5e..93e1d91484 100644
    Check that the toolhead is really empty, then resume.: Check that the toolhead is really empty, then resume.
    Check the CAN wiring and bitrate and the host's load, then home again.: Check the CAN wiring and bitrate and the host's load, then home again.
    Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Check the IFS cable, make sure the native screen is off, and power the printer off and on.
-@@ -1074,6 +1074,7 @@ translations:
+@@ -1102,6 +1102,7 @@ translations:
    : Check the heater and thermistor wiring and that the thermistor is seated, keep fans off the heater block and run PID tuning again, then restart the firmware.
    Check the lane and the toolhead before you run it again.: Check the lane and the toolhead before you run it again.
    Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.
@@ -46,7 +46,7 @@ index c09a80ba5e..93e1d91484 100644
    Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Check the motor cable, the driver's cooling and the motor power, then restart the firmware.
    Check the nozzle temperature in the slicer's filament profile.: Check the nozzle temperature in the slicer's filament profile.
    ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
-@@ -2200,7 +2201,7 @@ translations:
+@@ -2246,7 +2247,7 @@ translations:
    Filament slot menu: Filament slot menu
    Filament snapped inside CFS: Filament snapped inside CFS
    Filament stalled between CFS hub and extruder sensor: Filament stalled between CFS hub and extruder sensor
@@ -55,7 +55,7 @@ index c09a80ba5e..93e1d91484 100644
    Filament still feeding: Filament still feeding
    Filament stuck in connector during unload: Filament stuck in connector during unload
    Filament stuck in the extruder: Filament stuck in the extruder
-@@ -2698,7 +2699,7 @@ translations:
+@@ -2762,7 +2763,7 @@ translations:
    Insert a USB stick with the {} firmware file in its top folder.: Insert a USB stick with the {} firmware file in its top folder.
    Insert filament: Insert filament
    Insert filament before resuming: Insert filament before resuming
@@ -64,7 +64,7 @@ index c09a80ba5e..93e1d91484 100644
    Insert filament into this head's feeder until it grabs, then load the head again.: Insert filament into this head's feeder until it grabs, then load the head again.
    Insert the filament again and read the tag again.: Insert the filament again and read the tag again.
    'Inspecting bed...': 'Inspecting bed...'
-@@ -2908,14 +2909,18 @@ translations:
+@@ -2975,14 +2976,18 @@ translations:
    Lane Settings: Lane Settings
    Lane name contains invalid characters: Lane name contains invalid characters
    Lane tests and motor resets: Lane tests and motor resets
@@ -87,7 +87,7 @@ index c09a80ba5e..93e1d91484 100644
    Lanes: Lanes
    Language: Language
    Language & Time: Language & Time
-@@ -3042,7 +3047,7 @@ translations:
+@@ -3111,7 +3116,7 @@ translations:
    Load filament by hand and resume.: Load filament by hand and resume.
    Load filament first: Load filament first
    Load filament into head T{1}, then resume.: Load filament into head T{1}, then resume.
@@ -96,7 +96,7 @@ index c09a80ba5e..93e1d91484 100644
    Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.
    Load filament into {}, then resume.: Load filament into {}, then resume.
    Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).
-@@ -3488,7 +3493,7 @@ translations:
+@@ -3564,7 +3569,7 @@ translations:
    No feeder attached: No feeder attached
    No filament: No filament
    No filament environment sensors: No filament environment sensors
@@ -105,7 +105,7 @@ index c09a80ba5e..93e1d91484 100644
    No filament loaded: No filament loaded
    No filament loaded to unload: No filament loaded to unload
    No filament sensor detected: No filament sensor detected
-@@ -5438,8 +5443,8 @@ translations:
+@@ -5570,8 +5575,8 @@ translations:
    The IFS board reported a driver error on every retry.: The IFS board reported a driver error on every retry.
    The IFS did not answer: The IFS did not answer
    The IFS did not finish moving filament: The IFS did not finish moving filament
@@ -116,7 +116,7 @@ index c09a80ba5e..93e1d91484 100644
    ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    : 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    The IFS state file can't be read.: The IFS state file can't be read.
-@@ -5868,7 +5873,7 @@ translations:
+@@ -6005,7 +6010,7 @@ translations:
    : The toolhead runs back and forth at speeds from 20 to 300 mm/s while the accelerometer measures how hard each motor shakes. The speeds that shake most are the ones to keep your outer walls away from.
    The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: The toolhead sensor indicates filament is already loaded. Proceed with load anyway?
    The toolhead sensor indicates no filament is present. Proceed with unload anyway?: The toolhead sensor indicates no filament is present. Proceed with unload anyway?
@@ -126,10 +126,10 @@ index c09a80ba5e..93e1d91484 100644
    The toolhead this lane loads into: The toolhead this lane loads into
    The toolhead's pogo pins are not making contact.: The toolhead's pogo pins are not making contact.
 diff --git a/translations/ru.yml b/translations/ru.yml
-index fbb8a4626d..330ea1dacf 100644
+index ea4fde92cf..867a114cfa 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -1039,7 +1039,7 @@ translations:
+@@ -1066,7 +1066,7 @@ translations:
    ? Check that the model fits the bed and that the slicer's bed size matches this printer, and check macros that park or purge.
    : Убедитесь, что модель помещается на столе и что размер стола в слайсере совпадает с этим принтером, и проверьте макросы парковки и прочистки.
    Check that the printer is powered on and connected to the network: Проверьте, что принтер включён и подключён к сети
@@ -138,7 +138,7 @@ index fbb8a4626d..330ea1dacf 100644
    Check that the toolhead is really empty, then resume.: Убедитесь, что печатающая головка действительно пуста, затем продолжите.
    Check the CAN wiring and bitrate and the host's load, then home again.: Проверьте проводку CAN, скорость шины и нагрузку на хост, затем снова выполните парковку.
    Check the IFS cable, make sure the native screen is off, and power the printer off and on.: Проверьте кабель IFS, убедитесь, что родной экран выключен, и выключите и включите принтер.
-@@ -1068,6 +1068,7 @@ translations:
+@@ -1095,6 +1095,7 @@ translations:
    : Проверьте проводку нагревателя и термистора и посадку термистора, не направляйте вентиляторы на нагревательный блок и снова выполните калибровку PID, затем перезапустите прошивку.
    Check the lane and the toolhead before you run it again.: 'Проверьте канал и печатающую головку перед повтором.'
    Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте трубку слота и вход в печатающую головку на засор. При загрузке убедитесь, что датчик печатающей головки работает.
@@ -146,7 +146,7 @@ index fbb8a4626d..330ea1dacf 100644
    Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Проверьте кабель мотора, охлаждение драйвера и питание моторов, затем перезапустите прошивку.
    Check the nozzle temperature in the slicer's filament profile.: 'Проверьте температуру сопла в профиле филамента в слайсере.'
    ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
-@@ -2283,7 +2284,7 @@ translations:
+@@ -2328,7 +2329,7 @@ translations:
    Filament slot menu: 'Меню слота филамента'
    Filament snapped inside CFS: Филамент сломался внутри CFS
    Filament stalled between CFS hub and extruder sensor: Филамент остановился между хабом CFS и датчиком экструдера
@@ -155,7 +155,7 @@ index fbb8a4626d..330ea1dacf 100644
    Filament still feeding: 'Филамент ещё подаётся'
    Filament stuck in connector during unload: Филамент застрял в разъёме при выгрузке
    Filament stuck in the extruder: Филамент застрял в экструдере
-@@ -2862,7 +2863,7 @@ translations:
+@@ -2925,7 +2926,7 @@ translations:
    Insert a USB stick with the {} firmware file in its top folder.: 'Вставьте USB-накопитель с файлом прошивки {} в корневой папке.'
    Insert filament: 'Вставить филамент'
    Insert filament before resuming: Вставьте филамент перед возобновлением
@@ -164,7 +164,7 @@ index fbb8a4626d..330ea1dacf 100644
    Insert filament into this head's feeder until it grabs, then load the head again.: 'Вставьте филамент в фидер этой головки до захвата, затем снова загрузите головку.'
    Insert the filament again and read the tag again.: Вставьте филамент снова и ещё раз прочитайте метку.
    Inspecting bed...: Осмотр стола...
-@@ -3074,16 +3075,18 @@ translations:
+@@ -3140,16 +3141,18 @@ translations:
    Lane Settings: Настройки канала
    Lane name contains invalid characters: 'Имя канала содержит недопустимые символы'
    Lane tests and motor resets: 'Тесты каналов и сброс моторов'
@@ -189,7 +189,7 @@ index fbb8a4626d..330ea1dacf 100644
    Lanes: Каналы
    Language: Язык
    Language & Time: Язык и время
-@@ -3220,7 +3223,7 @@ translations:
+@@ -3288,7 +3291,7 @@ translations:
    Load filament by hand and resume.: Загрузите филамент вручную и продолжите.
    Load filament first: Сначала загрузите филамент
    Load filament into head T{1}, then resume.: Загрузите филамент в головку T{1}, затем продолжите.
@@ -198,7 +198,7 @@ index fbb8a4626d..330ea1dacf 100644
    Load filament into this head, then resume. If filament is there, check for a break between the spool and the head.: 'Загрузите филамент в эту головку, затем продолжите. Если филамент есть, проверьте, нет ли обрыва между катушкой и головкой.'
    Load filament into {}, then resume.: Загрузите филамент в {}, затем продолжите.
    Load filament or clear the jam, then resume. For false alarms, tune detection_length (8 to 17).: Загрузите филамент или устраните замятие, затем продолжите. При ложных срабатываниях настройте detection_length (от 8 до 17).
-@@ -3664,7 +3667,7 @@ translations:
+@@ -3739,7 +3742,7 @@ translations:
    No feeder attached: "Фидер не подключён"
    No filament: Нет филамента
    No filament environment sensors: Нет датчиков среды филамента
@@ -207,7 +207,7 @@ index fbb8a4626d..330ea1dacf 100644
    No filament loaded: Филамент не загружен
    No filament loaded to unload: Нет загруженного филамента для выгрузки
    No filament sensor detected: 'Датчик филамента не обнаружен'
-@@ -5713,7 +5716,7 @@ translations:
+@@ -5844,7 +5847,7 @@ translations:
    The IFS board reported a driver error on every retry.: Плата IFS сообщала об ошибке драйвера при каждой повторной попытке.
    The IFS did not answer: IFS не ответил
    The IFS did not finish moving filament: IFS не завершил перемещение филамента
@@ -216,7 +216,7 @@ index fbb8a4626d..330ea1dacf 100644
    : 'IFS не перешёл вовремя в ожидаемое состояние, поэтому филамент не движется: обычно это засор в трубке этого слота или на входе в печатающую головку.'
    ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    : 'Датчик движения IFS не видел движения филамента во время печати: катушка запуталась, трубка пережата, записан неверный загруженный слот или в головке остался старый филамент.'
-@@ -6147,7 +6150,7 @@ translations:
+@@ -6283,7 +6286,7 @@ translations:
    : 'Печатающая головка движется взад и вперёд на скоростях от 20 до 300 mm/s, а акселерометр измеряет, насколько сильно трясёт каждый мотор. Скорости с самой сильной тряской и есть те, которых следует избегать для внешних стенок.'
    The toolhead sensor indicates filament is already loaded. Proceed with load anyway?: Датчик печатающей головки показывает, что филамент уже загружен. Всё равно продолжить загрузку?
    The toolhead sensor indicates no filament is present. Proceed with unload anyway?: Датчик печатающей головки показывает, что филамент отсутствует. Всё равно продолжить выгрузку?

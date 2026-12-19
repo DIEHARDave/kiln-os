@@ -21,10 +21,10 @@ soak's Calibrate, the setup wizard rows).
 ---
 
 diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
-index f05a448321..b9a26671c2 100644
+index 5788f04a62..ccf3419219 100644
 --- a/tests/unit/test_job_holds_machine.cpp
 +++ b/tests/unit/test_job_holds_machine.cpp
-@@ -408,6 +408,10 @@ constexpr GuardedFile kGuardedFiles[] = {
+@@ -418,6 +418,10 @@ constexpr GuardedFile kGuardedFiles[] = {
      {"ui_xml/components/firmware_update_image_row.xml", 1},
      {"ui_xml/components/tool_switcher_feeder_segment.xml", 1},
      {"ui_xml/components/tool_switcher_park_segment.xml", 1},
@@ -35,7 +35,7 @@ index f05a448321..b9a26671c2 100644
  };
  
  /// Control-bearing files that command nothing on the printer. A guard appearing
-@@ -827,6 +831,8 @@ constexpr const char* kNoMachineControlFiles[] = {
+@@ -849,6 +853,8 @@ constexpr const char* kNoMachineControlFiles[] = {
      "ui_xml/wizard_touch_calibration.xml",
      "ui_xml/wizard_vendor_row.xml",
      "ui_xml/wizard_wifi_setup.xml",

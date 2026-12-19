@@ -1,9 +1,12 @@
 /* ad5x-recovery-ui: touch screen UI of the Kiln OS recovery system.
  *
- * usage: ad5x-recovery-ui [--shots DIR]
- *   (no option)  run on the panel (fbdev + evdev) or, in a laptop SDL
- *                build, in an 800x480 window
+ * usage: ad5x-recovery-ui [--size WxH] [--shots DIR]
+ *   (no option)  run on the panel (fbdev + evdev) at the framebuffer's
+ *                size, or, in a laptop SDL build, in an 800x480 window
  *   --shots DIR  headless: render every screen to DIR/NN-name.png
+ *   --size WxH   the window's or the screenshots' size (default 800x480,
+ *                the AD5X's), e.g. 480x272 or 1024x600; on the panel the
+ *                framebuffer's own size is used
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -33,8 +36,8 @@
 #include <linux/kd.h>
 #endif
 
-#define W 800
-#define H 480
+/* the SDL window's and the screenshots' size (--size) */
+static int W = 800, H = 480;
 
 static uint32_t tick_ms(void)
 {
@@ -142,14 +145,17 @@ static void headless_flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
 	int32_t w = lv_area_get_width(a);
 	for (int32_t y = a->y1; y <= a->y2; y++)
-		memcpy(&frame[y * W + a->x1], px + (size_t)(y - a->y1) * w * 4, (size_t)w * 4);
+		memcpy(&frame[(size_t)y * W + a->x1], px + (size_t)(y - a->y1) * w * 4, (size_t)w * 4);
 	lv_display_flush_ready(d);
 }
+
+static int target_fails;
 
 static void shot(const char *name)
 {
 	lv_obj_invalidate(lv_screen_active());
 	lv_refr_now(hdisp);
+	target_fails += ui_check_targets(name);
 	char p[512];
 	snprintf(p, sizeof(p), "%s/%s.png", shot_dir, name);
 	if (png_write(p, frame, W, H))
@@ -162,7 +168,7 @@ static int run_shots(const char *dir)
 {
 	shot_dir = dir;
 	mkdir(dir, 0755);
-	frame = calloc(W * H, 4);
+	frame = calloc((size_t)W * H, 4);
 	hdisp = lv_display_create(W, H);
 	lv_display_set_color_format(hdisp, LV_COLOR_FORMAT_XRGB8888);
 	size_t sz = (size_t)W * H * 4;
@@ -170,7 +176,8 @@ static int run_shots(const char *dir)
 	lv_display_set_buffers(hdisp, buf, NULL, sz, LV_DISPLAY_RENDER_MODE_FULL);
 	lv_display_set_flush_cb(hdisp, headless_flush);
 	ui_init(hdisp);
-	return ui_run_shots(shot) ? 1 : 0;
+	int fails = ui_run_shots(shot);
+	return fails || target_fails ? 1 : 0;
 }
 
 /* ---------------------------------------------------------------- panel */
@@ -201,12 +208,17 @@ static void fb_pan0(const char *dev)
  * a calibrated tsc2007: RUI_PANEL_FILE, written into the image by its
  * build (the Creator 5's recovery OS, board/creator5-recovery), lines of
  *   rotate N        the display turned N degrees (LVGL's count: 0, 90,
- *                   180, 270); the screens stay 800x480
+ *                   180, 270); the screens are laid out for the turned
+ *                   size (the Creator 5's 480x800 panel: 800x480)
  *   touch_name S    the touch screen's evdev name (PATH_TOUCH_NAME's)
  *   touch A B C D   its range, min x, min y, max x, max y, in its own
  *                   units: the calibration, in place of the tsc2007's
  *                   (AD5X_RUI_TOUCH_CAL and _UNITS are then not used)
  *   touch_swap 1    X and Y swapped
+ * A touch_name without a touch line: the device's own range (its evdev
+ * ABS_X and ABS_Y), not the tsc2007's calibration. Either range is
+ * spread over the whole screen, whatever its size (LVGL's evdev maps it
+ * to the display's resolution). The screen's size is the framebuffer's.
  * Without the file: the AD5X's panel, as before. */
 #ifndef RUI_PANEL_FILE
 #define RUI_PANEL_FILE "/usr/share/ad5x/recovery-ui-panel"
@@ -314,6 +326,17 @@ static void touch_try(lv_timer_t *t)
 			lv_timer_delete(t);
 		return;
 	}
+	if (panel.touch_name[0]) {
+		/* another printer's touch screen named, no range: its own
+		 * (lv_evdev_create read it), never the tsc2007's */
+		if (panel.swap)
+			lv_evdev_set_swap_axes(touch, true);
+		slog("touch range: the device's own%s (%s)", panel.swap ? ", swapped" : "",
+		     RUI_PANEL_FILE);
+		if (t)
+			lv_timer_delete(t);
+		return;
+	}
 	/* The calibration (touch_cal.h): AD5X_RUI_TOUCH_CAL="minx miny maxx
 	 * maxy" from S80ad5x-recovery-ui (swap min/max to invert), else the
 	 * panel's usual range, both in stock units; converted to raw units
@@ -357,8 +380,18 @@ int main(int argc, char **argv)
 	signal(SIGPIPE, SIG_IGN);
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
-		printf("usage: %s [--shots DIR]\n", argv[0]);
+		printf("usage: %s [--size WxH] [--shots DIR]\n", argv[0]);
 		return 0;
+	}
+	if (argc > 2 && !strcmp(argv[1], "--size")) {
+		char end;
+		if (sscanf(argv[2], "%dx%d%c", &W, &H, &end) != 2 || W < 240 || H < 160 ||
+		    W > 4096 || H > 4096) {
+			fprintf(stderr, "--size: WIDTHxHEIGHT, e.g. 480x272\n");
+			return 2;
+		}
+		argc -= 2;
+		argv += 2;
 	}
 	lv_init();
 	lv_log_register_print_cb(log_cb);
@@ -378,6 +411,8 @@ int main(int argc, char **argv)
 		fprintf(stderr, "cannot open %s\n", rui_get(PATH_FBDEV));
 		return 1;
 	}
+	/* the panel's size is the framebuffer's (FBIOGET_VSCREENINFO's xres
+	 * and yres, read by LVGL); ui_init lays the screens out for it */
 	if (panel.rotate)
 		lv_display_set_rotation(disp, panel.rotate == 90 ? LV_DISPLAY_ROTATION_90 :
 					      panel.rotate == 180 ? LV_DISPLAY_ROTATION_180 :
