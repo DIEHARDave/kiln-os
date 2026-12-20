@@ -3,7 +3,8 @@
 # print), kept in [save_variables] so it survives restarts
 #
 # [kiln_travel]
-#   #speed: 600        # mm/s, the default (also RESET=1)
+#   #speed: 600        # mm/s, the default (also RESET=1), capped at
+#                      # max_speed (a slower printer: its top speed)
 #   #min_speed: 100    # mm/s, the lowest SET_TRAVEL_SPEED takes
 #   #max_speed:        # mm/s, the highest; default [printer] max_velocity
 #   #variable: travel_speed   # the save_variables name
@@ -23,17 +24,20 @@
 class KilnTravel:
     def __init__(self, config):
         self.printer = config.get_printer()
-        self.default = config.getfloat('speed', 600., above=0.)
+        speed = config.getfloat('speed', 600., above=0.)
         self.min_speed = config.getfloat('min_speed', 100., above=0.,
-                                         maxval=self.default)
-        self.max_speed = config.getfloat('max_speed', None,
-                                         minval=self.default)
+                                         maxval=speed)
+        self.max_speed = config.getfloat('max_speed', None, above=0.)
         if self.max_speed is None:
             pconfig = config.getsection('printer')
-            self.max_speed = pconfig.getfloat('max_velocity', self.default)
-        if not self.min_speed <= self.default <= self.max_speed:
-            raise config.error("kiln_travel: speed must be from min_speed"
-                               " to max_speed (max_velocity)")
+            self.max_speed = pconfig.getfloat('max_velocity', speed)
+        # A printer slower than speed (a lower max_velocity in printer.cfg)
+        # travels at its top speed by default, as Klipper caps every move
+        self.default = min(speed, self.max_speed)
+        if self.min_speed > self.max_speed:
+            raise config.error("kiln_travel: min_speed %g is above"
+                               " max_speed (max_velocity) %g"
+                               % (self.min_speed, self.max_speed))
         self.variable = config.get('variable', 'travel_speed')
         self.speed = self.default
         self.printer.load_object(config, 'save_variables')

@@ -251,12 +251,21 @@ check("SET_TRAVEL_SPEED alone reports (%s)" % (said,),
 p, kt = travel(max_velocity=400., opts={'speed': '400'})
 check("travel: max_speed follows max_velocity",
       kt.get_status(0)['max_speed'] == 400.)
+p, kt = travel(max_velocity=215.)
+st = kt.get_status(0)
+check("travel: a printer slower than speed (max_velocity 215): the default"
+      " is its top speed, not a config error (%s)" % (st,),
+      st['default'] == 215. and st['speed'] == 215.
+      and st['max_speed'] == 215. and st['feedrate'] == 215. * 60.)
+p, kt = travel(saved={'travel_speed': 600.}, max_velocity=215.)
+check("travel: ... a saved 600 above it: not used, the capped default",
+      kt.get_status(0)['speed'] == 215.)
 try:
-    travel(max_velocity=400.)
+    travel(max_velocity=80.)
     ok = False
 except ConfigError:
     ok = True
-check("travel: speed above max_velocity is a config error", ok)
+check("travel: max_velocity below min_speed is a config error", ok)
 
 
 # --- kiln_board_fan ---------------------------------------------------------
