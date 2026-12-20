@@ -366,8 +366,14 @@ class KilnTools:
             if not self._may_heat(n):
                 continue        # put away while it waited
             try:
-                self.printer.lookup_object('heaters').set_temperature(
-                    self._heater(n), temp, False)
+                # The heater's own set_temp, not heaters.set_temperature():
+                # that one also registers a (no-op) toolhead lookahead
+                # callback, which with no moves queued asks the toolhead for
+                # its last move time and can resync print_time. This runs
+                # from a reactor timer, outside any G-code command, so it
+                # leaves the toolhead alone; the target is set at the same
+                # moment either way
+                self._heater(n).set_temp(temp)
             except Exception as e:
                 if self.printer.is_shutdown():
                     self.clear_queue()

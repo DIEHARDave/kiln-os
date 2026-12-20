@@ -269,8 +269,11 @@ class Extruder:
 class Heaters:
     def __init__(self, printer):
         self.printer = printer
+        self.calls = []     # set_temperature's heaters (toolhead callback)
 
     def set_temperature(self, heater, temp, wait=False):
+        # Klipper's registers a toolhead lookahead callback first
+        self.calls.append(heater.name)
         heater.set_temp(temp)
 
     def lookup_heater(self, name):
@@ -642,6 +645,10 @@ check("all four end at their targets, never more than two heating up"
       and [target(p, n) for n in ('extruder', 'extruder1', 'extruder2',
                                   'extruder3')] == [240., 170., 170., 160.]
       and mod.heat_queue == [])
+check("the queued heat-ups set the heater itself from the timer, not"
+      " through heaters.set_temperature (the toolhead's lookahead): %s"
+      % (p.objects['heaters'].calls,),
+      not {'extruder2', 'extruder3'} & set(p.objects['heaters'].calls))
 p, mod = make()
 run(p, "KILN_TOOL_TEMP", T="0", S="240")
 run(p, "KILN_TOOL_TEMP", T="1", S="240")
