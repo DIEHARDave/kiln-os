@@ -11,10 +11,24 @@
 #            release candidates (pre-releases) too, and the final release
 #            once it is out. Switching back to stable never downgrades:
 #            an older stable release is not offered.
-#   update:  downloads kiln-os-VERSION-update.zip, checks it against the
-#            release's SHA256SUMS, and hands it to ad5x-update-agent (root,
-#            S68ad5x-update-agent), which stages it for the recovery OS and
-#            reboots. The recovery installs it into slot B and boots it.
+#   update:  downloads kiln-os-VERSION-MAKER-MODEL-update.zip (device.json
+#            release.asset_prefix, "flashforge-ad5x"), or the old name
+#            kiln-os-VERSION-update.zip in a release without it (v1.3.0-rc5
+#            and older), checks it against the release's SHA256SUMS, and
+#            hands it to ad5x-update-agent (root, S68ad5x-update-agent),
+#            which stages it for the recovery OS and reboots. The recovery
+#            installs it into slot B and boots it. In Update all it goes
+#            last (FullUpdate).
+# Another printer (docs/devices.md, "Root agent"): the same entry where
+# device.json names the device's update format (updates.package, from
+# device.toml [updates] package), the image has the device's installer
+# (DEVICE_OS_UPDATE) and the owner turned updates on (OS_UPDATES_ENABLE,
+# read at Moonraker's start): the file is
+# kiln-os-VERSION-MAKER-MODEL-update.FORMAT, or the old name
+# kiln-os-VERSION-ID-update.FORMAT, from the same release, checked the
+# same way and handed to the agent's device mode, which runs the installer
+# (the Neptune 4 Max's writes the slot that isn't running and reboots to
+# try it once). Without all three no Kiln OS entry, as before.
 # Klipper and Moonraker: their entries offer the daily packages
 # (pre-releases "klipper-vX.Y.Z-N-gHASH", "moonraker-..."): the newest one
 # newer than what runs and tested on this OS or an older one (os_min in its
@@ -41,6 +55,14 @@
 #                                       Return to Flashforge firmware
 #                                       (ad5x-boot-recovery --return-stock);
 #                                       nothing is written before a tap there
+# Both are for a printer with the feature (FEATURE_NEEDS: os.boot_recovery,
+# os.return_stock; boot_recovery also the Neptune 4 Max's, through the
+# agent's device mode and /usr/lib/kiln/device/boot-recovery): elsewhere
+# /info doesn't list them and they answer 409 not_available. The AD5X's
+# only (AD5X_ONLY_FEATURES without a FEATURE_NEEDS) are kernel_retry (and
+# its Moonraker warning), the update channel, the IFS firmware switch and
+# the Kiln OS, Klipper and Moonraker update entries: another printer's
+# image has none of them (GET /machine/kiln_os/kernel still answers).
 # Service restarts: the kiln_agent provider of Moonraker's machine
 # component (service_provider below, Moonraker patch 0006) starts, stops
 # and restarts klipper, moonraker, nginx, helixscreen and ad5x-camera
@@ -56,7 +78,8 @@
 # edit them. Moonraker follows links to folders in a root and keeps .git
 # folders out of reach. Fluidd 1.38 shows a root of its own read-only, so
 # a link it is, not register_directory. Uploading runs nothing: root/
-# scripts still need ENABLE_PLUGIN ... ROOT=1 (klipper/extras/ad5x_plugins.py).
+# scripts still need ENABLE_PLUGIN ... ROOT=1
+# (klipper/common/extras/ad5x_plugins.py).
 # For clients (docs/api.md):
 #   GET  /machine/kiln_os/info          OS version, API version (the plugin
 #                                       API's, from os-release), running
@@ -74,6 +97,7 @@
 #                                       the switch in /data/ad5x/kernel; the
 #                                       next start uses it), also while
 #                                       printing; 409 not_available on 256 MiB
+#                                       and on another printer than the AD5X
 #   POST /machine/kiln_os/memory_notice_seen
 #                                       the one-time notice "Extended memory
 #                                       available" is seen (database
@@ -82,7 +106,7 @@
 # Mainsail; dismissing it there counts as seen (snoozing doesn't). Klipper's
 # macro KILN_MEMORY_MODE [ENABLE=0|1] (macros/system.cfg) calls the remote
 # method kiln_memory_mode, answered in the G-code console.
-# The IFS firmware switch (docs/mcu-flashing.md, "IFS firmware switch"):
+# The IFS firmware switch (docs/ad5x/mcu-flashing.md, "IFS firmware switch"):
 #   GET  /machine/kiln_os/ifs_firmware  available (the owner turned it on
 #                                       and the image has Klipper's IFS
 #                                       firmware), the running firmware,
@@ -133,7 +157,11 @@
 #                                       while an update runs and while the
 #                                       IFS firmware is switched
 # Klipper's macros KILN_HOST_ON and KILN_HOST_OFF (macros/system.cfg) call
-# the remote method kiln_host, answered in the console.
+# the remote method kiln_host, answered in the console; KILN_HOST calls it
+# without enable (the state only). Each print's history entry records the
+# host it started on: the auxiliary field klipper_host ("kiln-host" or
+# "klippy", provider kiln_os), from printer.kiln_plugins.host
+# (ad5x_plugins on releases before v1.3.0) as read at klippy_ready.
 # Every endpoint answers an object (Moonraker adds HTTP's one "result");
 # errors are KilnError: an HTTP status by kind and "[REASON] text"
 # (docs/api.md, "Errors").
@@ -194,6 +222,62 @@ OS_RELEASE = pathlib.Path("/usr/lib/os-release")
 FEATURES = ("ifs", "soak", "setup_wizard", "plugins", "kernel_retry",
             "boot_recovery", "3mf_upload", "print_error", "return_stock",
             "ifs_firmware", "webui", "kiln_host")
+# The printer this image is for: /etc/kiln/device.json (DEVICE_JSON),
+# which the build makes from board/<device>/device.toml (docs/devices.md):
+# its id ("ad5x", "creator5"), codename and hardware features. Without the
+# file (an image older than it, with a newer Moonraker package from
+# /data/ad5x/apps) os-release's VERSION_CODENAME decides, as before:
+# "AD5X", or "Creator5" for the Creator 5 / 5 Pro image ("Creator5Pro"
+# where the Creator 5 image's kiln-model found a Pro and bound a generated
+# os-release over it). Features only the AD5X has so far are reported
+# where the device has the hardware they need (FEATURE_NEEDS) or, for the
+# rest, on the AD5X only, so a client hides them elsewhere, and their
+# endpoints that change something answer 409 not_available there:
+#   ifs, ifs_firmware, lane_data  its IFS (Klipper's ifs.py, the IFS
+#                                 board's firmware, the IFS slots)
+#   soak, setup_wizard            Klipper's ad5x_soak and ad5x_setup, in
+#                                 the AD5X's Klipper config only
+#   kernel_retry                  the fallback to its stock kernel in the
+#                                 boot slots (S00ad5x-kernel)
+#   boot_recovery, return_stock   its recovery OS in slot A, its stock
+#                                 firmware
+#   updates                       Kiln OS releases and the daily Klipper
+#                                 and Moonraker packages: made for the
+#                                 AD5X and installed into its slots
+#   memory_mode                   its boot paths' memory mode
+# An os-release without the name (none was made for another printer)
+# counts as the AD5X.
+AD5X_CODENAME = "AD5X"
+AD5X_ID = "ad5x"
+AD5X_ONLY_FEATURES = ("ifs", "soak", "setup_wizard", "kernel_retry",
+                      "boot_recovery", "return_stock", "ifs_firmware",
+                      "updates", "lane_data", "memory_mode")
+# The device feature (device.toml's [features], docs/devices.md "Feature
+# names": dotted, unlike the names above, which clients have read since
+# long before devices) each of these needs; the others stay the AD5X's
+# (its Klipper config, boot slots and update packages)
+FEATURE_NEEDS = {"ifs": "filament.ifs", "ifs_firmware": "filament.ifs",
+                 "lane_data": "filament.ifs",
+                 "boot_recovery": "os.boot_recovery",
+                 "return_stock": "os.return_stock",
+                 "memory_mode": "os.extended_memory"}
+# What the device is (the build's, read-only root) and its "runtime"
+# features found at this start (the device's probe-features, e.g. the
+# Creator 5 Pro's chamber heater: {"chamber.heater": true|false}); a
+# "runtime" feature without an answer there is false, never assumed
+DEVICE_JSON = pathlib.Path("/etc/kiln/device.json")
+DEVICE_FEATURES = pathlib.Path("/run/kiln/device-features.json")
+DEVICE_SCHEMA = 1
+# Kiln OS updates on another printer (docs/devices.md, "Root agent"): the
+# device's installer the agent's device mode runs, the owner's switch
+# (root's folder: no client can make it), the update formats device.json
+# may name, and how long the agent may take to answer (the installer
+# checks the file and writes and reads back a whole slot: a few hundred
+# MiB on eMMC)
+DEVICE_OS_UPDATE = pathlib.Path("/usr/lib/kiln/device/os-update")
+OS_UPDATES_ENABLE = pathlib.Path("/data/ad5x/os-updates.enable")
+DEVICE_PACKAGES = ("squashfs",)
+DEVICE_INSTALL_WAIT = 900
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
 # writes it (a protected namespace)
@@ -213,15 +297,33 @@ MEMORY_FAILED = "extended-memory-failed"
 AGENT_MEMORY = WORK_DIR / "memory-mode"
 MEMORY_MODES = ("standard", "extended")
 DB_NOTICE_KEY = "memory_notice_seen"
-# The notice (the touch screen's bell and a Moonraker announcement)
+# The notice (the touch screen's bell and a Moonraker announcement). The
+# bell waits for Settings > Advanced settings (HelixScreen 0109); the
+# announcement can't know that switch, so it names it (issue #121: a new
+# install starts with it off, and Settings > System is hidden then)
 NOTICE_FEED = "kiln_os"
 NOTICE_TITLE = "Extended memory available"
 NOTICE_TEXT = (
     "This printer has 512 MiB of memory. Kiln OS uses 256 MiB by default, "
     "the same on every AD5X. You can switch Extended memory on in Settings "
-    "> System. It isn't needed; it is off by default.")
-NOTICE_URL = ("https://github.com/djvalic/kiln-os/blob/main/docs/api.md"
+    "> System on the touch screen (turn on Advanced settings at the bottom "
+    "of Settings first), or with KILN_MEMORY_MODE ENABLE=1 in the console. "
+    "It isn't needed; it is off by default.")
+NOTICE_URL = ("https://github.com/kilnos-labs/kiln-os/blob/main/docs/api.md"
               "#get-machinekiln_osmemory")
+# Device notes: what a printer's own boot check found, in plain words
+# (the Neptune 4 Max's /usr/libexec/neptune/board-notes: another mainboard
+# firmware than Kiln's, a toolhead board the image isn't for;
+# docs/neptune4max/install.md "What the printer tells you"). Only on an
+# image with DEVICE_NOTES_MARKER: each DEVICE_NOTES/*.json (root's folder;
+# title, text, url) is a Moonraker announcement in the feed
+# DEVICE_NOTES_FEED, removed when its file goes. Read at the start and
+# every DEVICE_NOTES_POLL seconds; nothing runs without the marker (the AD5X)
+DEVICE_NOTES_MARKER = pathlib.Path("/usr/lib/kiln/device/board-notes")
+DEVICE_NOTES = pathlib.Path("/run/kiln/notices")
+DEVICE_NOTES_FEED = "kiln_device"
+DEVICE_NOTES_POLL = 20.
+DEVICE_NOTES_MAX = 8
 MEMORY_FAILED_TEXT = ("Extended memory was turned off: the printer didn't "
                       "finish starting with it.")
 REMOTE_MEMORY = "kiln_memory_mode"
@@ -282,6 +384,11 @@ KILN_HOST_BINS = (pathlib.Path("/usr/bin/kiln-host"),
 KILN_HOSTS = ("klippy", "kiln-host")
 AGENT_KILN_HOST = WORK_DIR / "kiln-host"
 REMOTE_KILN_HOST = "kiln_host"
+# The history entry's field (Moonraker's history auxiliary_data): only the
+# host's name, nothing else about the printer's setup
+HISTORY_HOST_FIELD = "klipper_host"
+# The plugin manager's names (docs/devices.md, "Kiln names"): Kiln's first
+PLUGIN_OBJECTS = ("kiln_plugins", "ad5x_plugins")
 # A Kiln OS release tag (not the daily packages "klipper-v...", not "sources")
 OS_TAG = re.compile(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?")
 
@@ -326,9 +433,18 @@ AGENT_REFUSALS: Tuple[Tuple[str, str], ...] = (
     ("start-up has not finished", "starting_up"),
     ("the recovery OS is being written", "recovery_updating"),
     ("slot A doesn't hold the recovery OS", "no_recovery"),
+    # another printer's /usr/lib/kiln/device/boot-recovery
+    ("the recovery partition holds no whole recovery", "no_recovery"),
+    ("this update is for", "wrong_device"),
+    # the device mode (another printer's installer, docs/devices.md)
+    ("an update is waiting for a reboot", "update_pending"),
+    ("Kiln OS updates are off", "not_enabled"),
+    ("this update is not", "bad_update"),
+    ("this printer isn't running from slot A or B", "not_available"),
     ("this printer has 256 MiB", "not_available"),
     ("the IFS firmware is being switched", "ifs_switching"),
     ("the IFS firmware switch is off", "not_enabled"),
+    ("the IFS is set to Kiln's Klipper firmware", "ifs_klipper"),
     ("this image has no Klipper firmware for the IFS", "not_available"),
     ("the printer is busy", "printer_busy"),
     # ad5x-webui
@@ -350,6 +466,14 @@ def agent_error(status: str) -> KilnError:
                        if text.startswith(start)), "refused")
         return KilnError(reason, text[:1].upper() + text[1:], 409)
     return KilnError("agent_failed", f"The update agent failed: {text}", 500)
+
+
+def not_on_this_printer(feature: str) -> None:
+    """409 not_available for an AD5X_ONLY_FEATURES name this printer
+    doesn't offer (feature_offered)"""
+    if not feature_offered(feature):
+        raise KilnError("not_available",
+                        f"Not available on this printer ({feature})", 409)
 
 
 def read_kiln_version() -> Dict[str, str]:
@@ -375,6 +499,182 @@ def read_api_version() -> Optional[str]:
     except (OSError, ValueError):
         pass
     return None
+
+
+def read_codename() -> str:
+    """VERSION_CODENAME from os-release ("AD5X", "Creator5",
+    "Creator5Pro"), "" when missing"""
+    try:
+        for line in OS_RELEASE.read_text().splitlines():
+            key, sep, val = line.partition("=")
+            if sep and key.strip() == "VERSION_CODENAME":
+                return val.strip().strip('"\'')
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+# What the Creator 5 image's kiln-model found at this start (the model
+# and the Pro's extras, board/creator5/kiln-model); never on the AD5X
+MODEL_JSON = pathlib.Path("/run/kiln/model.json")
+
+
+def read_model() -> Optional[Dict[str, Any]]:
+    """kiln-model's answer, None when there is none or it can't be read"""
+    try:
+        data = json.loads(MODEL_JSON.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_json_object(path: pathlib.Path) -> Optional[Dict[str, Any]]:
+    """A JSON object from a file, None when missing, unreadable or not
+    an object"""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+class NoDeviceFile(Exception):
+    """The newest release has no update file for this printer (not the
+    AD5X): KilnDeploy.refresh says so without the words "Update check failed"
+    """
+
+
+def read_device_notes() -> Dict[str, Tuple[str, str]]:
+    """DEVICE_NOTES' notes, {title: (text, url)}: the first
+    DEVICE_NOTES_MAX files; one that isn't a short title and text (and an
+    https link or none) is skipped"""
+    notes: Dict[str, Tuple[str, str]] = {}
+    try:
+        names = sorted(n for n in os.listdir(DEVICE_NOTES)
+                       if n.endswith(".json"))
+    except OSError:
+        return notes
+    for name in names[:DEVICE_NOTES_MAX]:
+        note = read_json_object(DEVICE_NOTES / name) or {}
+        title, text, url = (note.get(k, "") for k in ("title", "text", "url"))
+        if (isinstance(title, str) and isinstance(text, str)
+                and isinstance(url, str) and 0 < len(title) <= 80
+                and 0 < len(text) <= 1200
+                and (url == "" or url.startswith("https://"))):
+            notes[title] = (text, url)
+    return notes
+
+
+def read_device() -> Dict[str, Any]:
+    """The device this image is for: id, codename, name, status and
+    features ({name: bool}, the "runtime" ones merged from
+    DEVICE_FEATURES), source "device.json"; API 1.22: compatible (its
+    "vendor,model" names, the ones a plugin's devices match), pending
+    (the "runtime" features the start's probe hasn't answered: false in
+    features until it does) and feature_params (feature -> its
+    parameters, device.json's feature_params, only the ones that are
+    objects, as Klipper's ad5x_plugins reads them; {} without them).
+    Without a usable DEVICE_JSON: id and codename from os-release (none
+    counts as the AD5X), features, compatible, pending and feature_params
+    None (unknown: the AD5X-only features follow is_ad5x), source
+    "os-release"."""
+    dev = read_json_object(DEVICE_JSON)
+    feats = dev.get("features") if dev is not None else None
+    if dev is None or dev.get("schema") != DEVICE_SCHEMA \
+            or not isinstance(dev.get("id"), str) or not dev["id"] \
+            or not isinstance(feats, dict):
+        codename = read_codename()
+        return {"id": (AD5X_ID if codename in ("", AD5X_CODENAME)
+                       else codename.lower()),
+                "codename": codename or AD5X_CODENAME, "name": None,
+                "status": None, "features": None, "compatible": None,
+                "pending": None, "feature_params": None,
+                "source": "os-release"}
+    found = read_json_object(DEVICE_FEATURES) or {}
+    merged: Dict[str, bool] = {}
+    pending: List[str] = []
+    for name, val in feats.items():
+        if val == "runtime":
+            merged[name] = found.get(name) is True
+            if not isinstance(found.get(name), bool):
+                pending.append(name)
+        else:
+            merged[name] = val is True
+    compatible = dev.get("compatible")
+    if not isinstance(compatible, list) or \
+            not all(isinstance(c, str) for c in compatible):
+        compatible = []
+    params = dev.get("feature_params")
+    if not isinstance(params, dict):
+        params = {}
+    return {"id": dev["id"], "codename": str(dev.get("codename") or ""),
+            "name": dev.get("name"), "status": dev.get("status"),
+            "features": merged, "compatible": compatible,
+            "pending": sorted(pending),
+            "feature_params": {k: v for k, v in params.items()
+                               if isinstance(v, dict)},
+            "source": "device.json"}
+
+
+def is_ad5x() -> bool:
+    """This image is the AD5X's (AD5X_ONLY_FEATURES and Extended memory
+    are there)"""
+    return read_device()["id"] == AD5X_ID
+
+
+def device_has(feature: str) -> bool:
+    """The device has this hardware feature (device.json, docs/devices.md);
+    without device.json: is_ad5x(), as before"""
+    feats = read_device()["features"]
+    if feats is None:
+        return is_ad5x()
+    return feats.get(feature) is True
+
+
+def device_updates() -> Optional[Tuple[str, str]]:
+    """Kiln OS updates on a printer that isn't the AD5X (docs/devices.md,
+    "Root agent"): (device id, update format) when device.json names a
+    format (updates.package), the image has the device's installer and
+    the owner's switch is there; None otherwise, and always on the AD5X
+    (its updates are its own)"""
+    if is_ad5x():
+        return None
+    dev = read_json_object(DEVICE_JSON) or {}
+    upd = dev.get("updates")
+    pkg = upd.get("package") if isinstance(upd, dict) else None
+    did = dev.get("id")
+    if pkg not in DEVICE_PACKAGES or not isinstance(did, str) or \
+            not re.fullmatch(r"[a-z][a-z0-9]*", did):
+        return None
+    if not DEVICE_OS_UPDATE.is_file() or not OS_UPDATES_ENABLE.is_file() \
+            or OS_UPDATES_ENABLE.is_symlink():
+        return None
+    return did, pkg
+
+
+def asset_prefix() -> Optional[str]:
+    """The maker and model in this printer's release file names
+    (device.json release.asset_prefix, from device.toml [release]:
+    "flashforge-ad5x"); None without one (an image from before it)"""
+    dev = read_json_object(DEVICE_JSON) or {}
+    rel = dev.get("release")
+    pre = rel.get("asset_prefix") if isinstance(rel, dict) else None
+    if not isinstance(pre, str) or \
+            not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)+", pre):
+        return None
+    return pre
+
+
+def feature_offered(feature: str) -> bool:
+    """A FEATURES name is offered on this printer: AD5X_ONLY_FEATURES need
+    their device feature (FEATURE_NEEDS) or, for the rest, the AD5X;
+    "updates" also another printer's (device_updates)"""
+    if feature not in AD5X_ONLY_FEATURES:
+        return True
+    if feature == "updates" and not is_ad5x():
+        return device_updates() is not None
+    need = FEATURE_NEEDS.get(feature)
+    return device_has(need) if need else is_ad5x()
 
 
 def version_key(ver: str) -> tuple:
@@ -580,7 +880,9 @@ def memory_status(seen: bool) -> Dict[str, Any]:
     is false then and the failure is in "failed". MEM_MODE_FIXED=1 (an
     older Kiln U-Boot started this): only a boot loader update changes the
     mode, so bootloader_update_needed is true, and restart_needed and
-    notice_pending are false (a restart wouldn't do it)."""
+    notice_pending are false (a restart wouldn't do it). Not available on
+    another printer than the AD5X (is_ad5x): the mode is chosen by the
+    AD5X's boot paths, whatever the board's RAM."""
     conf = read_memory_conf()
     try:
         hw: Optional[int] = int(conf.get("HW_MEM_MIB", ""))
@@ -599,7 +901,7 @@ def memory_status(seen: bool) -> Dict[str, Any]:
     failed = lines[0].strip() if lines else ""
     switch = KERNEL_DIR / MEMORY_SWITCH
     enabled = (switch.exists() or switch.is_symlink()) and not failed
-    available = hw == 512
+    available = hw == 512 and feature_offered("memory_mode")
     update = available and conf.get("MEM_MODE_FIXED") == "1"
     return {
         "available": available,
@@ -633,6 +935,8 @@ def memory_report(st: Dict[str, Any]) -> List[str]:
     """KILN_MEMORY_MODE's answer in the G-code console"""
     if not st["available"]:
         hw = st["hw_mem_mib"]
+        if hw == 512:
+            return ["Extended memory: not available on this printer"]
         has = f"this printer has {hw} MiB" if hw else \
             "this printer's memory size is unknown"
         return [f"Extended memory: not available ({has}; it needs 512 MiB)"]
@@ -793,7 +1097,8 @@ def ifs_firmware_status(ifs_version: Optional[str] = None
         firmware = "unknown"
     image_version = read_record(IFS_IMAGE_VERSION).strip()
     return {
-        "available": enabled and IFS_IMAGE.is_file(),
+        "available": (enabled and IFS_IMAGE.is_file()
+                      and feature_offered("ifs_firmware")),
         "enabled": enabled,
         "firmware": firmware,
         "state": state,
@@ -821,12 +1126,37 @@ def read_host_record() -> Tuple[str, str, bool]:
     return rec["host"], rec.get("reason", ""), True
 
 
+def kiln_host_default() -> str:
+    """The device's default Klipper host (device.json klipper_host, from
+    device.toml [klipper] host): "kiln-host" only when it says so"""
+    dev = read_json_object(DEVICE_JSON)
+    if dev is not None and dev.get("klipper_host") == "kiln-host":
+        return "kiln-host"
+    return "klippy"
+
+
+def kiln_host_switch() -> Tuple[bool, bool]:
+    """The switch's three states, as S61klipper and ad5x_plugins.py
+    host_switch read them: (on, explicit). The owner's on
+    (kiln-host.enable) or off (kiln-host.enable.off), else the device's
+    default"""
+    if os.path.lexists(KILN_HOST_ENABLE):
+        return True, True
+    if os.path.lexists(KILN_HOST_OFF):
+        return False, True
+    return kiln_host_default() == "kiln-host", False
+
+
 def kiln_host_status() -> Dict[str, Any]:
     """GET /machine/kiln_os/kiln_host's object"""
-    enabled = KILN_HOST_ENABLE.is_file()
+    enabled, explicit = kiln_host_switch()
     host, reason, there = read_host_record()
     return {
         "enabled": enabled,
+        # API 1.21: the device's default and whether the switch is unset
+        # (the default applies)
+        "default_host": kiln_host_default(),
+        "is_default": not explicit,
         "saved_off": KILN_HOST_OFF.is_file(),
         "host": host,
         "reason": reason or None,
@@ -840,11 +1170,14 @@ def kiln_host_status() -> Dict[str, Any]:
 def kiln_host_report(st: Dict[str, Any]) -> List[str]:
     """The kiln-host state in the G-code console"""
     host = "kiln-host" if st["host"] == "kiln-host" else "Python klippy"
-    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}; "
-             f"Klipper runs on {host}"]
+    default = " (this printer's default)" if st.get("is_default") else ""
+    lines = [f"kiln-host switch: {'on' if st['enabled'] else 'off'}"
+             f"{default}; Klipper runs on {host}"]
     if st["reason"]:
         end = "" if st["reason"].endswith(".") else "."
-        lines.append(f"kiln-host is switched on, but this printer runs on "
+        how = ("on by this printer's default" if st.get("is_default")
+               else "switched on")
+        lines.append(f"kiln-host is {how}, but this printer runs on "
                      f"Python klippy: {st['reason']}{end} Printing works "
                      f"as usual.")
     return lines
@@ -1055,7 +1388,8 @@ class Source:
         """Download NAME into WORK_DIR and check it against SHA256SUMS."""
         WORK_DIR.mkdir(parents=True, exist_ok=True)
         for old in WORK_DIR.iterdir():
-            if old.name.endswith((".zip", ".tar.gz", ".part")):
+            if old.name.endswith((".zip", ".tar.gz", ".part",
+                                  ".squashfs")):
                 old.unlink()
         dest = WORK_DIR / name
         notify(f"Downloading {name} ({max(size, 0) // (1024 * 1024)} MiB)...")
@@ -1145,9 +1479,16 @@ class KilnDeploy(BaseDeploy):
     """The "Kiln OS" entry: Kiln OS releases (tags vX.Y.Z)."""
 
     def __init__(self, config: ConfigHelper, src: Source,
-                 channel: Callable[[], Any]) -> None:
+                 channel: Callable[[], Any],
+                 device: Optional[Tuple[str, str]] = None) -> None:
         super().__init__(config, KILN_OS, KILN_OS)
         self.src = src
+        # Another printer's (device_updates): its id and update format;
+        # None on the AD5X
+        self.device = device
+        # The maker and model in the release file names (asset_prefix);
+        # None: the old names only
+        self.prefix = asset_prefix()
         # async: the update channel ("stable" or "test")
         self.get_channel = channel
         self.channel = DEFAULT_CHANNEL
@@ -1164,6 +1505,8 @@ class KilnDeploy(BaseDeploy):
         # the catalog plugins' check (PluginUpdates.check), run after
         # this entry's own
         self.after_refresh: Optional[Callable[[], Any]] = None
+        # Update all's order (FullUpdate); None: not set up
+        self.full: Optional[FullUpdate] = None
 
     async def initialize(self) -> Dict[str, Any]:
         storage = await super().initialize()
@@ -1218,11 +1561,23 @@ class KilnDeploy(BaseDeploy):
                 rel = await self.src.api("releases/latest")
             assert isinstance(rel, dict)
             tag = str(rel.get("tag_name", ""))
-            zip_name = f"kiln-os-{tag}-update.zip"
+            names = self.file_names(tag)
             assets = {a.get("name"): a for a in rel.get("assets", [])}
+            # The new name first, then the old one (a release from before
+            # the new names, or one that has both)
+            zip_name = next((n for n in names if n in assets), names[0])
+            wanted = " or ".join(names)
+            if self.device is not None and zip_name not in assets \
+                    and "SHA256SUMS" in assets:
+                # A release from before this printer had update files (or
+                # one without its file): nothing to offer, not a failed
+                # check (the Neptune 4 Max on the stable channel, 2026-12-14)
+                raise NoDeviceFile(
+                    f"No Kiln OS update for this printer in release {tag} "
+                    f"({self.channel} channel): it has no {wanted}")
             if zip_name not in assets or "SHA256SUMS" not in assets:
                 raise self.server.error(
-                    f"release {tag} has no {zip_name} or SHA256SUMS")
+                    f"release {tag} has no {wanted} or SHA256SUMS")
             self.remote_version = tag
             self.zip_name = zip_name
             self.zip_url = assets[zip_name]["browser_download_url"]
@@ -1230,6 +1585,9 @@ class KilnDeploy(BaseDeploy):
             self.sums_url = assets["SHA256SUMS"]["browser_download_url"]
             self.notes = str(rel.get("body", ""))[:4000]
             self.release_url = str(rel.get("html_url", self.release_url))
+        except NoDeviceFile as e:
+            self.warnings.append(str(e))
+            self.log_info(str(e))
         except Exception as e:
             msg = f"Update check failed: {e}"
             self.warnings.append(msg)
@@ -1243,13 +1601,52 @@ class KilnDeploy(BaseDeploy):
             except Exception:
                 logging.exception("kiln_os: plugin list check")
 
+    def file_names(self, tag: str) -> List[str]:
+        """The release's update file for this printer, the names to look
+        for in order (docs/releasing.md, "File names"): with an asset
+        prefix kiln-os-TAG-PREFIX-update.zip (the AD5X) or
+        kiln-os-TAG-PREFIX-update.FORMAT (another printer), then the old
+        name every release up to v1.3.0-rc5 had: kiln-os-TAG-update.zip,
+        kiln-os-TAG-ID-update.FORMAT"""
+        if self.device is None:
+            ext, old = "zip", f"kiln-os-{tag}-update.zip"
+        else:
+            did, ext = self.device
+            old = f"kiln-os-{tag}-{did}-update.{ext}"
+        if self.prefix is None:
+            return [old]
+        return [f"kiln-os-{tag}-{self.prefix}-update.{ext}", old]
+
     async def update(self) -> bool:
         if not self._has_update():
             self.notify("Kiln OS is up to date")
             return False
+        if self.full is not None and self.full.active():
+            # Update all: it reboots the printer, so FullUpdate.finish
+            # runs it after everything else
+            self.full.defer_os()
+            self.notify(f"Kiln OS {self.remote_version}: installed last, "
+                        "after everything else (it reboots the printer)")
+            return False
+        return await self.install()
+
+    async def install(self) -> bool:
+        """Download, check and hand over the update (the agent reboots)"""
         _, sha = await self.src.fetch_checked(
             self.zip_url, self.sums_url, self.zip_name, self.zip_size,
             self.notify)
+        if self.device is not None:
+            # The agent's device mode: the device's installer checks it,
+            # writes the other slot, and the agent reboots to try it
+            self.notify("Writing the update into the other system slot...")
+            await self.src.hand_over(self.zip_name, sha, ("rebooting",),
+                                     timeout=DEVICE_INSTALL_WAIT)
+            self.notify(
+                f"Kiln OS {self.remote_version} written. The printer reboots "
+                "now and tries it once; it keeps it when Klipper and "
+                "Moonraker come up, else it starts the previous version "
+                "again (2-5 minutes).", is_complete=True)
+            return True
         # The agent stages it for the recovery OS (ad5x-update), reboots
         self.notify("Staging the update for the recovery OS...")
         await self.src.hand_over(self.zip_name, sha, ("rebooting",))
@@ -1522,24 +1919,50 @@ class PluginUpdates:
         self.check_task: Optional[asyncio.Future] = None
         self.load_task: Optional[asyncio.Future] = None
         self.load_again = False
+        # the plugins Klipper loaded (printer.ad5x_plugins.enabled)
+        self.enabled: set = set()
+        # Update all's order (FullUpdate); None: not set up
+        self.full: Optional[FullUpdate] = None
+
+    def has_moonraker_part(self, name: str) -> bool:
+        """Plugin NAME's folder as it is now has a Moonraker part
+        (ad5x_plugins touches_moonraker: a moonraker.conf, python/ or
+        moonraker/components/)"""
+        d = PLUGINS_DIR / name
+        return ((d / "moonraker.conf").is_file() or (d / "python").is_dir()
+                or (d / "moonraker" / "components").is_dir())
+
+    async def restarts_moonraker(self, name: str, commit: str) -> bool:
+        """Whether updating plugin NAME to COMMIT restarts Moonraker, as
+        ad5x_plugins decides it after the update: enabled, and the new
+        version has a Moonraker part. When git can't tell: True."""
+        if name not in self.enabled:
+            return False
+        new = await commit_has_moonraker_part(PLUGINS_DIR / name, commit)
+        return True if new is None else new
 
     def klippy(self) -> Any:
         return self.server.lookup_component("klippy_apis", None)
 
     async def query(self) -> Optional[Dict[str, Any]]:
-        """printer.ad5x_plugins; None when Klipper doesn't answer"""
+        """printer.ad5x_plugins, or printer.kiln_plugins on a printer
+        whose config has only Kiln's name (docs/devices.md, "Kiln
+        names"); None when Klipper doesn't answer"""
         kapis = self.klippy()
         if kapis is None:
             return None
-        try:
-            res = await kapis.query_objects({"ad5x_plugins": [
-                "available", "catalog", "catalog_info", "job"]}, None)
-        except Exception:
-            return None
-        if not isinstance(res, dict) or \
-                not isinstance(res.get("ad5x_plugins"), dict):
-            return None
-        return res["ad5x_plugins"]
+        for name in ("ad5x_plugins", "kiln_plugins"):
+            try:
+                res = await kapis.query_objects({name: [
+                    "available", "catalog", "catalog_info", "job",
+                    "enabled"]}, None)
+            except Exception:
+                return None
+            if not isinstance(res, dict):
+                return None
+            if isinstance(res.get(name), dict):
+                return res[name]
+        return None
 
     async def load(self) -> bool:
         """The rows and entries from Klipper's status now"""
@@ -1548,6 +1971,9 @@ class PluginUpdates:
             return False
         info = st.get("catalog_info")
         self.catalog_info = info if isinstance(info, dict) else {}
+        on = st.get("enabled")
+        self.enabled = {str(n) for n in on} if isinstance(on, list) \
+            else set()
         rows = plugin_rows(st)
         changed = rows != self.rows
         self.rows = rows
@@ -1690,6 +2116,8 @@ class PluginDeploy(BaseDeploy):
     def __init__(self, config: Any, name: str, owner: PluginUpdates) -> None:
         super().__init__(config, name, "Plugin")
         self.owner = owner
+        # the last UPDATE_PLUGIN job's result
+        self.last_job: Optional[Dict[str, Any]] = None
 
     def row(self) -> Dict[str, Any]:
         return self.owner.rows.get(self.name, {})
@@ -1707,14 +2135,64 @@ class PluginDeploy(BaseDeploy):
         if not row.get("has_update"):
             self.notify(f"{title} is up to date")
             return False
+        full = self.owner.full
+        if full is None or not full.active():
+            return await self.install()
+        # Update all: one that restarts Moonraker waits for the end
+        # (FullUpdate.finish); the others now, a failure noted and the
+        # next one tried. Never during a print.
+        await full.refuse_printing()
+        if full.klipper_down:
+            full.skipped.append(title)
+            self.notify(f"{title}: not updated (Klipper didn't start again "
+                        f"after {full.klipper_down})")
+            return False
+        if await self.owner.restarts_moonraker(
+                self.name, str(row.get("catalog_commit", ""))):
+            full.defer_plugin(self)
+            self.notify(f"{title}: held back to the end (its update "
+                        "restarts Moonraker)")
+            return False
+        try:
+            done = await self.install()
+        except Exception as e:
+            full.failed(title, str(e))
+            self.notify(f"{title}: update failed ({e}); going on with the "
+                        "rest")
+            return False
+        if self.restarted_klipper():
+            await full.klipper_back(title)
+        return done
+
+    def title(self) -> str:
+        return str(self.row().get("title", self.name))
+
+    def restarted_klipper(self) -> bool:
+        """The last update restarted Klipper (ad5x_plugins _restart_after:
+        an enabled plugin that changed, "; restarting Klipper")"""
+        return "restarting Klipper" in str(
+            (self.last_job or {}).get("message", ""))
+
+    def restarted_moonraker(self) -> bool:
+        """The last update restarts Moonraker too: Klipper restarted for
+        it and its folder now has a Moonraker part"""
+        return self.restarted_klipper() and \
+            self.owner.has_moonraker_part(self.name)
+
+    async def install(self) -> bool:
+        """UPDATE_PLUGIN and its job's result"""
+        row = self.row()
+        title = row.get("title", self.name)
         kapis = self.owner.klippy()
         if kapis is None:
             raise self.server.error("Klipper isn't connected")
         self.notify(f"Updating {title} to {row['catalog_commit'][:7]}...")
         # Klipper's refusal (printing, another job) is the error
         await kapis.run_gcode(f"UPDATE_PLUGIN NAME={self.name}")
+        self.last_job = None
         job = await self.owner.wait_job(self.name, ("update", "root update"),
                                         PLUGIN_UPDATE_TIMEOUT)
+        self.last_job = job
         await self.owner.load()
         if job is None:
             raise self.server.error(f"{title}: no result from Klipper")
@@ -1779,6 +2257,342 @@ class PluginDeploy(BaseDeploy):
             "anomalies": [],
         }
 
+# Update all (POST /machine/update/full, also /machine/update/upgrade
+# without a name). Moonraker's update manager runs "system", then every
+# other entry in its dict order, then Klipper, then Moonraker. Two of
+# Kiln's end the run: Kiln OS reboots the printer, Moonraker's package and
+# a plugin with a Moonraker part restart Moonraker. And its Klipper step
+# skips Kiln's "klipper" entry (it only updates a git or zip AppDeploy).
+# So in a full update:
+#   - Kiln OS waits, and so does an enabled plugin whose new version (the
+#     catalog's commit, read with git before the update) has a Moonraker
+#     part, or whose new version git can't read; the other plugins update
+#     in the loop (an enabled one: then a wait for Klipper's restart; if
+#     Klipper doesn't come back, the remaining plugins are skipped). A
+#     failed one is noted and the loop goes on;
+#   - the Moonraker step (the last one) runs FullUpdate.finish: Klipper's
+#     package (and waits for Klipper), then what ends the run: with a
+#     Kiln OS update that is Kiln OS alone (it brings its own Moonraker;
+#     Moonraker's package and the waiting plugins are left for after the
+#     reboot, and the log says so), else the waiting plugins, then
+#     Moonraker's package, until one restarts Moonraker (the message
+#     names what is left; one that is up to date or fails passes to the
+#     next).
+# Moonraker's CommandHelper.set_update_info / clear_update_info (wrapped
+# here) start and end a run, also one that ended in an error, so nothing
+# deferred is carried into the next. Every Kiln step refuses while a
+# print runs or is paused (the agent and Klipper refuse too). A single
+# entry's Update works as before.
+FULL_KLIPPER_WAIT = 120.
+# "ready" counts once Klipper was seen gone or starting, or after this
+# long without seeing that (a restart quicker than the polls)
+FULL_RESTART_SEEN = 10.
+FULL_POLL = 1.
+GIT_TIMEOUT = 90.
+
+
+async def run_git(d: pathlib.Path, *args: str) -> Optional[str]:
+    """git -C D ARGS: its output, None when it fails or takes longer than
+    GIT_TIMEOUT"""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", "-C", str(d), *args, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env=env)
+    except OSError:
+        return None
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), GIT_TIMEOUT)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return None
+    return out.decode("utf-8", "replace") if proc.returncode == 0 else None
+
+
+async def commit_has_moonraker_part(d: pathlib.Path,
+                                    commit: str) -> Optional[bool]:
+    """Whether the plugin clone D at COMMIT has a Moonraker part, as
+    ad5x_plugins touches_moonraker sees it after an update: a file
+    moonraker.conf, a folder (or submodule) python/ or
+    moonraker/components/. The commit is fetched first when the clone
+    doesn't have it (objects only, nothing checked out). None: git can't
+    tell."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit) or not d.is_dir():
+        return None
+    want = f"{commit}^{{commit}}"
+    if await run_git(d, "cat-file", "-e", want) is None:
+        await run_git(d, "fetch", "--quiet", "origin")
+        if await run_git(d, "cat-file", "-e", want) is None:
+            await run_git(d, "fetch", "--quiet", "origin", commit)
+    out = await run_git(d, "ls-tree", commit, "--", "moonraker.conf",
+                        "python", "moonraker/components")
+    if out is None:
+        return None
+    for line in out.splitlines():
+        meta, _, path = line.partition("\t")
+        kind = meta.split()[1] if len(meta.split()) > 1 else ""
+        if path == "moonraker.conf" and kind == "blob":
+            return True
+        if path in ("python", "moonraker/components") and \
+                kind in ("tree", "commit"):
+            return True
+    return False
+
+
+class FullUpdate:
+    """Update all's order for Kiln's entries (see above)"""
+
+    def __init__(self, server: Any) -> None:
+        self.server = server
+        self.os_deploy: Optional[KilnDeploy] = None
+        self.apps: Dict[str, AppUpdates] = {}
+        self.hooked: Any = None
+        self.running = False
+        self.os_deferred = False
+        self.plugins: List[PluginDeploy] = []
+        self.failures: List[str] = []
+        self.skipped: List[str] = []
+        # what Klipper didn't start again after ("" while it did)
+        self.klipper_down = ""
+
+    def _clear(self) -> None:
+        self.os_deferred = False
+        self.plugins = []
+        self.failures = []
+        self.skipped = []
+        self.klipper_down = ""
+
+    def helper(self) -> Any:
+        return getattr(BaseDeploy, "cmd_helper", None)
+
+    def hook(self, helper: Any) -> None:
+        """Follow Moonraker's runs: set_update_info starts one (full or
+        a single entry), clear_update_info ends it, after an error too;
+        each clears what was deferred"""
+        if helper is None or self.hooked is helper:
+            return
+        set_info = helper.set_update_info
+        clear_info = helper.clear_update_info
+
+        def set_update_info(app: str, uid: int, full: bool = False) -> None:
+            self._clear()
+            self.running = bool(full)
+            set_info(app, uid, full)
+
+        def clear_update_info() -> None:
+            self._clear()
+            self.running = False
+            clear_info()
+        helper.set_update_info = set_update_info
+        helper.clear_update_info = clear_update_info
+        self.hooked = helper
+
+    def active(self) -> bool:
+        """A full update runs"""
+        helper = self.helper()
+        if helper is None:
+            return False
+        try:
+            full = bool(helper.is_full_update())
+            if self.hooked is not helper:
+                # hooked during a run: it is this one
+                self.hook(helper)
+                self._clear()
+                self.running = full
+        except Exception:
+            return False
+        return full and self.running
+
+    def notify(self, msg: str, is_complete: bool = False) -> None:
+        helper = self.helper()
+        if helper is not None:
+            helper.notify_update_response(msg, is_complete)
+
+    def complete(self) -> None:
+        """The next message ends the run (the UI's "complete")"""
+        helper = self.helper()
+        if helper is not None and hasattr(helper, "set_full_complete"):
+            helper.set_full_complete(True)
+
+    def defer_os(self) -> None:
+        self.os_deferred = True
+
+    def defer_plugin(self, upd: PluginDeploy) -> None:
+        if upd not in self.plugins:
+            self.plugins.append(upd)
+
+    def failed(self, name: str, why: str) -> None:
+        self.failures.append(f"{name} ({why})")
+
+    def klippy(self) -> Any:
+        return self.server.lookup_component("klippy_apis", None)
+
+    async def _query(self, objects: Dict[str, Any]) -> Optional[Dict]:
+        kapis = self.klippy()
+        if kapis is None:
+            return None
+        try:
+            res = await kapis.query_objects(objects, None)
+        except Exception:
+            return None
+        return res if isinstance(res, dict) else None
+
+    async def refuse_printing(self) -> None:
+        """An error while a print runs or is paused (Klipper not
+        answering can't be printing, as the agent sees it)"""
+        res = await self._query({"print_stats": ["state"]})
+        ps = res.get("print_stats") if res else None
+        if isinstance(ps, dict) and ps.get("state") in ("printing",
+                                                         "paused"):
+            raise self.server.error(
+                "a print is running; Update all stopped, the rest is not "
+                "updated", 409)
+
+    async def wait_klipper(self) -> bool:
+        """Until Klipper is ready after a restart: "ready" counts once
+        Klipper was seen gone or starting, or after FULL_RESTART_SEEN
+        without that (a restart between two polls). False after
+        FULL_KLIPPER_WAIT."""
+        start = time.monotonic()
+        seen_down = False
+        while True:
+            await asyncio.sleep(FULL_POLL)
+            res = await self._query({"webhooks": ["state"]})
+            wh = res.get("webhooks") if res else None
+            ready = isinstance(wh, dict) and wh.get("state") == "ready"
+            waited = time.monotonic() - start
+            if not ready:
+                seen_down = True
+            elif seen_down or waited >= FULL_RESTART_SEEN:
+                return True
+            if waited >= FULL_KLIPPER_WAIT:
+                return False
+
+    async def klipper_back(self, after: str) -> bool:
+        """wait_klipper after AFTER restarted Klipper; when it doesn't
+        come back, said once and remembered (no more plugin updates)"""
+        if await self.wait_klipper():
+            return True
+        self.klipper_down = after
+        self.notify(f"Klipper didn't start again after {after} (waited "
+                    f"{int(FULL_KLIPPER_WAIT)} s); the remaining plugin "
+                    "updates are skipped")
+        return False
+
+    def attach_moonraker(self, upd: Any) -> None:
+        """Moonraker's entry (the full update's last step) runs finish;
+        its own update otherwise as before"""
+        own = upd.update
+
+        async def update() -> bool:
+            if self.active():
+                return await self.finish(own)
+            return await own()
+        upd.update = update     # type: ignore
+
+    async def finish(self, moonraker_update: Callable[[], Any]) -> bool:
+        try:
+            return await self._finish(moonraker_update)
+        finally:
+            self._clear()
+
+    async def _plugin_step(self, p: PluginDeploy) -> bool:
+        """A waiting plugin's update; whether Moonraker restarts now"""
+        await p.install()
+        if p.restarted_moonraker():
+            return True
+        if p.restarted_klipper():
+            await self.klipper_back(p.title())
+        return False
+
+    async def _finish(self, moonraker_update: Callable[[], Any]) -> bool:
+        await self.refuse_printing()
+        klipper = self.apps.get("klipper")
+        if klipper is not None and klipper._has_update():
+            try:
+                await klipper.update()
+            except Exception as e:
+                self.failed("Klipper", str(e))
+            else:
+                self.notify("Waiting for Klipper to start again (up to "
+                            f"{int(FULL_KLIPPER_WAIT)} s)...")
+                if not await self.wait_klipper():
+                    self.klipper_down = self.klipper_down or \
+                        "Klipper's package"
+                    self.notify("Klipper didn't start again after its "
+                                "package update; going on without it")
+            await self.refuse_printing()
+        plugins = [p for p in self.plugins if p.row().get("has_update")]
+        if self.klipper_down and plugins:
+            self.skipped += [p.title() for p in plugins]
+            plugins = []
+        if self.failures:
+            self.notify("Not updated (failed): " + ", ".join(self.failures))
+        if self.skipped:
+            self.notify(f"Not updated (Klipper didn't start again after "
+                        f"{self.klipper_down}): " + ", ".join(self.skipped))
+        moon = self.apps.get("moonraker")
+        moon_new = moon is not None and moon._has_update()
+        osd = self.os_deploy
+        if self.os_deferred and osd is not None and osd._has_update():
+            left = [f"{p.title()} (its update restarts Moonraker)"
+                    for p in plugins]
+            if moon is not None and moon_new:
+                left.insert(0, f"Moonraker {moon.remote} (Kiln OS brings "
+                            "its own Moonraker; Update offers the package "
+                            "again if it is still newer)")
+            if left:
+                self.notify("Left for after the reboot: " + "; ".join(left))
+            self.notify("Kiln OS update last: everything else is done; "
+                        f"installing Kiln OS {osd.remote_version}, the "
+                        "printer reboots then")
+            self.complete()
+            try:
+                return await osd.install()
+            except Exception as e:
+                self.notify(f"Kiln OS update failed: {e}. Nothing "
+                            "restarts: the printer stays on Kiln OS "
+                            f"{osd.version}" +
+                            ("; the items left for after the reboot are "
+                             "not updated either" if left else ""))
+                raise self.server.error(f"Kiln OS not updated: {e}") from e
+        steps: List[Tuple[str, Callable[[], Any]]] = [
+            (p.title(), (lambda p=p: self._plugin_step(p)))
+            for p in plugins]
+        if moon_new:
+            steps.append(("Moonraker", moonraker_update))
+        if not steps:
+            return await moonraker_update()
+        # Until one restarts Moonraker; one that is up to date or fails
+        # leaves Moonraker running, so the next is tried
+        bad: List[str] = []
+        for i, (name, run) in enumerate(steps):
+            rest = [n for n, _ in steps[i + 1:]]
+            msg = (f"{name}: its update restarts Moonraker, which ends "
+                   "Update all")
+            if rest:
+                msg += ("; press Update all again after the restart for: " +
+                        ", ".join(rest))
+            self.notify(msg)
+            self.complete()
+            try:
+                restarted = await run()
+            except Exception as e:
+                bad.append(f"{name} ({e})")
+                self.notify(f"{name}: update failed ({e})")
+                continue
+            if restarted:
+                return True
+            if rest:
+                self.notify(f"{name}: Moonraker didn't restart; going on")
+        if bad:
+            raise self.server.error(
+                "Update all ended with failures, nothing restarted; not "
+                "updated: " + ", ".join(bad))
+        return False
+
+
 class KilnOS:
     def __init__(self, config: ConfigHelper) -> None:
         self.server = config.get_server()
@@ -1827,6 +2641,9 @@ class KilnOS:
                                            self._remote_webui)
         self.server.register_remote_method(REMOTE_KILN_HOST,
                                            self._remote_kiln_host)
+        # Each print's history entry: the Klipper host it started on
+        self.klipper_host: Optional[str] = None
+        self._register_history_host()
         # A connection of the web interface that isn't chosen is closed
         self.server.register_event_handler(
             "websockets:client_identified", self._on_client_identified)
@@ -1834,6 +2651,8 @@ class KilnOS:
         self.server.register_event_handler(
             "announcements:dismissed", self._on_announcement_dismissed)
         self.notice_lock = asyncio.Lock()
+        # The device notes announced so far (None: not read yet)
+        self.device_notes: Optional[Dict[str, Tuple[str, str]]] = None
         self.deploy: Optional[KilnDeploy] = None
         self.plugin_updates: Optional[PluginUpdates] = None
         # The web interfaces' update entries (update_manager's updaters
@@ -1867,7 +2686,8 @@ class KilnOS:
             except Exception:
                 logging.exception("kiln_os: plugin folder unlisted")
         st = safe_kernel_status()
-        notice = kernel_notice(st)
+        # Its fix, kernel_retry, is the AD5X's only
+        notice = kernel_notice(st) if is_ad5x() else ""
         if notice:
             self.server.add_warning(notice, KERNEL_WARNING)
         logging.info(f"kiln_os: kernel {st.get('running', '?')}, ours "
@@ -1889,23 +2709,67 @@ class KilnOS:
             self._webui_swap()
         except Exception:
             logging.exception("kiln_os: web interface update entries")
-        src = Source(self.server, server_url, repo, token_file)
         cfg = um.app_config.read_supplemental_dict({"kiln_os": {}})
-        self.deploy = KilnDeploy(cfg, src, self.get_channel)
-        um.updaters[KILN_OS] = self.deploy
         self.plugin_updates = PluginUpdates(self.server, um, cfg)
-        self.deploy.after_refresh = self.plugin_updates.check
+        # Update all's order (FullUpdate), on Moonraker's entry, the last
+        # step
+        self.full_update = FullUpdate(self.server)
+        self.plugin_updates.full = self.full_update
         self.server.register_event_handler(
             "server:klippy_ready", self.plugin_updates.on_klippy_ready)
         self.server.register_event_handler(
             "server:gcode_response", self.plugin_updates.on_gcode_response)
+        if not is_ad5x():
+            # The daily packages are the AD5X's: Klipper's and Moonraker's
+            # entries stay upstream's plain ones (nothing to update).
+            # Kiln OS itself only where the device's image installs it and
+            # its owner turned it on (device_updates); else no entry.
+            # Plugins and web interfaces as above.
+            dev = device_updates()
+            if dev is None:
+                logging.info("kiln_os: no Kiln OS updates on this printer "
+                             f"({read_codename()})")
+                self._full_update_setup()
+                return
+            src = Source(self.server, server_url, repo, token_file)
+            self.deploy = KilnDeploy(cfg, src, self.get_channel, dev)
+            um.updaters[KILN_OS] = self.deploy
+            self.deploy.after_refresh = self.plugin_updates.check
+            self.updates = True
+            self.apps = []
+            self._full_update_setup()
+            logging.info(f"kiln_os: {dev[0]} updates "
+                         f"({' or '.join(self.deploy.file_names('VERSION'))})"
+                         f" from {server_url}/{repo}")
+            return
+        src = Source(self.server, server_url, repo, token_file)
+        self.deploy = KilnDeploy(cfg, src, self.get_channel)
+        um.updaters[KILN_OS] = self.deploy
+        self.deploy.after_refresh = self.plugin_updates.check
         self.updates = True
         self.apps = []
         for name in ("klipper", "moonraker"):
             upd = um.updaters.get(name)
             if upd is not None and type(upd) is BaseDeploy:
                 self.apps.append(AppUpdates(upd, name, src))
+        self._full_update_setup()
         logging.info(f"kiln_os: updates from {server_url}/{repo}")
+
+    def _full_update_setup(self) -> None:
+        """Update all's order: Kiln OS, the daily packages, Moonraker's
+        entry running FullUpdate.finish"""
+        fu = self.full_update
+        fu.os_deploy = getattr(self, "deploy", None)
+        if fu.os_deploy is not None:
+            fu.os_deploy.full = fu
+        fu.apps = {a.name: a for a in getattr(self, "apps", [])}
+        try:
+            fu.hook(getattr(BaseDeploy, "cmd_helper", None))
+        except Exception:
+            logging.exception("kiln_os: update manager runs")
+        upd = self.um.updaters.get("moonraker")
+        if upd is not None:
+            fu.attach_moonraker(upd)
 
     async def get_channel(self) -> str:
         """The update channel; "stable" when unset or unreadable"""
@@ -1921,6 +2785,8 @@ class KilnOS:
 
     async def _handle_channel(self, web_request: WebRequest
                               ) -> Dict[str, Any]:
+        # Kiln OS updates are the AD5X's only
+        not_on_this_printer("updates")
         ch = web_request.get_str("channel", None)
         if ch is None:
             raise bad_parameter("No channel given (stable or test)")
@@ -1942,6 +2808,7 @@ class KilnOS:
 
     async def _handle_info(self, web_request: WebRequest) -> Dict[str, Any]:
         # The reply is the object itself (Moonraker adds one "result")
+        ad5x = is_ad5x()
         features = list(FEATURES)
         if self.updates:
             features.append("updates")
@@ -1949,13 +2816,28 @@ class KilnOS:
             features.append("lane_data")
         if read_memory_conf().get("HW_MEM_MIB") == "512":
             features.append("memory_mode")
-        return {
+        features = [f for f in features if feature_offered(f)]
+        dev = read_device()
+        info = {
             "os_version": read_kiln_version()["VERSION"],
             "api_version": read_api_version(),
             "kernel": os.uname().release,
             "features": features,
             "update_channel": await self.get_channel(),
+            # The device and its hardware features (docs/devices.md)
+            # API 1.22: compatible, pending and feature_params
+            "device": {k: dev[k] for k in ("id", "codename", "name",
+                                           "status", "features",
+                                           "compatible", "pending",
+                                           "feature_params")},
         }
+        if not ad5x:
+            # The Creator 5's model and extras (kiln-model); the AD5X's
+            # answer stays as it was
+            model = read_model()
+            if model is not None:
+                info["model"] = model
+        return info
 
     def _kernel_status(self) -> Dict[str, Any]:
         """The kernel status, or a 500 when the records can't be read (the
@@ -1972,6 +2854,8 @@ class KilnOS:
 
     async def _handle_kernel_retry(self, web_request: WebRequest
                                    ) -> Dict[str, Any]:
+        # The AD5X's only: the fallback is to its stock kernel
+        not_on_this_printer("kernel_retry")
         st = self._kernel_status()
         if not st["ours"]:
             raise KilnError("no_own_kernel",
@@ -1991,7 +2875,12 @@ class KilnOS:
                                     ) -> Dict[str, Any]:
         # The agent refuses while printing or starting up, or without the
         # recovery OS in slot A; otherwise points the boot flag at it and
-        # reboots
+        # reboots. Where the device has a recovery to boot into
+        # (FEATURE_NEEDS: os.boot_recovery): the AD5X, and another
+        # printer whose image has /usr/lib/kiln/device/boot-recovery,
+        # which the agent's device mode runs (the Neptune 4 Max: its
+        # recovery once, the boot after it is Kiln OS again)
+        not_on_this_printer("boot_recovery")
         await ask_agent(self.server, AGENT_BOOT_RECOVERY, "boot-recovery\n",
                         ("rebooting",), timeout=30)
         return dict(REBOOTING)
@@ -1999,7 +2888,8 @@ class KilnOS:
     async def _handle_return_stock(self, web_request: WebRequest
                                    ) -> Dict[str, Any]:
         # As boot_recovery, and the recovery OS opens Return to Flashforge
-        # firmware (it writes nothing before a tap there)
+        # firmware (it writes nothing before a tap there). The AD5X's only
+        not_on_this_printer("return_stock")
         await ask_agent(self.server, AGENT_RETURN_STOCK, "return-stock\n",
                         ("rebooting",), timeout=30)
         return dict(REBOOTING)
@@ -2010,6 +2900,46 @@ class KilnOS:
         # After the announcements component's own init (a core component,
         # set up before the others): its entries are loaded by then
         await self._sync_memory_notice()
+        if DEVICE_NOTES_MARKER.exists():
+            await self._poll_device_notes()
+
+    # Device notes (DEVICE_NOTES above)
+
+    async def _poll_device_notes(self) -> None:
+        try:
+            await self._sync_device_notes()
+        except Exception:
+            logging.exception("kiln_os: device notes")
+        asyncio.get_running_loop().call_later(
+            DEVICE_NOTES_POLL,
+            lambda: asyncio.ensure_future(self._poll_device_notes()))
+
+    async def _sync_device_notes(self) -> None:
+        ann = self.server.lookup_component("announcements", None)
+        if ann is None:
+            return
+        want = read_device_notes()
+        if want == self.device_notes:
+            return
+        entries = await ann.get_announcements(include_dismissed=True)
+        have = set()
+        for e in entries:
+            if not isinstance(e, dict) \
+                    or e.get("feed") != DEVICE_NOTES_FEED:
+                continue
+            title = e.get("title")
+            if title in want and title not in have \
+                    and e.get("description") == want[title][0]:
+                # There already (dismissed or not): kept as it is
+                have.add(title)
+            else:
+                await self._drop_notice(ann, e, False)
+        for title, (text, url) in want.items():
+            if title not in have:
+                ann.add_internal_announcement(title, text, url, "high",
+                                              DEVICE_NOTES_FEED)
+                logging.info(f"kiln_os: device note announced: {title}")
+        self.device_notes = want
 
     async def notice_seen(self) -> bool:
         if self.db is None:
@@ -2037,6 +2967,9 @@ class KilnOS:
         st = await self.memory_status()
         if not st["available"]:
             hw = st["hw_mem_mib"]
+            if hw == 512:
+                raise KilnError("not_available", "Extended memory is not "
+                                "available on this printer", 409)
             raise KilnError(
                 "not_available", "Extended memory needs 512 MiB of memory; "
                 + (f"this printer has {hw} MiB" if hw
@@ -2082,7 +3015,7 @@ class KilnOS:
         for line in lines:
             self.server.send_event("server:gcode_response", line)
 
-    # The IFS firmware switch (docs/mcu-flashing.md)
+    # The IFS firmware switch (docs/ad5x/mcu-flashing.md)
 
     async def _ifs_version(self) -> Optional[str]:
         """Klipper's printer.ifs.version; None when Klipper doesn't answer
@@ -2106,7 +3039,8 @@ class KilnOS:
         """Ask the agent to switch the IFS to TARGET. It checks again
         (print state, idle_timeout, opt-in, a running switch), answers at
         once and switches in the background; the reply is the GET object
-        with state running."""
+        with state running. The AD5X's only."""
+        not_on_this_printer("ifs_firmware")
         if target not in IFS_TARGETS:
             raise bad_parameter(
                 "No target given (stock or klipper)" if not target
@@ -2165,7 +3099,8 @@ class KilnOS:
 
     async def set_kiln_host(self, enable: bool) -> Dict[str, Any]:
         """The kiln-host switch through the agent ("on": the switch file,
-        "off": renamed to .off; then Klipper restarts). Nothing is asked
+        "off": renamed to .off, or an empty .off: the owner's off, which
+        beats the device's default; then Klipper restarts). Nothing is asked
         when the switch and the running host already are what is asked for.
         "on" with the switch on but Klipper on Python klippy restarts
         Klipper (the choice is made again). The reply is the GET object
@@ -2197,6 +3132,55 @@ class KilnOS:
             return await self.set_kiln_host(
                 parse_enable(web_request.get_str("enable", None)))
         return kiln_host_status()
+
+    def _register_history_host(self) -> None:
+        """The history field klipper_host, and the handlers that keep the
+        running host known (Klipper's host is chosen at its start only)"""
+        history = self.server.lookup_component("history", None)
+        if history is None:
+            return
+        try:
+            from ..common import HistoryFieldData
+            history.register_auxiliary_field(HistoryFieldData(
+                HISTORY_HOST_FIELD, "kiln_os", "Klipper host", "basic",
+                reset_callback=self.history_host))
+        except Exception:
+            logging.exception("kiln_os: history field klipper_host")
+            return
+        self.server.register_event_handler(
+            "server:klippy_ready", self._read_klipper_host)
+        self.server.register_event_handler(
+            "server:klippy_disconnect", self._forget_klipper_host)
+
+    async def _read_klipper_host(self) -> None:
+        """printer.kiln_plugins.host (printer.ad5x_plugins.host before
+        v1.3.0) once Klipper is ready"""
+        kapis = self.server.lookup_component("klippy_apis", None)
+        host = None
+        if kapis is not None:
+            try:
+                res = await kapis.query_objects(
+                    {name: ["host"] for name in PLUGIN_OBJECTS}, None)
+            except Exception:
+                logging.exception("kiln_os: reading Klipper's host")
+                res = None
+            for name in PLUGIN_OBJECTS:
+                obj = res.get(name) if isinstance(res, dict) else None
+                val = obj.get("host") if isinstance(obj, dict) else None
+                if val in KILN_HOSTS:
+                    host = val
+                    break
+        self.klipper_host = host
+
+    async def _forget_klipper_host(self) -> None:
+        self.klipper_host = None
+
+    def history_host(self) -> str:
+        """The history field's value at a print's start: the host Klipper
+        reported, else S61klipper's record (the same choice)"""
+        if self.klipper_host in KILN_HOSTS:
+            return self.klipper_host
+        return read_host_record()[0]
 
     async def _remote_kiln_host(self, enable: Any = None) -> None:
         """KILN_HOST_ON / KILN_HOST_OFF (ENABLE=1|0): switch kiln-host; no

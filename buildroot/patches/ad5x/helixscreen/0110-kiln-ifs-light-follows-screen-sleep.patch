@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 01:44:27 -0500
+Subject: [PATCH] screen sleep: the IFS status light follows "light off with
+ screen"
+
+Kiln OS: with Settings > Display > Light Off With Screen on, when the
+light-off delay passes after the screen sleeps HelixScreen sends
+IFS_LED SLEEP=1 to Klipper's IFS module, and SLEEP=0 at wake (only when
+the printer has the ifs object, only a change). ifs.py keeps the light
+on during a print or IFS work and red always shows; it goes dark only
+while idle.
+
+Rebased onto HelixScreen 1.2.0-alpha.12, whose own chamber light sleep
+(upstream c848a84cd7, prestonbrown/helixscreen#2255) replaced Kiln's
+patch 0031: the IFS light now rides on upstream's ChamberLightSleepWiring
+(its switch and delay) instead of Kiln's ScreenSleepLight.
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+
+diff --git a/src/application/chamber_light_sleep_wiring.cpp b/src/application/chamber_light_sleep_wiring.cpp
+index 31b68c4293..9e1306d61d 100644
+--- a/src/application/chamber_light_sleep_wiring.cpp
++++ b/src/application/chamber_light_sleep_wiring.cpp
+@@ -19,11 +19,13 @@
+ #include "print_lifecycle_state.h"
+ #include "printer_calibration_state.h"
+ #include "printer_network_state.h"
++#include "printer_discovery.h"
+ #include "printer_print_state.h"
+ #include "printer_state.h"
+ 
+ #include <spdlog/spdlog.h>
+ 
++#include <algorithm>
+ #include <optional>
+ 
+ namespace helix {
+@@ -62,6 +64,9 @@ class ChamberLightSleepWiring {
+         display.register_sleep_callback([this](bool sleeping) {
+             reporter_.on_display_sleep(sleeping);
+             follower_.on_display_sleep(sleeping);
++            if (!sleeping) {
++                set_ifs_sleep(false);
++            }
+         });
+         auto& settings = DisplaySettingsManager::instance();
+         if (settings.are_subjects_initialized()) {
+@@ -157,6 +162,38 @@ class ChamberLightSleepWiring {
+         // A one-shot deletes itself after this callback.
+         self->timer_ = nullptr;
+         self->follower_.fire();
++        // Kiln OS: the IFS status light follows the same switch and delay. Klipper's
++        // ifs.py keeps it on during a print or IFS work and shows red always; it only
++        // goes dark idle, so this does not ask whether the printer is busy.
++        if (DisplaySettingsManager::instance().get_chamber_light_sleep()) {
++            self->set_ifs_sleep(true);
++        }
++    }
++
++    /// Kiln OS: tells Klipper's IFS module the screen sleeps (IFS_LED SLEEP=1) or woke
++    /// (SLEEP=0), so the IFS status light goes dark while idle. Sends only a change,
++    /// and only when the printer has the ifs object.
++    void set_ifs_sleep(bool asleep) {
++        if (asleep == ifs_asleep_) {
++            return; // only a sleep this sent is undone at wake
++        }
++        auto* api = get_moonraker_api();
++        if (api == nullptr) {
++            return;
++        }
++        const auto& objects = api->hardware().printer_objects();
++        if (std::find(objects.begin(), objects.end(), "ifs") == objects.end()) {
++            return; // no Kiln IFS module: nothing to tell
++        }
++        const std::string gcode = asleep ? "IFS_LED SLEEP=1" : "IFS_LED SLEEP=0";
++        spdlog::info("[ChamberLightSleep] {}", gcode);
++        ifs_asleep_ = asleep;
++        api->execute_gcode(
++            gcode, nullptr,
++            [gcode](const MoonrakerError& err) {
++                spdlog::warn("[ChamberLightSleep] {} failed: {}", gcode, err.message);
++            },
++            0, /*silent=*/true);
+     }
+ 
+     light_hold::SleepReporter reporter_;
+@@ -164,6 +201,7 @@ class ChamberLightSleepWiring {
+     lv_timer_t* timer_ = nullptr;
+     ObserverGuard setting_observer_;
+     std::optional<SleepReportFeed> feed_;
++    bool ifs_asleep_ = false; // Kiln OS: IFS_LED SLEEP=1 sent and not yet undone
+ };
+ 
+ /// Lives for the process: the display's callback list reaches it, and the timer dies

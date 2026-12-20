@@ -31,7 +31,10 @@ are built into both images, tested (our Klipper modules, Klipper against
 the boards' flashed firmware, Moonraker start-up, the recovery OS's update
 and the installer), and released only if every test passes. Daily Klipper
 and Moonraker packages go through the same tests inside the newest
-release. Versions: `vMAJOR.MINOR.PATCH`; release candidates
+release. The same run builds the Elegoo Neptune 4 Max's image from the
+same tree and boots it in QEMU; its update file is in the same release
+(docs/neptune4max/updates.md; experimental, off on a Neptune until its
+owner turns updates on). Versions: `vMAJOR.MINOR.PATCH`; release candidates
 `vMAJOR.MINOR.PATCH-rcN` come before their release
 (v0.0.61 < v0.1.0-rc1 < v1.0.0-rc2 < v1.0.0). The 1.0 candidates ran
 from v0.1.0-rc1 to v1.0.0-rc7; v1.0.0 is the first stable release
@@ -63,7 +66,7 @@ Klipper's host and the boards' firmware must agree on the commands. Each
 image carries the board firmware it was tested with
 (`klipper/mcu-firmware/<FLASHED>/`) and writes it to the boards at its
 first start when they run anything else (`ad5x-mcu`,
-`docs/mcu-flashing.md`, "Automatic updates"). A newer host that needs
+`docs/ad5x/mcu-flashing.md`, "Automatic updates"). A newer host that needs
 commands this firmware doesn't have fails `test_image.sh` and isn't
 released. To move on: build new firmware (`tools/build_mcu.sh`), add it to
 `klipper/mcu-firmware/`, its dictionaries to `klipper/mcu-dicts/`, and
@@ -104,7 +107,9 @@ is kept in the run's log folder (`update-<version>.zip`). It is never published,
   OS update with a newer Klipper takes over by itself. Back to the
   image's copy: delete `/data/ad5x/apps/NAME` and restart it (or reboot).
 - **Update** in Fluidd (refused while printing): Moonraker downloads
-  `kiln-os-VERSION-update.zip` to `/data/ad5x/kiln-update`, checks it
+  `kiln-os-VERSION-flashforge-ad5x-update.zip` (in a release from before
+  v1.3.0-rc6 `kiln-os-VERSION-update.zip`, the file's old name;
+  docs/releasing.md, "File names") to `/data/ad5x/kiln-update`, checks it
   against the release's `SHA256SUMS` and asks `ad5x-update-agent`
   (`S68ad5x-update-agent`, root) to install it. The agent refuses while a
   print may run: Moonraker gives no answer at all ("no answer from
@@ -137,7 +142,35 @@ is kept in the run's log folder (`update-<version>.zip`). It is never published,
   into recovery > Reboot / Power > Update Kiln's boot loader, with
   Settings > Advanced settings on;
   docs/own-boot-loader.md, "The main OS tells you").
-- Releases are public on GitHub (github.com/djvalic/kiln-os): no token
+- **Update all** in Fluidd or Mainsail (`POST /machine/update/full`):
+  Moonraker runs "system", every other entry in its list order, Klipper,
+  then Moonraker. Kiln's entries change that order so nothing that ends
+  the run comes early (`FullUpdate` in `kiln_os.py`). Kiln OS (a reboot)
+  waits, and so does an enabled plugin whose update restarts Moonraker:
+  its new version (the plugin list's commit, fetched and read with git
+  before the update, nothing checked out) has a `moonraker.conf`,
+  `python/` or `moonraker/components/`, or git can't tell. The other
+  plugins update in the list; after an enabled one Moonraker waits for
+  Klipper's restart (seen going and back, up to 2 minutes). If Klipper
+  doesn't come back, the log says after which plugin and the remaining
+  plugin updates are skipped. A plugin that fails is reported and the
+  rest go on. Moonraker's step, the last, then installs Klipper's daily
+  package (Moonraker's own Klipper step skips it), waits for Klipper, and
+  runs what ends the run. With a Kiln OS update that is Kiln OS ("Kiln
+  OS update last: everything else is done; installing Kiln OS ..., the
+  printer reboots then"): the new image brings its own Moonraker, so
+  Moonraker's package and the waiting plugins are left for after the
+  reboot and the log names them (a package newer than the new image's
+  copy is offered again). If the Kiln OS update then fails, the log says
+  so and that nothing restarts. Without a Kiln OS update, the waiting
+  plugins and then Moonraker's package, until one restarts Moonraker; the
+  log names what to update with another Update all. One that turns out
+  not to restart Moonraker, or fails, passes to the next; if all fail,
+  the run ends in an error naming them. Each of these steps refuses
+  while a print runs or is paused, like the agent and Klipper. Nothing
+  waiting is carried into the next run, also after an error. Updating a
+  single entry works as described above.
+- Releases are public on GitHub (github.com/kilnos-labs/kiln-os): no token
   needed. For a private repository, put a read token in
   `/data/ad5x/kiln-os.token`. A failed check shows an error in Fluidd and
   changes nothing.
@@ -271,9 +304,10 @@ Leaving never downgrades. A printer on `v1.0.0-rc2` is then offered
 nothing until a stable release newer than `v1.0.0-rc2` is out, which is
 `v1.0.0` itself, so it simply stays on the candidate until then. To go
 back to the stable release at once, install it by hand: download
-`kiln-os-vX.Y.Z-update.zip` of the release you want from the releases
-page and install it with `ad5x-update --reboot FILE` over SSH, or from a
-USB stick ("From a USB stick" below). Your settings in `/data` stay as
+`kiln-os-vX.Y.Z-flashforge-ad5x-update.zip` (`kiln-os-vX.Y.Z-update.zip`
+before v1.3.0-rc6) of the release you want from the releases page and
+install it with `ad5x-update --reboot FILE` over SSH, or from a USB stick
+("From a USB stick" below). Your settings in `/data` stay as
 they are either way.
 
 Which channel a printer is on: `GET /machine/kiln_os/info`
@@ -290,8 +324,9 @@ printer normally does nothing, because a normal start runs the main
 system, which ignores the stick.
 
 1. Format the stick FAT32 or ext4 (not exFAT).
-2. Copy the release's `kiln-os-vX.Y.Z-update.zip` into its top directory,
-   unchanged (not unpacked).
+2. Copy the release's `kiln-os-vX.Y.Z-flashforge-ad5x-update.zip` (before
+   v1.3.0-rc6 `kiln-os-vX.Y.Z-update.zip`) into its top directory,
+   unchanged (not unpacked). Any `.zip` or `.swu` name works there.
 3. Next to it, create an empty file named `ad5x-autoupdate` (no
    extension; on Windows check that it isn't saved as
    `ad5x-autoupdate.txt`).

@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Subject: [PATCH] file_manager: a component can take over .3mf uploads
+
+Kiln unpacks a sliced .gcode.3mf upload to G-code (0003) before any
+component sees it. HelixScreen's HelixPrint plugin (helix_print) has its
+own converter: it keeps the .3mf, writes each plate's G-code beside it
+and tracks them (/server/helix/3mf_conversions). Kiln OS ships it off,
+and its owner may turn it back on. With both on, HelixPrint's
+upload-and-print hook got Kiln's unpacked .gcode back, tried to read it
+as a .3mf, and the print didn't start.
+
+FileManager.kiln_3mf_hand_over(owner) lets a component take the uploads
+over: from then on a .3mf upload is stored as it is, as upstream
+Moonraker stores it, and the component converts it. Kiln's unpack
+stands down; moonraker.log says which component took over.
+kiln_3mf_hand_over(None) gives the uploads back.
+
+A print started by a .3mf's name (0014, OrcaSlicer's Send and Print):
+the component may pass outputs(source), the G-code files it wrote for
+a .3mf. With one, that G-code starts; with several, the print is
+refused with the list (bad_3mf), as 0014 refuses an unpacked one.
+Without outputs, or with nothing converted, the .3mf starts as before.
+
+Upstream: not submitted (AD5X open OS)
+---
+ .../components/file_manager/file_manager.py   | 72 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 71 insertions(+), 1 deletion(-)
+
+diff --git a/moonraker/components/file_manager/file_manager.py b/moonraker/components/file_manager/file_manager.py
+--- a/moonraker/components/file_manager/file_manager.py
++++ b/moonraker/components/file_manager/file_manager.py
+@@ -120,6 +120,11 @@
+         # Kiln OS: .3mf uploads unpacked lately, for a print started by the
+         # .3mf's name (kiln_3mf.Unpacked, kiln_3mf_print_script)
+         self.kiln_unpacked_3mf = kiln_3mf.Unpacked()
++        # Kiln OS: the component that took sliced .3mf uploads over
++        # (kiln_3mf_hand_over), or None: Kiln unpacks them (0003), and
++        # what it says a .3mf was converted to
++        self.kiln_3mf_owner: Optional[str] = None
++        self.kiln_3mf_outputs: Optional[Callable[[str], List[str]]] = None
+         self.check_klipper_path = config.getboolean("check_klipper_config_path", True)
+ 
+         # Register file management endpoints
+@@ -408,6 +413,32 @@
+             raise self.server.error(f"Unknown root {root}")
+         return pathlib.Path(root_dir).joinpath(relative_path)
+ 
++    def kiln_3mf_hand_over(
++        self, owner: Optional[str],
++        outputs: Optional[Callable[[str], List[str]]] = None
++    ) -> None:
++        """Kiln OS: component @owner converts sliced .3mf uploads itself
++        (HelixScreen's helix_print plugin, when its owner turns its
++        converter on). From now on a .3mf upload is stored as it is, as
++        upstream Moonraker stores it, instead of being unpacked (0003).
++        None gives the uploads back to Kiln's unpack. A component calls
++        it at its start, before any upload.
++
++        @outputs, if given, names the G-code files @owner wrote for a
++        .3mf (gcodes-relative), by plate: a print started by the .3mf's
++        name (0014, OrcaSlicer's Send and Print) starts the one G-code
++        instead, and is refused with the list when there are several."""
++        self.kiln_3mf_outputs = outputs if owner is not None else None
++        if owner == self.kiln_3mf_owner:
++            return
++        self.kiln_3mf_owner = owner
++        if owner is None:
++            logging.info("Kiln unpacks sliced .3mf uploads again")
++        else:
++            logging.info(
++                f"Kiln's .3mf unpack is off: {owner} converts sliced .3mf "
++                "uploads")
++
+     def kiln_3mf_print_script(self, script: str) -> Optional[str]:
+         """Kiln OS: @script with SDCARD_PRINT_FILE of a .3mf that was
+         unpacked on upload changed to the G-code it was unpacked to, or
+@@ -418,6 +449,8 @@
+             return None
+ 
+         def resolve(name: str) -> Optional[str]:
++            if self.kiln_3mf_owner is not None:
++                return self._kiln_3mf_owner_print_name(gc_path, name)
+             try:
+                 new = self.kiln_unpacked_3mf.print_name(gc_path, name)
+             except kiln_3mf.ThreeMFError as e:
+@@ -430,6 +463,39 @@
+             return new
+         return kiln_3mf.print_script(script, resolve)
+ 
++    def _kiln_3mf_owner_print_name(
++        self, gc_path: str, name: str
++    ) -> Optional[str]:
++        """kiln_3mf_print_script while a component owns .3mf uploads: the
++        G-code it converted @name to, or None to start @name as it is
++        (not a .3mf, no such file, nothing converted)."""
++        outputs = self.kiln_3mf_outputs
++        rel = name[1:] if name.startswith("/") else name
++        if outputs is None or not kiln_3mf.is_3mf(rel) or os.path.isabs(rel):
++            return None
++        norm = os.path.normpath(rel)
++        if norm == ".." or norm.startswith("../"):
++            return None
++        if not os.path.isfile(os.path.join(gc_path, rel)):
++            return None
++        try:
++            gcodes = [g for g in outputs(norm)
++                      if os.path.isfile(os.path.join(gc_path, g))]
++        except Exception:
++            logging.exception(f"Print of {name}: {self.kiln_3mf_owner} "
++                              "failed to name its G-code")
++            return None
++        if len(gcodes) > 1:
++            msg = kiln_3mf.several_plates_message(rel, gcodes)
++            logging.info(f"Print of {name} not started: {msg}")
++            raise self.server.error(f"[bad_3mf] {msg}", 400)
++        if not gcodes:
++            return None
++        logging.info(
++            f"Print of {name}: {self.kiln_3mf_owner} converted the .3mf, "
++            f"starting {gcodes[0]}")
++        return gcodes[0]
++
+     def get_metadata_storage(self) -> MetadataStorage:
+         return self.gcode_metadata
+ 
+@@ -963,7 +1029,11 @@
+         unzip_3mf: Optional[List[Tuple[int, str]]] = None
+         single_3mf = True
+         upload_3mf = filename
+-        if root == "gcodes" and kiln_3mf.is_3mf(dest_path):
++        # Not while a component converts them (kiln_3mf_hand_over).
++        if (
++            root == "gcodes" and self.kiln_3mf_owner is None and
++            kiln_3mf.is_3mf(dest_path)
++        ):
+             plate_arg = str(upload_args.get("plate", "")).strip()
+             if plate_arg and not plate_arg.isdigit():
+                 raise self.server.error(

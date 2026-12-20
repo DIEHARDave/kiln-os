@@ -1,0 +1,43 @@
+# Kiln OS (Neptune 4 Max) settings for this printer, the same file as
+# Neptune OS's. Copy to neptune.conf (same folder on the boot partition) and change what you need; everything is optional.
+# Format: KEY=VALUE, one per line, no spaces around "=". Read by U-Boot (only
+# the names marked [U-Boot]), the recovery and the main system.
+
+# --- network of the recovery (default: DHCP). Kiln OS's main system runs
+# NetworkManager (DHCP; its own settings on /data), not these. ---
+#HOSTNAME=neptune
+#NET_MODE=dhcp                 # dhcp or static
+#NET_ADDRESS=192.0.2.50/24   # NET_MODE=static
+#NET_GATEWAY=192.0.2.1
+#NET_DNS=192.0.2.1           # space separated; default: from DHCP
+#NET_FALLBACK_ADDRESS=         # used when DHCP gives no lease in NET_DHCP_TIMEOUT s
+#NET_FALLBACK_GATEWAY=
+#NET_DHCP_TIMEOUT=12
+#MAC_ADDRESS=                  # default: U-Boot's, derived from the CPU ID
+#NTP_SERVERS=pool.ntp.org      # space separated
+
+# --- Wi-Fi of the main system (2.4 GHz). Read at every start; a comment
+# after a value on the same line would be taken as part of the value.
+# Put a name or password that starts or ends with a space in "double quotes".
+# Once the printer has saved the network (on its data partition), it takes
+# the password out of this file: the WIFI_PSK line is left empty and the
+# WIFI_SSID line becomes a comment. To change the network later, write both
+# lines again. What happened: wifi-setup.log in Fluidd's or Mainsail's logs.
+#WIFI_SSID=My network
+#WIFI_PSK=the password
+# no WIFI_PSK line (or an empty one) = an open network
+#WIFI_COUNTRY=DE
+# the country the printer is in, two letters: the radio's rules (channels
+# 12 and 13, power). Stays in this file, set at every start.
+
+# --- boot [U-Boot] ---
+#BOARD=n4plus-n4max-v1.1-2.0   # the device tree (the only one in this image)
+#KLIPPY_CPU=3                  # CPU isolated for Klipper; "none" = no isolation
+#BOOTLIMIT=3                   # unconfirmed boots before the recovery starts (max 8)
+#EXTRA_BOOTARGS=               # appended to the kernel command line
+                               # neptune.watchdog=N: hardware watchdog reset after N s without a
+                               # kick (default 60, recovery 120); neptune.watchdog=0 = off
+
+# --- network rescue [U-Boot] (interrupt U-Boot on the USB-C console, then: run neptune_net) ---
+#RESCUE_SERVER=                # TFTP server; default: the one DHCP names (option 66 / next-server)
+#RESCUE_DIR=neptune/recovery/  # files: Image, uInitrd, board.dtb

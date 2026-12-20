@@ -12,6 +12,33 @@ config BR2_AD5X_BUNDLE_VENDOR
 	  /data/ad5x/vendor (ad5x-vendor, docs/install.md). The
 	  environment variable AD5X_VENDOR_FREE=1 (or 0) overrides this.
 
+choice
+	prompt "Printer"
+	default BR2_KILN_PRINTER_AD5X
+	help
+	  The printer this image is for. It picks the patch folders
+	  (BR2_GLOBAL_PATCH_DIR: patches/shared and the printer's,
+	  patches/README.md) and what the packages build and install for
+	  that printer.
+
+config BR2_KILN_PRINTER_AD5X
+	bool "Flashforge AD5X"
+
+config BR2_KILN_PRINTER_CREATOR5
+	bool "Flashforge Creator 5 / 5 Pro"
+
+config BR2_KILN_PRINTER_NEPTUNE4MAX
+	bool "Elegoo Neptune 4 Max"
+	depends on BR2_aarch64
+
+endchoice
+
+config BR2_KILN_PRINTER
+	string
+	default "ad5x" if BR2_KILN_PRINTER_AD5X
+	default "creator5" if BR2_KILN_PRINTER_CREATOR5
+	default "neptune4max" if BR2_KILN_PRINTER_NEPTUNE4MAX
+
 endmenu
 
 source "$BR2_EXTERNAL_AD5X_PATH/package/klipper/Config.in"
@@ -22,16 +49,25 @@ source "$BR2_EXTERNAL_AD5X_PATH/package/helixscreen/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/python-inotify-simple/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/python-libnacl/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/python-streaming-form-data/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-system/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/flashforge-x2600/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-memtest/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-kernel66/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-kernel-mainline/Config.in"
-source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-recovery/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-recovery/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/flashforge-x2600-recovery/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-bootloader/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-lvgl/Config.in"
-source "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-recovery-ui/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-recovery-ui/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-rust-bin/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-rust/Config.in.host"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-host/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-metadata/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-agent/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-system/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-mcu-firmware/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/neptune4max-recovery/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/display-connector/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/python-nextion/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/python-serial-asyncio-fast/Config.in"

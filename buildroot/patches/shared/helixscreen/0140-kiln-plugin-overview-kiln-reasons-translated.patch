@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:00:00 -0500
+Subject: [PATCH] plugin overview: Kiln's helix_print reasons in the screen's
+ language
+
+Settings > Advanced > HelixPrint Plugin shows why a feature is
+unavailable. plugin_reason_text() translates the codes it knows
+(kPluginReasonTexts) and shows any other reason as the plugin wrote it,
+in English, whatever the screen's language.
+
+Kiln OS's helix_print plugin (1.5.4+kiln.2) reports three codes of its
+own, each followed by ": " and a detail for the API and moonraker.log:
+
+- kiln_off: a feature Kiln OS keeps off because it has its own
+  (helix_print.cfg's use_helix_for turns it on);
+- kiln_unpacks_3mf: .3mf conversion stays off, Kiln OS unpacks .3mf
+  uploads itself;
+- kiln_spoolman: filament accounting stands down while Kiln's Spoolman
+  plugin sets the active spool.
+
+They are in kPluginReasonTexts now, with en.yml and ru.yml texts. The
+plugin's other reasons on Kiln OS (override_unknown, no_adventurer_json,
+no_spoolman) were already listed.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/helix_plugin_features.h           |    4 ++++
+ tests/unit/test_helix_plugin_features.cpp |    9 +++++++++
+ translations/en.yml                       |    4 ++++
+ translations/ru.yml                       |    4 ++++
+ 4 files changed, 21 insertions(+)
+
+diff --git a/include/helix_plugin_features.h b/include/helix_plugin_features.h
+--- a/include/helix_plugin_features.h
++++ b/include/helix_plugin_features.h
+@@ -248,6 +248,10 @@
+     {"no_ace_bridge", TR_NOOP("No ACE unit was found.")},
+     {"ace_objects_carry_slots", TR_NOOP("Klipper already reports the ACE slots.")},
+     {"bridge_unreadable", TR_NOOP("The ACE state can't be read.")},
++    // Kiln OS: the reasons its helix_print plugin reports (Kiln patch 0140)
++    {"kiln_off", TR_NOOP("Off in Kiln OS, which has its own. helix_print.cfg turns it on.")},
++    {"kiln_unpacks_3mf", TR_NOOP("Kiln OS unpacks .3mf uploads itself.")},
++    {"kiln_spoolman", TR_NOOP("Kiln's Spoolman plugin sets the active spool.")},
+ };
+ 
+ /// The overview's text for @p reason: a code in kPluginReasonTexts, read up to
+diff --git a/tests/unit/test_helix_plugin_features.cpp b/tests/unit/test_helix_plugin_features.cpp
+--- a/tests/unit/test_helix_plugin_features.cpp
++++ b/tests/unit/test_helix_plugin_features.cpp
+@@ -142,6 +142,15 @@
+           "A folder name in moonraker.conf is unsafe.");
+     CHECK(plugin_reason_text("unsafe_root: /home/pi/printer_data/gcodes") ==
+           "Timelapse or logs folder overlaps a protected one.");
++    // Kiln OS's helix_print plugin: its codes, the detail after the colon
++    // left to the API and the log
++    CHECK(plugin_reason_text("kiln_off: off in Kiln OS, which has its own (use_helix_for in "
++                             "helix_print.cfg turns it on)") ==
++          "Off in Kiln OS, which has its own. helix_print.cfg turns it on.");
++    CHECK(plugin_reason_text("kiln_unpacks_3mf: this Kiln OS unpacks .gcode.3mf uploads "
++                             "itself") == "Kiln OS unpacks .3mf uploads itself.");
++    CHECK(plugin_reason_text("kiln_spoolman: Kiln's spoolman plugin switches the active spool") ==
++          "Kiln's Spoolman plugin sets the active spool.");
+     // Anything else reads as the plugin wrote it.
+     CHECK(plugin_reason_text("moonraker<0.9") == "moonraker<0.9");
+     CHECK(plugin_reason_text("").empty());
+diff --git a/translations/en.yml b/translations/en.yml
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7885,3 +7885,7 @@
+   'Turn off the HelixPrint plugin?': 'Turn off the HelixPrint plugin?'
+   'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.': 'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.'
+   'The HelixPrint plugin is turning off. Moonraker and Klipper restart.': 'The HelixPrint plugin is turning off. Moonraker and Klipper restart.'
++  # Kiln OS: the reasons Kiln's helix_print plugin gives on the HelixPrint overview (patch 0140)
++  Off in Kiln OS, which has its own. helix_print.cfg turns it on.: Off in Kiln OS, which has its own. helix_print.cfg turns it on.
++  Kiln OS unpacks .3mf uploads itself.: Kiln OS unpacks .3mf uploads itself.
++  Kiln's Spoolman plugin sets the active spool.: Kiln's Spoolman plugin sets the active spool.
+diff --git a/translations/ru.yml b/translations/ru.yml
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7933,3 +7933,7 @@
+   'Turn off the HelixPrint plugin?': 'Выключить плагин HelixPrint?'
+   'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.': 'Kiln OS выключит свой плагин helix_print. Moonraker и Klipper перезапустятся, и принтер ненадолго отключится. Снова включить его можно в Настройки > Плагины.'
+   'The HelixPrint plugin is turning off. Moonraker and Klipper restart.': 'Плагин HelixPrint выключается. Moonraker и Klipper перезапускаются.'
++  # Kiln OS: the reasons Kiln's helix_print plugin gives on the HelixPrint overview (patch 0140)
++  Off in Kiln OS, which has its own. helix_print.cfg turns it on.: 'Выключено в Kiln OS: в ней есть своя функция. Включается в helix_print.cfg.'
++  Kiln OS unpacks .3mf uploads itself.: 'Kiln OS сама распаковывает загруженные файлы .3mf.'
++  Kiln's Spoolman plugin sets the active spool.: 'Активную катушку выбирает плагин Spoolman в Kiln OS.'

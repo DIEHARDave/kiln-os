@@ -1,0 +1,320 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 20:00:00 -0500
+Subject: [PATCH] ad5x: the language picker offers English and Russian
+
+Kiln OS's list for Settings > Language & Time and the setup wizard's
+language step: English and Russian (en, ru), in place of upstream's ten
+(it was nine before: en, zh, ja, de, es, it, ru, pt, tr). The image
+installs only these two packs (Kiln OS helixscreen.mk), to keep the
+rootfs inside its 100 MiB slot. The other languages' translations/*.yml
+stay in the source, so one can come back by adding its code here and its
+row to the wizard. The wizard's welcome text cycles through the two.
+
+A saved code the list lacks reads as English (index 0), and the locale
+of a saved one follows it; patch 0104 also saves it as English at start.
+
+---
+
+diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
+index 0d68dde396..2a65237373 100644
+--- a/src/settings/system_settings_manager.cpp
++++ b/src/settings/system_settings_manager.cpp
+@@ -12,7 +12,6 @@
+ #include "logging_init.h"
+ #include "lvgl.h"
+ #include "printer_capabilities_state.h"
+-#include "printer_print_state.h"
+ #include "printer_state.h"
+ #include "settings_manager.h"
+ #include "spdlog/spdlog.h"
+@@ -50,22 +49,12 @@ static int spdlog_level_to_index(spdlog::level::level_enum level) {
+ }
+ 
+ // Language options - codes and display names
+-// Order: en, en-GB, de, fr, es, ru, pt, it, pl, tr, nl, zh, ja, ko (indices 0-13). A regional
+-// variant sits right after its base language and is named in it ("English (UK)").
+-// The CJK trio comes last so the ESP32 firmware (HELIX_HAS_CJK=0) drops it by
+-// shortening the list, and every other index keeps its meaning: it ships no CJK
+-// font and no zh/ja/ko pack (scripts/esp32_stage_assets.py, CJK_LOCALES). A saved
+-// zh/ja/ko there reads as English. Settings store the code, so an index is
+-// never persisted.
+-static const char* kLanguageCodes[] = {"en", "en-GB", "de", "fr", "es", "ru", "pt",
+-                                       "it", "pl",    "tr", "nl", "zh", "ja", "ko"};
+-static const int kLanguageCount = HELIX_HAS_CJK ? 14 : 11;
+-static const char* kLanguageOptionsText =
+-    HELIX_HAS_CJK
+-        ? "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
+-          "\nPolski\nTürkçe\nNederlands\n中文\n日本語\n한국어"
+-        : "English\nEnglish (UK)\nDeutsch\nFrançais\nEspañol\nРусский\nPortuguês\nItaliano"
+-          "\nPolski\nTürkçe\nNederlands";
++// Order: en, ru. Kiln OS ships only these two packs (image space); the other
++// languages' translations/*.yml stay in the source. A saved code not in this
++// list reads as English. Settings store the code, so an index is never persisted.
++static const char* kLanguageCodes[] = {"en", "ru"};
++static const int kLanguageCount = 2;
++static const char* kLanguageOptionsText = "English\nРусский";
+ 
+ using settings::Scope;
+ // Row order is SystemSettingsManager::Key.
+@@ -237,7 +226,6 @@ void SystemSettingsManager::set_language(const std::string& lang) {
+     // Subject strings translated when they were written re-render here
+     UpdateChecker::instance().on_language_changed();
+     get_printer_state().capabilities_state().on_language_changed();
+-    get_printer_state().print_state().on_language_changed();
+ 
+     // 3. Update locale formatting tables
+     helix::locale::locale_set_language(lang);
+diff --git a/src/ui/wizard/ui_wizard_language_chooser.cpp b/src/ui/wizard/ui_wizard_language_chooser.cpp
+index 2b46581244..0431c7a3b4 100644
+--- a/src/ui/wizard/ui_wizard_language_chooser.cpp
++++ b/src/ui/wizard/ui_wizard_language_chooser.cpp
+@@ -28,25 +28,16 @@ using namespace helix;
+ // External subject for enabling/disabling Next button
+ extern helix::Subject connection_test_passed;
+ 
++// ============================================================================
+ // Welcome Translations
++// ============================================================================
+ 
+ // Welcome text in each supported language (cycles during animation)
+ static const char* kWelcomeTranslations[] = {
+     "Welcome!",          // en
+-    "Willkommen!",       // de
+-    "Bienvenue!",        // fr
+-    "¡Bienvenido!",      // es
+     "Добро пожаловать!", // ru
+-    "Bem-vindo!",        // pt
+-    "Benvenuto!",        // it
+-    "Witamy!",           // pl
+-    "Hoş geldiniz!",     // tr
+-    "Welkom!",           // nl
+-    "欢迎！",            // zh
+-    "ようこそ！",        // ja
+-    "환영합니다!",       // ko
+ };
+-static constexpr int kWelcomeCount = 13;
++static constexpr int kWelcomeCount = 2;
+ 
+ // Timer period for cycling welcome text
+ static constexpr uint32_t kWelcomeCycleMs = 2500;
+@@ -99,7 +90,9 @@ static void welcome_header_font_observer_cb(lv_observer_t* observer, lv_subject_
+         LV_PART_MAIN);
+ }
+ 
++// ============================================================================
+ // Global Instance
++// ============================================================================
+ 
+ // Flag to force language step to show (for visual testing)
+ static bool g_force_language_step = false;
+@@ -115,7 +108,9 @@ WizardLanguageChooserStep* get_wizard_language_chooser_step() {
+     return &helix::lazy_global<WizardLanguageChooserStep>("WizardLanguageChooserStep");
+ }
+ 
++// ============================================================================
+ // Constructor / Destructor
++// ============================================================================
+ 
+ WizardLanguageChooserStep::WizardLanguageChooserStep() {
+     spdlog::debug("[{}] Instance created", get_name());
+@@ -127,7 +122,10 @@ WizardLanguageChooserStep::~WizardLanguageChooserStep() {
+     screen_root_ = nullptr;
+ }
+ 
++// ============================================================================
++// ============================================================================
+ // Subject Initialization
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::init_subjects() {
+     if (subjects_initialized_) {
+@@ -148,7 +146,9 @@ void WizardLanguageChooserStep::init_subjects() {
+     spdlog::debug("[{}] Subjects initialized", get_name());
+ }
+ 
++// ============================================================================
+ // Callback Registration
++// ============================================================================
+ 
+ static void on_language_selected(lv_event_t* e) {
+     // Get the language index from user_data (set in XML via event_cb user_data attribute)
+@@ -194,7 +194,9 @@ void WizardLanguageChooserStep::register_callbacks() {
+     lv_xml_register_event_cb(nullptr, "on_language_selected", on_language_selected);
+ }
+ 
++// ============================================================================
+ // Welcome Text Cycling
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::cycle_timer_cb(lv_timer_t* timer) {
+     WizardLanguageChooserStep* step =
+@@ -278,7 +280,9 @@ void WizardLanguageChooserStep::animate_crossfade(const char* new_text) {
+     lv_anim_start(&fade_out);
+ }
+ 
++// ============================================================================
+ // Screen Creation
++// ============================================================================
+ 
+ lv_obj_t* WizardLanguageChooserStep::create(lv_obj_t* parent) {
+     spdlog::debug("[{}] Creating language chooser screen", get_name());
+@@ -323,7 +327,9 @@ lv_obj_t* WizardLanguageChooserStep::create(lv_obj_t* parent) {
+     return screen_root_;
+ }
+ 
++// ============================================================================
+ // Cleanup
++// ============================================================================
+ 
+ void WizardLanguageChooserStep::cleanup() {
+     spdlog::debug("[{}] Cleaning up resources", get_name());
+@@ -350,13 +356,17 @@ void WizardLanguageChooserStep::cleanup() {
+     spdlog::debug("[{}] Cleanup complete", get_name());
+ }
+ 
++// ============================================================================
+ // Validation
++// ============================================================================
+ 
+ bool WizardLanguageChooserStep::is_validated() const {
+     return language_selected_;
+ }
+ 
++// ============================================================================
+ // Skip Logic
++// ============================================================================
+ 
+ bool WizardLanguageChooserStep::should_skip() const {
+     // Force show if explicitly requested (for visual testing with --wizard-step 1)
+diff --git a/ui_xml/wizard_language_chooser.xml b/ui_xml/wizard_language_chooser.xml
+index 6d5d39cdb9..d894bc1343 100644
+--- a/ui_xml/wizard_language_chooser.xml
++++ b/ui_xml/wizard_language_chooser.xml
+@@ -42,124 +42,14 @@
+           <event_cb trigger="clicked" callback="on_language_selected" user_data="0"/>
+         </lv_button>
+ 
+-        <lv_button name="lang_item_en_gb"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="1"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_en-GB" inner_align="contain"/>
+-          <text_body text="English (UK)" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="1"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_de"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="2"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_de" inner_align="contain"/>
+-          <text_body text="Deutsch" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="2"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_fr"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="3"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_fr" inner_align="contain"/>
+-          <text_body text="Français" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="3"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_es"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="4"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_es" inner_align="contain"/>
+-          <text_body text="Español" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="4"/>
+-        </lv_button>
+-
+         <lv_button name="lang_item_ru"
+                    width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+                    flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+           <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="5"/>
++          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="1"/>
+           <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_ru" inner_align="contain"/>
+           <text_body text="Русский" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="5"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_pt"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="6"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_pt" inner_align="contain"/>
+-          <text_body text="Português" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="6"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_it"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="7"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_it" inner_align="contain"/>
+-          <text_body text="Italiano" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="7"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_pl"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="8"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_pl" inner_align="contain"/>
+-          <text_body text="Polski" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="8"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_tr"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="9"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_tr" inner_align="contain"/>
+-          <text_body text="Türkçe" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="9"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_nl"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="10"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_nl" inner_align="contain"/>
+-          <text_body text="Nederlands" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="10"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_zh"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="11"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_zh" inner_align="contain"/>
+-          <text_body text="中文" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="11"/>
+-        </lv_button>
+-
+-        <lv_button name="lang_item_ja"
+-                   width="100%" style_shadow_width="0" style_pad_ver="#space_sm" style_pad_hor="#space_md"
+-                   flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_lg">
+-          <style name="styles.picker_row_base"/>
+-          <bind_style_if_eq name="styles.picker_row_selected" subject="wizard_language_choice" ref_value="12"/>
+-          <lv_image width="#language_flag_w" height="#language_flag_h" src="flag_ja" inner_align="contain"/>
+-          <text_body text="日本語" flex_grow="1"/>
+-          <event_cb trigger="clicked" callback="on_language_selected" user_data="12"/>
++          <event_cb trigger="clicked" callback="on_language_selected" user_data="1"/>
+         </lv_button>
+ 
+         <lv_button name="lang_item_ko"

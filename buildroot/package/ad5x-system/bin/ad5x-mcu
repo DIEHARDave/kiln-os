@@ -1,5 +1,5 @@
 #!/bin/sh
-# The boards' Klipper firmware (docs/mcu-flashing.md, "Automatic updates").
+# The boards' Klipper firmware (docs/ad5x/mcu-flashing.md, "Automatic updates").
 #
 # Kiln OS needs mainline Klipper on the mainboard and on the toolhead board
 # (eboard), at the version this image was tested against
@@ -31,9 +31,12 @@
 # Flashforge's images back by itself.
 # When both boards run this version, /data/ad5x/klipper.enable is created
 # once (S61klipper starts Klipper only with it). Before the screen asks for
-# a power-cycle, this start counts as complete (S99ad5x-booted): otherwise
-# the try-once boot flag would still point at the recovery OS and the
-# power-cycle the screen asks for would start the recovery OS instead.
+# a power-cycle, this start counts as complete ("S99ad5x-booted early", its
+# floor alone): otherwise the try-once boot flag would still point at the
+# recovery OS and the power-cycle the screen asks for would start the
+# recovery OS instead. A board update that failed or waits for the
+# power-cycle leaves /run/ad5x/mcu-state ("failed", "power-cycle"):
+# printer-health then accepts a Klipper that can't reach its boards.
 #
 # usage: ad5x-mcu boot                 at start-up (S60ad5x-eboard)
 #        ad5x-mcu status               versions on the boards and wanted, the
@@ -74,7 +77,8 @@
 # AD5X_RUN (/run/ad5x), AD5X_MCU_FW (/usr/share/ad5x/mcu),
 # AD5X_USERSHARE (a directory holding stock's PROGRAM/ instead of mounting
 # the usershare partition), AD5X_SCREENS (/usr/share/ad5x/screens),
-# AD5X_KERNEL (stock|own), AD5X_BOOTED (/etc/init.d/S99ad5x-booted).
+# AD5X_KERNEL (stock|own), AD5X_BOOTED (/etc/init.d/S99ad5x-booted),
+# AD5X_LIB (/usr/lib/ad5x).
 # IFS_FW_STATUS: set by the update agent's IFS firmware switch
 # (S68ad5x-update-agent): flash-ifs writes its progress there (phase) and,
 # when it fails, why (reason: bad_image, no_stock_firmware, no_bootloader,
@@ -83,6 +87,13 @@
 : "${AD5X_MCU_FW:=/usr/share/ad5x/mcu}" "${AD5X_SCREENS:=/usr/share/ad5x/screens}"
 ST=$AD5X_DATA/ad5x/mcu
 LOG=$ST/log
+# stock_ifs_skip: stock's IFS step when its update is armed (issue #124);
+# only arm_stock needs it, so a missing file doesn't stop the boards' start
+if [ -f "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh" ]; then
+	. "${AD5X_LIB:-/usr/lib/ad5x}/stock-ifs.sh"
+else
+	stock_ifs_skip() { echo "no stock-ifs.sh: stock's IFS step left as it is (${1##*/})"; }
+fi
 MB=$AD5X_DEV/ttyS2
 EB=$AD5X_DEV/ttyS5
 IFS_PORT=$AD5X_DEV/ttyS4
@@ -290,6 +301,12 @@ arm_stock() {	# stock's own board update at its next start
 	fi
 	touch "$c/Update" "$c/UpdateM"
 	rc=$?
+	# Its run.sh writes the IFS too: off unless the IFS runs Kiln's Klipper
+	# firmware (lib/stock-ifs.sh)
+	if [ $rc = 0 ]; then
+		m=$(stock_ifs_skip "$c" "$AD5X_DATA")
+		[ -n "$m" ] && say "$m"
+	fi
 	us_umount
 	[ $rc = 0 ] || { say "couldn't arm stock's board update"; return 1; }
 	if [ -n "$ok" ]; then
@@ -605,6 +622,7 @@ flash_ifs_stock() {	# HEX: Flashforge's firmware back on the IFS; 0 when it answ
 
 boot() {
 	mkdir -p "$ST"
+	rm -f "$AD5X_RUN/mcu-state"
 	if [ -f "$AD5X_DATA/ad5x/mcu.disable" ]; then
 		say "mcu.disable: no board updates"
 		boot_eboard --port "$EB"; return 0
@@ -689,10 +707,18 @@ boot() {
 		fi
 		return 0
 	fi
+	# The boards don't run this image's Klipper firmware: Klipper can't
+	# connect, and printer-health (the first start of a new release)
+	# accepts that while $AD5X_RUN/mcu-state says why
+	mkdir -p "$AD5X_RUN" 2>/dev/null
 	if [ "$failed" = power ]; then
-		"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" start
+		echo power-cycle > "$AD5X_RUN/mcu-state" 2>/dev/null
+		# start-up confirmed now, on S99ad5x-booted's floor alone: the
+		# power-cycle must not count as a failed start
+		"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" early
 		show mcu-powercycle; blog "eboard needs a power-cycle"
 	else
+		echo failed > "$AD5X_RUN/mcu-state" 2>/dev/null
 		show mcu-failed; blog "board update failed (ad5x-mcu status)"
 	fi
 	return 1

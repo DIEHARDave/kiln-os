@@ -1,0 +1,481 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:00:00 -0500
+Subject: [PATCH] advanced: HelixPrint Install and Uninstall through Kiln's
+ plugin commands
+
+On Kiln OS the HelixPrint Moonraker plugin is the Kiln plugin
+helix_print. Upstream's Install runs moonraker-plugin/install.sh and its
+Uninstall install.sh --uninstall-auto; the image ships neither (Moonraker's
+components folder is on the read-only image), so Install answered
+"Install script not found. Use the remote install command instead." and
+Settings > Advanced > Uninstall HelixPrint Plugin "Uninstall script not
+found."
+
+Where Kiln's plugin object is there (ad5x_plugins or kiln_plugins) on a
+Kiln OS build (HELIX_KILN), both go through Moonraker's G-code script:
+
+- Install (the install prompt, Settings > Advanced > Install HelixPrint
+  Plugin, a greyed feature row's Install) reads the plugin object and sends
+  INSTALL_PLUGIN NAME=helix_print ENABLE=1, or ENABLE_PLUGIN
+  NAME=helix_print when helix_print is installed but off (INSTALL_PLUGIN
+  refuses an installed plugin, and DISABLE_PLUGIN leaves it installed).
+  The dialog shows the local prompt from any screen, then "Kiln OS is
+  installing the HelixPrint plugin..." or Klipper's refusal.
+- Uninstall asks "Turn off the HelixPrint plugin?" and sends
+  DISABLE_PLUGIN NAME=helix_print.
+
+Kiln's plugin manager restarts Moonraker and Klipper itself, so the screen
+asks for no restart of its own; a reply lost to that restart counts as
+sent. The new strings are in en.yml and ru.yml.
+
+Other builds, and a Kiln OS screen on a printer without Kiln's plugin
+object, keep upstream's install.sh path.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/kiln_helix_print.h                |  63 +++++++++++++++++
+ include/ui_plugin_install_modal.h         |   3 +
+ src/ui/controls/ui_panel_advanced.cpp     |  39 +++++++++++
+ src/ui/plugin/kiln_helix_print.cpp        | 111 ++++++++++++++++++++++++++++++
+ src/ui/plugin/ui_plugin_install_modal.cpp |  51 +++++++++++++-
+ tests/unit/test_kiln_helix_print.cpp      |  56 +++++++++++++++
+ translations/en.yml                       |   5 ++
+ translations/ru.yml                       |   5 ++
+ 8 files changed, 330 insertions(+), 3 deletions(-)
+
+diff --git a/include/kiln_helix_print.h b/include/kiln_helix_print.h
+new file mode 100644
+index 00000000..1dbb4965
+--- /dev/null
++++ b/include/kiln_helix_print.h
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++/**
++ * @file kiln_helix_print.h
++ * @brief Kiln OS: the HelixPrint plugin through Kiln's plugin manager
++ *
++ * On Kiln OS the HelixPrint Moonraker plugin is the Kiln plugin helix_print:
++ * Moonraker's components folder is on the read-only system image, and the
++ * image ships no moonraker-plugin/install.sh, so upstream's Install and
++ * Uninstall can only answer "Install script not found" / "Uninstall script
++ * not found". Here they send Kiln's plugin commands through Moonraker's
++ * G-code script instead: INSTALL_PLUGIN NAME=helix_print ENABLE=1 (or
++ * ENABLE_PLUGIN NAME=helix_print when it is installed but off, since
++ * INSTALL_PLUGIN refuses an installed plugin) and DISABLE_PLUGIN
++ * NAME=helix_print. Kiln's plugin manager restarts Moonraker and Klipper
++ * itself, so the screen asks for no restart of its own.
++ *
++ * managed() is true only on HELIX_KILN builds connected to a printer that
++ * publishes Kiln's plugin object (ad5x_plugins or kiln_plugins); everywhere
++ * else upstream's install.sh path runs unchanged.
++ */
++
++#include "hv/json.hpp"
++
++#include <functional>
++#include <string>
++#include <vector>
++
++namespace helix::kiln_helix_print {
++
++/// The Kiln plugin's name (NAME=).
++inline constexpr const char* kPluginName = "helix_print";
++
++/// What Uninstall sends.
++inline constexpr const char* kDisableGcode = "DISABLE_PLUGIN NAME=helix_print";
++
++/// What Install sends for Kiln's plugin object @p status (printer.ad5x_plugins
++/// or printer.kiln_plugins): "" when helix_print is on already,
++/// "ENABLE_PLUGIN NAME=helix_print" when it is installed but off, else
++/// "INSTALL_PLUGIN NAME=helix_print ENABLE=1".
++std::string install_gcode(const nlohmann::json& status);
++
++/// Whether @p printer_objects lists Kiln's plugin object. Pure.
++bool kiln_plugin_host(const std::vector<std::string>& printer_objects);
++
++/// Whether Install and Uninstall go through Kiln's plugin commands: a HELIX_KILN
++/// build connected to a Kiln plugin host. Always false on other builds.
++bool managed();
++
++/// Called once, on Moonraker's thread: @p ok, and for a failure Klipper's or
++/// Moonraker's message. For Install, @p already_on says helix_print was on and
++/// nothing was sent.
++using Done = std::function<void(bool ok, bool already_on, const std::string& error)>;
++
++/// Read Kiln's plugin object, then send install_gcode() for it. ok: Klipper
++/// took the command (INSTALL_PLUGIN runs on as Kiln's background job).
++void install(Done done);
++
++/// Send kDisableGcode. A reply lost to the restart it causes counts as ok.
++void disable(Done done);
++
++} // namespace helix::kiln_helix_print
+diff --git a/include/ui_plugin_install_modal.h b/include/ui_plugin_install_modal.h
+index 54269e27..323e5869 100644
+--- a/include/ui_plugin_install_modal.h
++++ b/include/ui_plugin_install_modal.h
+@@ -154,6 +154,9 @@ class PluginInstallModal : public Modal {
+     void on_install_clicked();
+     void on_install_finished(const helix::HelixPluginInstaller::LocalInstallJob& job,
+                              const helix::HelixPluginInstaller::LocalInstallRun& run);
++    /// Kiln OS (kiln_helix_print::managed()): Install sends Kiln's plugin
++    /// command instead of running install.sh.
++    void install_through_kiln();
+     void on_copy_clicked();
+     void show_installing_state();
+     void show_result_state(bool success, const std::string& message);
+diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
+index 4f5929ca..571b086c 100644
+--- a/src/ui/controls/ui_panel_advanced.cpp
++++ b/src/ui/controls/ui_panel_advanced.cpp
+@@ -38,6 +38,7 @@
+ #include "exception_policy.h"
+ #include "i_moonraker_api.h"
+ #include "i_moonraker_client.h"
++#include "kiln_helix_print.h"
+ #include "lvgl.h"
+ #include "panel_widget_config.h"
+ #include "panel_widget_manager.h"
+@@ -614,6 +615,16 @@ void AdvancedPanel::handle_helix_plugin_uninstall_clicked() {
+ 
+     helix::ui::ConfirmOptions opts;
+     opts.owner_token = object_lifetime_.token();
++    if (helix::kiln_helix_print::managed()) {
++        // Kiln OS: the plugin is Kiln's helix_print, switched off, not removed
++        helix::ui::modal_confirm(
++            lv_tr("Turn off the HelixPrint plugin?"),
++            lv_tr("Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so "
++                  "the printer briefly disconnects. Settings > Plugins turns it on again."),
++            ModalSeverity::Warning, lv_tr("Turn Off"), [this]() { run_helix_plugin_uninstall(); },
++            opts);
++        return;
++    }
+     helix::ui::modal_confirm(
+         lv_tr("Uninstall HelixPrint Plugin?"),
+         lv_tr("This removes the plugin's Moonraker component and restarts Moonraker. The printer "
+@@ -630,6 +641,34 @@ void AdvancedPanel::run_helix_plugin_uninstall() {
+         return;
+     }
+ 
++    if (!uninstall_runner_ && helix::kiln_helix_print::managed()) {
++        // Kiln OS: DISABLE_PLUGIN; Kiln's plugin manager restarts Moonraker and
++        // Klipper itself, so no restart of our own
++        auto tok = object_lifetime_.token();
++        helix::kiln_helix_print::disable(
++            [this, tok](bool ok, bool /*already_on*/, const std::string& error) {
++                tok.defer("AdvancedPanel::kiln_helix_print_off", [this, ok, error]() {
++                    spdlog::info("[{}] helix_print off {}{}", get_name(),
++                                 ok ? "sent" : "failed: ", error);
++                    if (ok) {
++                        helix::HelixPluginInstaller::settle_prompt_for_session();
++                        plugin_installer_.set_install_declined();
++                        printer_state_.set_helix_plugin_installed(false);
++                        ToastManager::instance().show(
++                            ToastSeverity::SUCCESS,
++                            lv_tr("The HelixPrint plugin is turning off. Moonraker and Klipper "
++                                  "restart."),
++                            4000);
++                        return;
++                    }
++                    const std::string message =
++                        error.empty() ? std::string(lv_tr("Not connected to printer")) : error;
++                    ToastManager::instance().show(ToastSeverity::ERROR, message.c_str(), 5000);
++                });
++            });
++        return;
++    }
++
+     auto on_done = [this](UninstallOutcome outcome, const std::string& message) {
+         const char* outcome_name = outcome == UninstallOutcome::SUCCESS ? "succeeded"
+                                    : outcome == UninstallOutcome::NEEDS_ATTENTION
+diff --git a/src/ui/plugin/kiln_helix_print.cpp b/src/ui/plugin/kiln_helix_print.cpp
+new file mode 100644
+index 00000000..d9bc2950
+--- /dev/null
++++ b/src/ui/plugin/kiln_helix_print.cpp
+@@ -0,0 +1,111 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "kiln_helix_print.h"
++
++#include "ui_settings_ad5x_plugins.h"
++
++#include "app_globals.h"
++#include "i_moonraker_api.h"
++#include "i_moonraker_client.h"
++#include "json_utils.h"
++#include "macro_executor.h"
++#include "printer_discovery.h"
++
++#include <spdlog/fmt/fmt.h>
++#include <spdlog/spdlog.h>
++
++#include <memory>
++
++namespace helix::kiln_helix_print {
++
++std::string install_gcode(const nlohmann::json& status) {
++    if (const nlohmann::json* enabled = json_util::find_member(status, "enabled");
++        enabled && enabled->is_array()) {
++        for (const auto& item : *enabled) {
++            if (json_util::as_string(item) == kPluginName) {
++                return {};
++            }
++        }
++    }
++    if (const nlohmann::json* available = json_util::find_member(status, "available");
++        available && available->is_object() &&
++        json_util::find_member(*available, kPluginName) != nullptr) {
++        return fmt::format("ENABLE_PLUGIN NAME={}", kPluginName);
++    }
++    return fmt::format("INSTALL_PLUGIN NAME={} ENABLE=1", kPluginName);
++}
++
++bool kiln_plugin_host(const std::vector<std::string>& printer_objects) {
++    return !settings::ad5x_plugins_object(printer_objects).empty();
++}
++
++bool managed() {
++#if defined(HELIX_KILN)
++    IMoonrakerAPI* api = get_moonraker_api();
++    return api != nullptr && kiln_plugin_host(api->hardware().printer_objects());
++#else
++    return false;
++#endif
++}
++
++namespace {
++
++void send(const std::string& gcode, std::shared_ptr<Done> done) {
++    IMoonrakerAPI* api = get_moonraker_api();
++    if (!api) {
++        (*done)(false, false, "");
++        return;
++    }
++    spdlog::info("[Kiln helix_print] {}", gcode);
++    api->execute_gcode(
++        gcode, [done]() { (*done)(true, false, ""); },
++        [done](const MoonrakerError& err) {
++            // Kiln's plugin manager restarts Klipper (and Moonraker): a reply
++            // lost to that is the command working
++            if (classify_macro_rpc_failure(MacroHostEffect::Restarts, err) ==
++                MacroFailureReport::ExpectedRestart) {
++                (*done)(true, false, "");
++                return;
++            }
++            (*done)(false, false, err.message);
++        },
++        0, /*silent=*/false, /*on_queued=*/nullptr, /*caller_surfaces_errors=*/true);
++}
++
++} // namespace
++
++void install(Done done) {
++    auto shared = std::make_shared<Done>(std::move(done));
++    IMoonrakerAPI* api = get_moonraker_api();
++    IMoonrakerClient* client = get_moonraker_client();
++    if (!api || !client || client->get_connection_state() != ConnectionState::CONNECTED) {
++        (*shared)(false, false, "");
++        return;
++    }
++    const std::string object = settings::ad5x_plugins_object(api->hardware().printer_objects());
++    nlohmann::json params = {{"objects", {{object, nullptr}}}};
++    client->send_jsonrpc(
++        "printer.objects.query", params,
++        [shared, object](const nlohmann::json& response) {
++            const nlohmann::json* result = json_util::find_member(response, "result");
++            const nlohmann::json* status =
++                result ? json_util::find_member(*result, "status") : nullptr;
++            const nlohmann::json* obj =
++                status ? json_util::find_member(*status, object.c_str()) : nullptr;
++            const std::string gcode =
++                install_gcode(obj && obj->is_object() ? *obj : nlohmann::json::object());
++            if (gcode.empty()) {
++                (*shared)(true, true, "");
++                return;
++            }
++            send(gcode, shared);
++        },
++        [shared](const MoonrakerError& err) { (*shared)(false, false, err.message); }, 0,
++        /*silent=*/true);
++}
++
++void disable(Done done) {
++    send(kDisableGcode, std::make_shared<Done>(std::move(done)));
++}
++
++} // namespace helix::kiln_helix_print
+diff --git a/src/ui/plugin/ui_plugin_install_modal.cpp b/src/ui/plugin/ui_plugin_install_modal.cpp
+index 2106cf26..9a233f8c 100644
+--- a/src/ui/plugin/ui_plugin_install_modal.cpp
++++ b/src/ui/plugin/ui_plugin_install_modal.cpp
+@@ -12,6 +12,7 @@
+ #include "core/subject.h"
+ #include "core/update_queue.h"
+ #include "i_moonraker_api.h"
++#include "kiln_helix_print.h"
+ #include "print_lifecycle_state.h"
+ #include "printer_print_state.h"
+ #include "printer_state.h"
+@@ -176,9 +177,11 @@ void PluginInstallModal::register_callbacks() {
+ void PluginInstallModal::on_show() {
+     dont_ask_checkbox_ = find_widget("dont_ask_checkbox");
+ 
+-    // Determine mode based on installer
+-    is_local_mode_ = installer_ && installer_->is_local_moonraker();
+-    const bool firmware_owned = installer_ && installer_->firmware_owns_plugin();
++    // Determine mode based on installer. Kiln OS: Install sends Kiln's plugin
++    // command through Moonraker, from this screen or any other.
++    const bool kiln_managed = helix::kiln_helix_print::managed();
++    is_local_mode_ = kiln_managed || (installer_ && installer_->is_local_moonraker());
++    const bool firmware_owned = !kiln_managed && installer_ && installer_->firmware_owns_plugin();
+ 
+     spdlog::info("[Plugin Install] Showing in {} mode",
+                  firmware_owned ? "FIRMWARE" : (is_local_mode_ ? "LOCAL" : "REMOTE"));
+@@ -266,6 +269,11 @@ void PluginInstallModal::on_install_clicked() {
+         return;
+     }
+ 
++    if (helix::kiln_helix_print::managed()) {
++        install_through_kiln();
++        return;
++    }
++
+     spdlog::info("[Plugin Install] Starting local installation");
+     show_installing_state();
+ 
+@@ -340,6 +348,43 @@ void PluginInstallModal::on_install_finished(
+     installer_->snooze_install_prompt();
+ }
+ 
++void PluginInstallModal::install_through_kiln() {
++    spdlog::info("[Plugin Install] Kiln OS: turning on the helix_print plugin");
++    show_installing_state();
++    install_running_ = true;
++    auto tok = install_lifetime_.token();
++    helix::kiln_helix_print::install(
++        [this, tok](bool ok, bool already_on, const std::string& error) {
++            tok.defer("PluginInstall::kiln_sent", [this, ok, already_on, error]() {
++                install_running_ = false;
++                if (ok) {
++                    // Kiln's plugin manager restarts Moonraker and Klipper once the
++                    // plugin is on; the discovery after that finds it
++                    helix::HelixPluginInstaller::settle_prompt_for_session();
++                }
++                const std::string message =
++                    !ok ? (error.empty() ? std::string(lv_tr("Not connected to printer")) : error)
++                    : already_on
++                        ? std::string(lv_tr("Plugin already installed"))
++                        : std::string(lv_tr("Kiln OS is installing the HelixPrint plugin. "
++                                            "Moonraker and Klipper restart when it is on, so "
++                                            "the printer briefly disconnects."));
++                if (is_visible()) {
++                    if (install_subjects().initialized) {
++                        show_result_state(ok, message);
++                    }
++                } else {
++                    ToastManager::instance().show(ok ? ToastSeverity::SUCCESS
++                                                     : ToastSeverity::ERROR,
++                                                  message.c_str(), 5000);
++                }
++                if (installer_) {
++                    installer_->snooze_install_prompt();
++                }
++            });
++        });
++}
++
+ void PluginInstallModal::on_copy_clicked() {
+     if (command_.empty()) {
+         return;
+diff --git a/tests/unit/test_kiln_helix_print.cpp b/tests/unit/test_kiln_helix_print.cpp
+new file mode 100644
+index 00000000..6d02f313
+--- /dev/null
++++ b/tests/unit/test_kiln_helix_print.cpp
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "kiln_helix_print.h"
++
++#include <string>
++#include <vector>
++
++#include "../catch_amalgamated.hpp"
++#include "hv/json.hpp"
++
++using namespace helix::kiln_helix_print;
++using json = nlohmann::json;
++
++TEST_CASE("Install installs helix_print when Kiln has no copy of it", "[kiln_helix_print]") {
++    const json status = json::parse(R"({
++        "enabled": ["zmod-compat"],
++        "available": {"zmod-compat": {"source": "shipped"}},
++        "catalog": {"helix_print": {"title": "HelixPrint"}}
++    })");
++    CHECK(install_gcode(status) == "INSTALL_PLUGIN NAME=helix_print ENABLE=1");
++    // No object at all (the query failed): the install, which Kiln refuses with its reason
++    CHECK(install_gcode(json::object()) == "INSTALL_PLUGIN NAME=helix_print ENABLE=1");
++}
++
++TEST_CASE("Install turns on an installed helix_print that is off", "[kiln_helix_print]") {
++    // DISABLE_PLUGIN leaves it in /data/ad5x/plugins, and INSTALL_PLUGIN refuses that
++    const json status = json::parse(R"({
++        "enabled": ["zmod-compat"],
++        "available": {"zmod-compat": {"source": "shipped"},
++                      "helix_print": {"source": "user", "version": "1.5.4+kiln.1"}}
++    })");
++    CHECK(install_gcode(status) == "ENABLE_PLUGIN NAME=helix_print");
++}
++
++TEST_CASE("Install sends nothing while helix_print is on", "[kiln_helix_print]") {
++    const json status = json::parse(R"({
++        "enabled": ["helix_print"],
++        "available": {"helix_print": {"source": "user"}}
++    })");
++    CHECK(install_gcode(status).empty());
++}
++
++TEST_CASE("Kiln's plugin object marks a Kiln plugin host", "[kiln_helix_print]") {
++    using V = std::vector<std::string>;
++    CHECK(kiln_plugin_host(V{"toolhead", "ad5x_plugins"}));
++    CHECK(kiln_plugin_host(V{"toolhead", "kiln_plugins"}));
++    CHECK_FALSE(kiln_plugin_host(V{"toolhead", "kiln_setup"}));
++    CHECK_FALSE(kiln_plugin_host(V{}));
++    CHECK(std::string(kDisableGcode) == "DISABLE_PLUGIN NAME=helix_print");
++}
++
++#if !defined(HELIX_KILN)
++TEST_CASE("Other builds keep upstream's install.sh path", "[kiln_helix_print]") {
++    CHECK_FALSE(managed());
++}
++#endif
+diff --git a/translations/en.yml b/translations/en.yml
+index 499b1588..8b4907a8 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7880,3 +7880,8 @@ translations:
+   '0.6 s': '0.6 s'
+   '1 s': '1 s'
+   '2 s': '2 s'
++  # Kiln OS: HelixPrint Install and Uninstall through Kiln's plugin commands (patch 0139)
++  'Kiln OS is installing the HelixPrint plugin. Moonraker and Klipper restart when it is on, so the printer briefly disconnects.': 'Kiln OS is installing the HelixPrint plugin. Moonraker and Klipper restart when it is on, so the printer briefly disconnects.'
++  'Turn off the HelixPrint plugin?': 'Turn off the HelixPrint plugin?'
++  'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.': 'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.'
++  'The HelixPrint plugin is turning off. Moonraker and Klipper restart.': 'The HelixPrint plugin is turning off. Moonraker and Klipper restart.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 37d18923..07daba62 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7928,3 +7928,8 @@ translations:
+   'Closer 0.01': 'Ближе 0.01'
+   'Closer 0.05': 'Ближе 0.05'
+   'Colour match': 'Подбор цвета'
++  # Kiln OS: HelixPrint Install and Uninstall through Kiln's plugin commands (patch 0139)
++  'Kiln OS is installing the HelixPrint plugin. Moonraker and Klipper restart when it is on, so the printer briefly disconnects.': 'Kiln OS устанавливает плагин HelixPrint. Когда он включится, Moonraker и Klipper перезапустятся, и принтер ненадолго отключится.'
++  'Turn off the HelixPrint plugin?': 'Выключить плагин HelixPrint?'
++  'Kiln OS turns its helix_print plugin off. Moonraker and Klipper restart, so the printer briefly disconnects. Settings > Plugins turns it on again.': 'Kiln OS выключит свой плагин helix_print. Moonraker и Klipper перезапустятся, и принтер ненадолго отключится. Снова включить его можно в Настройки > Плагины.'
++  'The HelixPrint plugin is turning off. Moonraker and Klipper restart.': 'Плагин HelixPrint выключается. Moonraker и Klipper перезапускаются.'

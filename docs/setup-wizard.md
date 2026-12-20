@@ -59,7 +59,7 @@ take your finger off the screen for 3 seconds before it can open again.
 (HelixScreen patches 0089, from PR #91 by jolting, 0090 and 0091; issue
 #90.)
 
-## Klipper contract (`klipper/setup.cfg` + `klipper/extras/ad5x_setup.py`)
+## Klipper contract (`klipper/ad5x/setup.cfg` + `klipper/common/extras/ad5x_setup.py`)
 
 **Changed from the first draft (2026-10-16, Klipper side). The screen side
 must follow:**
@@ -149,6 +149,7 @@ Status object `ad5x_setup` (Moonraker `printer.objects.subscribe`):
 | `prompt` | str or null | what the step asks of the user (below); null none |
 | `filament` | dict or null | `present` (list of slots with filament at the IFS), `materials` (`"1"`-`"4"` → type or null, as `ifs_materials`), `head` (the slot in the toolhead, 0 none or unknown), `head_source`, `head_filament` (the toolhead sensor sees filament; null unknown). Live, also before the filament step runs. null without Kiln's IFS module (none, or a plugin drives it) |
 | `zoffset_plan` | dict or null | the Z offset step's patch: `slot` (0 none), `material`, `nozzle`, `bed` (°C), `guess` (true: no material known for the slot, PLA's temperatures used), `source` (`param`: `MATERIAL=`; `slot`: the slot's material; `guess`). Set before anything heats: before a find of the toolhead's slot (it heats) with `slot` 0, then again with the slot found; null before the step ran |
+| `steps` | list | the steps this printer has, in screen order: on the AD5X always `STEPS` (`selfcheck` ... `finish`); on another printer (`[kiln_setup]`) the ones its hardware allows (below, "Other printers") |
 
 `state` is `waiting_user` from the moment the test patch starts printing
 until accept or abort. Adjust is accepted that whole time, not during the
@@ -441,6 +442,62 @@ Klipper can't restart HelixScreen itself (it runs as `klipper`).
 Moonraker's `POST /machine/services/restart?service=helixscreen` can,
 through the root update agent, except while a print runs.
 
+## Other printers (`[kiln_setup]`)
+
+The same module runs on printers other than the AD5X as `[kiln_setup]`
+(`klipper/common/extras/kiln_setup.py` loads it): status `printer.kiln_setup`,
+endpoint `kiln_setup/control`, the same `SETUP_WIZARD_STEP` command. What
+differs from the AD5X:
+
+- The steps come from the config's objects at Klipper's connect
+  (`steps` in the status; `KILN_STEPS` order): `selfcheck`, `pid`,
+  `summary`, `finish` always; `nozzle` with `[kiln_nozzle]` (Kiln's core
+  `kiln.cfg`) and one extruder; `probe` with a probe; `mesh` with a probe
+  and `[bed_mesh]`; `zoffset` with a probe and the `start_gcode` macro;
+  `shaper` with an accelerometer and `[resonance_tester]`; the IFS steps
+  only with Kiln's IFS module, then the steps plugins add (plugin API
+  1.23, `docs/plugin-api.md` "Wizard steps from plugins"): a plugin step
+  that replaces one of Kiln's takes its place, a new one goes where the
+  plugin says (default: before `summary`). Another step is refused.
+- The `nozzle` step: without `SIZE=` it shows a button per size (the
+  one fitted now marked); `SIZE=` (endpoint param `size`) keeps it as the
+  step's result and, when it differs, runs `SET_NOZZLE_SIZE`, which saves
+  `nozzle.cfg` and restarts Klipper. Same size: done, no restart.
+- A `probe` step calibrates the probe itself. Kiln's own does
+  `PROBE_CALIBRATE` (any probe Klipper calls `probe`); its prompt is
+  `paper_test` (Klipper's manual probe: `ACTION=adjust DELTA=`,
+  `ACTION=accept`, `ACTION=abort`). A probe plugin replaces the step
+  with its own (the kiln-eddy plugin: the Eddy's drive current, height
+  and tap). A plugin step may ask with its own buttons (`ACTION=answer
+  ANSWER=<key>`, endpoint `answer`), place the nozzle by hand (prompt
+  `place_nozzle`, `ACTION=accept`) and take its own parameters (the
+  command's, or the endpoint's `params` object). One that saves and
+  restarts Klipper (`SAVE_CONFIG`) leaves the prompt `resume` after the
+  restart: `ACTION=accept` goes on with it, `ACTION=abort` doesn't.
+- The self-check leaves out the IFS, the accelerometer and the AD5X's
+  toolhead sensor when the printer has none; it checks a runout switch
+  (`filament_sensor`, not required) and the part fan by M106. While a
+  probe plugin says Z can't home (its probe isn't calibrated), it homes X
+  and Y only, and `mesh`, `shaper` and `zoffset` refuse to start.
+- `mesh` runs `mesh_gcode` (the printer's own mesh, as its print start)
+  or `BED_MESH_CALIBRATE PROFILE=default`. The options
+  `mesh_scan_speed` and `tap_nozzle_temp` (the Eddy's, before plugin API
+  1.23) are read and ignored, so an older `printer.cfg` still loads.
+- `zoffset` runs `start_gcode`, the patches, `zoffset_save_gcode` and
+  `end_gcode` instead of the AD5X's macros; `zoffset` in the status is
+  `zoffset_variable` from variables.cfg. When `zoffset_save_gcode` stages
+  a value for `SAVE_CONFIG` (the kiln-eddy plugin's `Z_OFFSET_APPLY_PROBE
+  METHOD=tap`), the summary shows Save as waiting.
+- `SAVE_CONFIG` is wrapped only when `tuning_sections` names sections (the
+  ones a read-only include sets, which Klipper refuses to save); they go
+  to `kiln-tuning.cfg`. The AD5X's probe-to-`zoffset` conversion isn't
+  done.
+- No touch screen: `ACTION=wizard` shows the steps as a Fluidd/Mainsail
+  prompt (`// action:prompt_*`), again after each step until its Close
+  (`ACTION=close`); step progress goes to the console.
+
+The Neptune 4 Max's settings and steps: `docs/neptune4max/setup-and-print.md`.
+
 ## Klipper side: implementation notes
 
 - Klipper has one G-code lock. A step runs in a reactor callback and
@@ -577,7 +634,7 @@ Klipper starts.
 ## IFS tuning (QuickSwap-like)
 
 Ideas from QuickSwap for zMod (MIT, ninjamida/quickswap-5x), reimplemented
-in `klipper/extras/ifs.py`, no code copied:
+in `klipper/ad5x/extras/ifs.py`, no code copied:
 
 - **Speed**: per slot, feed/retract at rising speeds (from the stock 1200 up to 3000 mm/min) and
   keep the fastest that reaches the toolhead sensor reliably (2 runs, with
@@ -598,7 +655,7 @@ in `klipper/extras/ifs.py`, no code copied:
 Values go to `variables.cfg` (`save_variables`), are read by `ifs.py` at
 start, and override the `ifs.cfg` defaults. `IFS_TUNE_RESET` drops them.
 
-### As implemented (klipper/extras/ifs.py)
+### As implemented (klipper/ad5x/extras/ifs.py)
 
 Everything is measured with the toolhead filament sensor, so it needs
 `head_sensor`. Distance = time from the feed command to the sensor change
@@ -678,7 +735,7 @@ the toolhead, and Kiln doesn't know which slot that is ("loaded" at the
 IFS, filament on the spool, is not "in the toolhead"). Unloading a guessed
 slot pulled the wrong lane for a minute and failed ("filament still in
 the toolhead"). `IFS_FIND_HEAD_SLOT [TEMP=] [SLOT=]`
-(`klipper/extras/ifs.py`):
+(`klipper/ad5x/extras/ifs.py`):
 
 - Nothing moves when the toolhead sensor sees no filament, or when Kiln
   knows the slot (it says which). Needs the toolhead sensor with a
@@ -809,7 +866,7 @@ and carries `wizard_completed: false` so the wizard runs once. Printers that
 already have settings keep theirs and see no wizard after
 an update.
 
-## HelixScreen side (`buildroot/package/helixscreen/000*.patch`)
+## HelixScreen side (`buildroot/patches/ad5x/helixscreen/000*.patch`)
 
 Patches on HelixScreen v1.2.0-alpha.5 (93 files, `0001` to `0103`; the missing
 numbers were dropped because upstream has them or, with 1.2, no longer needs
@@ -960,7 +1017,8 @@ when it opens, after every request and whenever Klipper becomes ready.
 The language step and Settings > Language & Time offer English and Russian
 only (patch 0033: `kLanguageCodes` in `system_settings_manager.cpp`, the
 two rows of `wizard_language_chooser.xml`), and the image installs only
-their packs (`ui_xml/translations/en.xml`, `ru.xml`; `helixscreen.mk`), to
+the Russian pack (`ui_xml/translations/_keys.hxtr` and `ru.hxtr`, the compact
+packs HelixScreen 1.2.0-alpha.12 loads; English needs none; `helixscreen.mk`), to
 keep the rootfs inside its slot. The other languages' `translations/*.yml`
 stay in the patches, so one can come back later. A printer whose saved
 language is another one (de, zh, tr, ... from before v1.0.1) starts in

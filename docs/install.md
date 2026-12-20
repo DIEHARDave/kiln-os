@@ -42,7 +42,7 @@ For a printer that already runs the main OS from slot A, see
 > "Switch off and on", do that: the toolhead board takes new firmware only
 > right after power-on. Going back to stock puts Flashforge's board firmware
 > back by itself at stock's first start (switch off and on). Details:
-> `docs/mcu-flashing.md`, "Automatic updates".
+> `docs/ad5x/mcu-flashing.md`, "Automatic updates".
 
 ## What you need
 
@@ -50,7 +50,8 @@ For a printer that already runs the main OS from slot A, see
   [zMod](https://github.com/ghzserg/zmod). Any firmware that still has stock's
   USB hook (`/usr/prog/app_startup.sh` runs `flashforge_init.sh` from a stick)
   works for the USB method; 3.1.0 has it.
-- The install files of a release: `kiln-os-<version>-install.zip` (made by
+- The install files of a release: `kiln-os-<version>-flashforge-ad5x-install.zip`
+  (`kiln-os-<version>-install.zip` before v1.3.0-rc6; made by
   `tools/make_install_stick.sh`). It contains the recovery OS, the main OS as
   an update `.zip`, the installer and its screens. **It contains no
   Flashforge files and no kernel**: the drivers, board tools and kernel come
@@ -73,8 +74,8 @@ For a printer that already runs the main OS from slot A, see
 
 ## Method 1: USB stick (recommended)
 
-1. Unzip `kiln-os-<version>-install.zip` into the top folder of a FAT32
-   stick. It holds `flashforge_init.sh`, `README.txt` and the folder
+1. Unzip `kiln-os-<version>-flashforge-ad5x-install.zip` into the top
+   folder of a FAT32 stick. It holds `flashforge_init.sh`, `README.txt` and the folder
    `ad5x-install/`. **Never put an `AD5X-*.tgz` on the same stick**: stock
    would install it as a Flashforge firmware update.
    (On Linux, `sudo tools/make_install_stick.sh --device /dev/sdX` partitions,
@@ -345,7 +346,7 @@ Private builds can still put the stock kernel in an update (`make_swu.sh -k`).
   `ad5x-restore` can write them back. `usershare` is copied while stock has it
   mounted. The data partition (p7, 5.8 GB, mounted) is not copied. Copy the
   folder to a computer.
-- Recommended in addition: the full eMMC image of `docs/emmc-backup.md`, or
+- Recommended in addition: the full eMMC image of `docs/ad5x/emmc-backup.md`, or
   `ad5x-backup --all` from the recovery OS once it is installed.
 
 ## Going back to stock
@@ -374,6 +375,11 @@ In each case the recovery screen opens the Return to Flashforge firmware
 page by itself. **Nothing is changed until you tap Return to Flashforge
 there** (twice, to be sure). Not while a print runs.
 
+If you switched the IFS to Kiln's Klipper firmware (**Settings > Devices >
+IFS firmware**), switch it back to **Stock** first: Kiln's own flasher
+puts Flashforge's IFS firmware back more safely than stock's update, so the
+touch screen and `ad5x-restore-stock` refuse until then (issue #124).
+
 ### 2. The files it needs
 
 The page shows where it found Flashforge's files. It looks, in this order:
@@ -400,7 +406,11 @@ and **Continue** finishes the job from where it stopped.
 
 When it is done, tap **Shut down**, then switch the printer off and on.
 Flashforge's firmware starts and writes its own firmware back into the
-printer's boards (that needs a real power cycle, not a restart). If
+mainboard and the toolhead board (that needs a real power cycle, not a
+restart). The IFS keeps the Flashforge firmware it already runs: Kiln OS
+switches off that part of stock's board update, as writing the IFS again
+only risks it (issue #124). If the IFS still runs Kiln's Klipper firmware,
+stock's update writes its own IFS firmware back too. If
 Flashforge's update file is still on the stick, stock installs it fully at
 that start; take the stick out afterwards.
 
@@ -418,7 +428,11 @@ that start; take the stick out afterwards.
   stay. **...and the uploaded print files too** (usable only with the
   first box) deletes the print files as well. If the return doesn't finish,
   nothing is deleted. Stock's own files and the usershare partition are
-  never touched. Details: `docs/recovery-os.md`, "Kiln's data".
+  never touched, except stock's board update: switched on, without its IFS
+  part unless the IFS runs Kiln's Klipper firmware (`IFSCommand` in
+  stock's control folder renamed to `IFSCommand.kiln-skip`; stock's own IFS
+  update on its Machine Info page and a stock update from a USB stick still
+  work). Details: `docs/recovery-os.md`, "Kiln's data".
 - The recovery OS stays in slot A as a safety net. Stock doesn't use it;
   stock's next firmware update writes over it.
 - With Kiln's own boot loader on the printer: its second stage (U-Boot) is
@@ -507,7 +521,7 @@ A Flashforge firmware update (`AD5X-*.tgz`) does nothing while Kiln OS
 runs: only stock's own start-up reads the stick. While stock runs from
 slot A with Kiln OS in slot B (before an install finished), stock's updater
 would write slot B and overwrite Kiln OS. A whole-eMMC backup
-(`docs/emmc-backup.md`) restores everything, including the boot loader
+(`docs/ad5x/emmc-backup.md`) restores everything, including the boot loader
 area.
 
 ## Updating a printer that already runs Kiln OS
@@ -525,8 +539,8 @@ have it ready before the update, run the new `ad5x-vendor` once on the old
 system, which copies its own bundled files:
 
 ```
-ssh root@<printer> 'sh -s populate' < buildroot/package/ad5x-system/bin/ad5x-vendor
-ssh root@<printer> 'sh -s status' < buildroot/package/ad5x-system/bin/ad5x-vendor
+ssh root@<printer> 'sh -s populate' < buildroot/package/flashforge-x2600/bin/ad5x-vendor
+ssh root@<printer> 'sh -s status' < buildroot/package/flashforge-x2600/bin/ad5x-vendor
 ```
 
 The kernel partitions stay as they are.
@@ -584,9 +598,10 @@ tools/test_install.sh                          # vendor files + installer under 
 
 `make_install_stick.sh` refuses images that contain vendor files unless
 `--private` (your own stick, never to be shared). Sources: installer
-`tools/install/ad5x-install.sh`, stick entry `tools/install/flashforge_init.sh`,
+`tools/install/ad5x-install.sh` (with `tools/install/install-lib.sh`, the helpers it
+shares with the Creator 5's installer), stick entry `tools/install/flashforge_init.sh`,
 screens `tools/make_install_screens.py`, vendor helper
-`buildroot/package/ad5x-system/bin/ad5x-vendor`.
+`buildroot/package/flashforge-x2600/bin/ad5x-vendor`.
 
 ## To check on the hardware
 

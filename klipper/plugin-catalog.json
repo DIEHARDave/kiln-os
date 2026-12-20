@@ -1,15 +1,16 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
-  "os_line": "1.2",
-  "serial": 2026120601,
+  "os_line": "1.3",
+  "serial": 2026122001,
   "plugins": [
     {
       "name": "notify",
       "title": "Notifications",
       "description": "Print notifications with a camera photo: Telegram, Discord, ntfy, e-mail and 100+ more (set up with NOTIFY_SETUP)",
       "url": "https://github.com/djvalic/kiln-notify.git",
-      "commit": "b34e3689c52b33bfa69edf33beff6ea3e126f4da",
+      "commit": "917421b21bd1b4dbd10036df218208ab2581791f",
       "requires_os": "1.3",
+      "devices": ["*"],
       "components": ["kiln_notify"]
     },
     {
@@ -17,8 +18,10 @@
       "title": "Timelapse",
       "description": "Timelapse videos of your prints from the camera (Fluidd's Timelapse tab)",
       "url": "https://github.com/djvalic/kiln-timelapse.git",
-      "commit": "78cd0e962dd11eb95cb69250b69d8c66a79b7fbe",
+      "commit": "c078312de6a3271562aab6a94fb99030230daf1b",
       "requires_os": "1.3",
+      "devices": ["*"],
+      "hardware": ["camera"],
       "components": ["timelapse"]
     },
     {
@@ -28,6 +31,8 @@
       "url": "https://github.com/djvalic/kiln-spoolman.git",
       "commit": "7ca4caabdd9a4405dcf31b450dd55eadf4408e94",
       "requires_os": "1.3",
+      "devices": ["*"],
+      "hardware": ["filament.lanes"],
       "components": ["spoolman_slots"]
     },
     {
@@ -37,6 +42,7 @@
       "url": "https://github.com/djvalic/kiln-microspool.git",
       "commit": "06264fdf8305c311c832d88f1a5e82510ed3725b",
       "requires_os": "1.4",
+      "devices": ["*"],
       "components": ["microspool"]
     },
     {
@@ -44,8 +50,9 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "ed5df8eb38d1d44b9baf907fd5d7e6e0cab9b1a1",
+      "commit": "e0288a637ef85a7ea17a694a384d9e32f9fd75e3",
       "requires_os": "1.12",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_macro_pack"]
     },
     {
@@ -53,8 +60,9 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "81da4f617a20ea88a19896106095e606ed616161",
+      "commit": "2113924ad52f68991e4b38f9abec585344b9e7dd",
       "requires_os": "1.12",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_sequences"]
     },
     {
@@ -62,8 +70,9 @@
       "title": "Kiln Fire (slice from your phone)",
       "description": "Slice and print from your phone or any browser, no slicer to install: pick an STL or a 3MF (MakerWorld, Bambu Studio, OrcaSlicer, PrusaSlicer; multicolour plates map each file colour to an IFS slot) and the slots, slicing runs in the browser (Kiri:Moto) with settings for your nozzle size; a Tune page, and Kiln Fire Full with every setting and multicolour. Page on port 8484; runs a root script for its nginx server",
       "url": "https://github.com/djvalic/kiln-webslicer.git",
-      "commit": "4e78dd44cd29124eb6f55fa418cf249e6cabfc2a",
+      "commit": "26f88280e9e4908dcf2a439e0f55c7546aa4ce7a",
       "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
       "components": ["webslicer"]
     },
     {
@@ -71,18 +80,54 @@
       "title": "Kiln Edge (filament tuning)",
       "description": "Tune a new filament step by step: short test prints for the first layer (Z offset), pressure advance, flow, temperature, retraction and max volumetric speed, quick or full, with pictures of what to look for. Results are kept per filament; the pressure advance is set whenever that filament loads, and HelixScreen and Kiln Fire get the values. Page in Mainsail's menu; runs a root script to take its menu entry out when switched off",
       "url": "https://github.com/djvalic/kiln-edge.git",
-      "commit": "67b2c7c6b830bf62708816a38137233d2f61176d",
+      "commit": "7352514c69ac7c3b9a3bfc26822473d700f71ea9",
       "requires_os": "1.14",
+      "devices": ["flashforge,ad5x"],
       "components": ["kiln_edge"]
+    },
+    {
+      "name": "helix_print",
+      "title": "HelixPrint (HelixScreen)",
+      "description": "HelixScreen's Moonraker add-on: a file the screen changes before printing keeps its own name in print status and history. Kiln's own resume, filament accounting and config editing stay in charge (those HelixPrint features are off)",
+      "url": "https://github.com/djvalic/kiln-helix-print.git",
+      "commit": "d4ff3f9aad517ef7d0a9a2f4b698727c5301b823",
+      "author": "Preston Brown and HelixScreen contributors (HelixPrint), djvalic (Kiln packaging)",
+      "requires_os": "1.26",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["display.touch"],
+      "components": ["helix_print"]
+    },
+    {
+      "name": "taglet",
+      "title": "Taglet (name tags and gift tags)",
+      "description": "Type a name and print a gift tag (To and From) or a door sign from your phone or browser, with Christmas, birthday and other holiday themes, keychain, ornament, candy cane and label templates; one colour, or more where the printer has more than one filament, purging into the purge box or a tower as the printer is set. Page in Mainsail's menu",
+      "url": "https://github.com/djvalic/taglet.git",
+      "commit": "2d6be6986c709243bdb0aa92c8e09c823efd6031",
+      "author": "djvalic",
+      "requires_os": "1.22",
+      "devices": ["*"],
+      "components": ["taglet"]
     },
     {
       "name": "tailscale",
       "title": "Tailscale (remote access)",
-      "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs Extended memory on a 512 MiB printer)",
+      "description": "Fluidd and Moonraker from anywhere through your own Tailscale tailnet, no ports opened on your router (needs 400 MB of memory: on an AD5X, Extended memory on a 512 MiB printer)",
       "url": "https://github.com/djvalic/kiln-tailscale.git",
-      "commit": "34a88a12ef9cd8cf0bff9c56f5221aa2876781ad",
+      "commit": "620bbe60318868e9d89dbf16213d1475de7afa7d",
       "requires_os": "1.8",
+      "devices": ["flashforge,ad5x", "elegoo,neptune4max"],
       "components": ["tailscale"]
+    },
+    {
+      "name": "kiln-eddy",
+      "title": "BTT Eddy probe (USB)",
+      "description": "A BTT Eddy or Eddy Duo on USB as the printer's probe and Z endstop: Z homes on the Eddy, a tap at every print start, rapid_scan meshes, and the setup wizard's Eddy calibration. Needs Kiln OS with plugin API 1.23",
+      "url": "https://github.com/djvalic/kiln-eddy.git",
+      "commit": "4110e963784b16a59e64af1e3ed70469d1099d42",
+      "requires_os": "1.23",
+      "devices": ["elegoo,neptune4max"],
+      "hardware": {"requires": ["probe.eddy"]},
+      "components": []
     },
     {
       "name": "power-relay",
@@ -91,6 +136,8 @@
       "url": "https://github.com/djvalic/kiln-power-relay.git",
       "commit": "1f200cd436a593e0cdf715d8b5bb80713e178705",
       "requires_os": "1.16",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["power.relay"],
       "components": []
     },
     {
@@ -98,9 +145,11 @@
       "title": "Happy Hare",
       "description": "Happy Hare MMU software in place of Kiln's IFS driver: tool changes parked at the toolhead, the IFS synced with the extruder, clog detection from the IFS stall sensors (needs the IFS on Klipper firmware)",
       "url": "https://github.com/KilnOS-Plugins/kiln-happy-hare.git",
-      "commit": "98c1248039bf322963b23663bc44a4252ad8d82b",
+      "commit": "846cedeb8858d4e712051c41c204cbe783dc0f33",
       "author": "moggieuk (Happy Hare), Hunter Laux (AD5X IFS)",
       "requires_os": "1.5",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["filament.ifs"],
       "components": [],
       "follow": "tags"
     },
@@ -113,18 +162,36 @@
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.7",
+      "devices": ["flashforge,ad5x"],
+      "hardware": ["filament.ifs"],
       "components": []
     },
     {
       "name": "ff_nfc",
-      "title": "NFC filament tags (LaneTag for Klipper)",
-      "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC",
+      "title": "NFC filament tags (LaneTag, old name ff_nfc)",
+      "description": "LaneTag for Klipper under its old name: an install named ff_nfc updates here, then moves itself to lanetag_klipper. Not for new installs: take NFC filament tags (LaneTag for Klipper)",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "d3a9e81c4bc04ca755df42551a3c9a91be7d10b7",
+      "commit": "1e10c6d5cd057d42a3673d2d76f66dccaac5d77f",
       "follow": "tags",
       "author": "DIEHARDave",
       "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
+      "name_optional": true,
+      "components": []
+    },
+    {
+      "name": "lanetag_klipper",
+      "title": "NFC filament tags (LaneTag for Klipper)",
+      "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC; installed as ff_nfc already: update that one, it becomes this",
+      "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
+      "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
+      "commit": "1e10c6d5cd057d42a3673d2d76f66dccaac5d77f",
+      "follow": "tags",
+      "author": "DIEHARDave",
+      "requires_os": "1.6",
+      "devices": ["flashforge,ad5x"],
+      "name_optional": true,
       "components": []
     },
     {
@@ -132,10 +199,11 @@
       "title": "pushraker notifications",
       "description": "Push notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; settings page on port 82. Replaces the notify plugin",
       "url": "https://github.com/DIEHARDave/diehard-pushraker.git",
-      "commit": "6c2e75f8544c1cbfbcb69c1543a4cdbf07b26fee",
+      "commit": "fef062dc97f7ab77371d7fed22cdb81a01f88891",
       "follow": "tags",
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",
+      "devices": ["*"],
       "components": ["pushraker", "pushraker_cards", "pushraker_updates"]
     },
     {
@@ -147,6 +215,7 @@
       "follow": "tags",
       "author": "Hunter Laux (Kiln OS plugin), the Obico team (moonraker-obico)",
       "requires_os": "1.3",
+      "devices": ["*"],
       "components": ["obico_agent"]
     },
     {
@@ -157,6 +226,7 @@
       "commit": "de3588423435b88f2a240dbbf1f789765663cdf2",
       "author": "djvalic (Kiln OS); wiring and config by VoronKor (zMod), idea from twitchingLeg",
       "requires_os": "1.15",
+      "devices": ["flashforge,ad5x"],
       "components": []
     }
   ]

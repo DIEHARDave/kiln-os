@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a Kiln OS plugin folder before you copy it to the printer.
 
-Uses the plugin manager's own rules (klipper/extras/ad5x_plugins.py: the
+Uses the plugin manager's own rules (klipper/common/extras/ad5x_plugins.py: the
 same name, plugin.json, requires_os, plugin.cfg and extras checks that
 decide whether the printer loads or skips the plugin), adds a few of its
 own (unknown plugin.json keys, command names Klipper refuses, Python
@@ -11,6 +11,10 @@ can load the plugin through Kiln's plugin manager (tools/plugin-template).
 
 One line per finding: "<name>: error: ..." or "<name>: warning: ...".
 Exit 0 when there are no errors (warnings allowed), 1 otherwise.
+
+plugin.json without "name" is an error, unless a catalog entry for this
+plugin says "name_optional": true (name_optional_entry): the printer then
+names the plugin after its folder, as it does for any plugin without one.
 
 Names starting with kiln_ or ad5x_ (modules, components, sections,
 macros) are errors, as on the printer, unless the plugin is official:
@@ -39,11 +43,20 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 TEST_TIMEOUT = 300
+CATALOG = os.path.join(REPO, "klipper", "plugin-catalog.json")
+
+
+def core_extras():
+    """Kiln's own Klipper modules a plugin's may not clash with: every
+    printer's (klipper/common/extras, klipper/<printer>/extras)."""
+    base = os.path.join(REPO, "klipper")
+    return sorted(os.path.join(base, d, "extras") for d in os.listdir(base)
+                  if os.path.isdir(os.path.join(base, d, "extras")))
 
 
 def load_manager():
-    """klipper/extras/ad5x_plugins.py, imported without Klipper."""
-    path = os.path.join(REPO, "klipper", "extras", "ad5x_plugins.py")
+    """klipper/common/extras/ad5x_plugins.py, imported without Klipper."""
+    path = os.path.join(REPO, "klipper", "common", "extras", "ad5x_plugins.py")
     spec = importlib.util.spec_from_file_location("ad5x_plugins", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -51,6 +64,36 @@ def load_manager():
 
 
 ap = load_manager()
+
+
+def load_device_tool():
+    """buildroot/board/common/kiln_device.py: the feature registry and the
+    printers Kiln OS knows"""
+    path = os.path.join(REPO, "buildroot", "board", "common",
+                        "kiln_device.py")
+    spec = importlib.util.spec_from_file_location("kiln_device", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def known_printers(kd):
+    """compatible name -> printer, for every device.toml in the tree"""
+    out = {}
+    board = os.path.join(REPO, "buildroot", "board")
+    for d in sorted(os.listdir(board)):
+        path = os.path.join(board, d, "device.toml")
+        if not os.path.isfile(path):
+            continue
+        try:
+            data = kd.load(path)
+        except (kd.Invalid, OSError, ValueError) as e:
+            # kiln_device's own tests catch a broken device.toml
+            logging.info("check_plugin: %s: %s", path, e)
+            continue
+        for c in kd.compatible(data)[:1]:
+            out[c] = data["device"]["name"]
+    return out
 
 
 def known_plugins():
@@ -94,6 +137,31 @@ def defines(path, names):
                for n in tree.body)
 
 
+def name_optional_entry(name, origin, catalog=CATALOG):
+    """The catalog entry that lets this plugin's plugin.json leave out
+    "name" ("name_optional": true, a key only the build reads; the printer
+    ignores it), or None. The entry named like the plugin's folder decides,
+    and only for a clone of its own url; a folder named otherwise (the
+    review clone of update_community_pins.py) passes when every entry for
+    its origin says so. Without a known origin: None."""
+    if not origin:
+        return None
+    try:
+        with open(catalog) as f:
+            entries = json.load(f).get("plugins") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    entries = [p for p in entries if isinstance(p, dict)
+               and isinstance(p.get("url"), str)]
+    named = [p for p in entries if p.get("name") == name]
+    if not named:
+        named = [p for p in entries if ap.same_repo(origin, p["url"])]
+    if named and all(p.get("name_optional") is True and
+                     ap.same_repo(origin, p["url"]) for p in named):
+        return named[0]["name"]
+    return None
+
+
 def official(name, path):
     """Whether the printer counts the plugin as Kiln OS's own: shipped
     (in this repository's klipper/plugins/) or in its catalog from Kiln's
@@ -106,8 +174,10 @@ def official(name, path):
 
 
 class Checker:
-    def __init__(self, path, klippy=None, run_tests=True, official=False):
+    def __init__(self, path, klippy=None, run_tests=True, official=False,
+                 catalog=CATALOG):
         self.dir = os.path.abspath(path)
+        self.catalog = catalog
         self.name = os.path.basename(self.dir.rstrip(os.sep))
         self.klippy = klippy
         self.run_tests = run_tests
@@ -150,6 +220,7 @@ class Checker:
         self.check_moonraker()
         self.check_names()
         self.check_root()
+        self.check_binaries()
         if self.run_tests and not self.errors:
             self.tests()
         return self
@@ -192,8 +263,15 @@ class Checker:
             self.error("plugin.json: unknown key '%s'%s" % (
                 key, " (did you mean '%s'?)" % near[0] if near else ""))
         if 'name' not in data:
-            self.error("plugin.json: no name (set \"name\": \"%s\")"
-                       % (self.name,))
+            entry = name_optional_entry(self.name, self.origin(),
+                                        self.catalog)
+            if entry:
+                self.note("plugin.json: no name, allowed by catalog entry "
+                          "%s (name_optional): the printer names it after "
+                          "its folder" % (entry,))
+            else:
+                self.error("plugin.json: no name (set \"name\": \"%s\")"
+                           % (self.name,))
         for key in ('description', 'version', 'author', 'url',
                     'requires_os'):
             if key in data and not isinstance(data[key], str):
@@ -234,6 +312,7 @@ class Checker:
         if 'owns_ifs' in data and not isinstance(data['owns_ifs'], bool):
             self.error("plugin.json: owns_ifs must be true or false")
         self.check_hosts(data)
+        self.check_devices(data, meta)
         if 'module_dirs' in data:
             dirs, err = ap.parse_module_dirs(data['module_dirs'])
             if err:
@@ -243,6 +322,77 @@ class Checker:
                     self.warn("plugin.json: module_dirs: %s is not there "
                               "(fine if the plugin fetches it itself; its "
                               "modules load once it is)" % (d,))
+
+    # plugin.json devices, hardware and parts (plugin API 1.22,
+    # docs/plugin-api.md "Which printers"): the printers and features
+    # named must be ones Kiln OS knows
+    def check_devices(self, data, meta):
+        fields = [k for k in ap.DECLARE_KEYS if k in data]
+        if ap.is_legacy(meta['requires_os']):
+            if fields:
+                self.warn("plugin.json: %s need%s plugin API 1.22: set "
+                          "\"requires_os\": \"1.22\" (with an older one "
+                          "Kiln ignores %s and the plugin is a legacy "
+                          "plugin)" % (", ".join(fields),
+                                       "s" if len(fields) == 1 else "",
+                                       "it" if len(fields) == 1 else "them"))
+            else:
+                self.note("plugin.json: no devices or hardware: on a "
+                          "printer other than the AD5X its owner must "
+                          "confirm it (ENABLE_PLUGIN FORCE=1)")
+            return
+        if 'devices' not in data and 'hardware' not in data:
+            self.warn("plugin.json: no devices or hardware: on a printer "
+                      "other than the AD5X its owner must confirm it "
+                      "(ENABLE_PLUGIN FORCE=1); say \"devices\": "
+                      "[\"flashforge,ad5x\"] or [\"*\"]")
+        if meta['error']:
+            return      # read_metadata's error says what is malformed
+        kd = load_device_tool()
+        try:
+            reg = kd.registry()
+        except kd.Invalid as e:
+            self.error("the feature registry: %s" % (e,))
+            return
+        printers = known_printers(kd)
+        for dev in meta['devices'] or []:
+            if dev != ap.ANY_DEVICE and dev not in printers:
+                self.warn("plugin.json: devices: %s is not a printer Kiln "
+                          "OS knows (%s)" % (dev, ", ".join(
+                              "%s: %s" % kv for kv in sorted(
+                                  printers.items()))))
+        needs = [("hardware", meta['hardware'])] + [
+            ("parts: " + fn, n) for fn, n in sorted(
+                (meta['parts'] or {}).items())]
+        for where, n in needs:
+            if not n:
+                continue
+            names = list(n.get('requires', [])) + list(n.get('uses', []))
+            for group in n.get('requires_any', []):
+                names.extend(group)
+            for name in names:
+                self.check_feature(where, name, reg)
+            for key in sorted(n.get('params', {})):
+                feat, _, pname = key.rpartition('.')
+                if self.check_feature(where, feat, reg) and \
+                        pname not in reg[feat]['params']:
+                    self.error("plugin.json: %s: %s has no parameter %s%s"
+                               % (where, feat, pname, " (it has %s)" % (
+                                   ", ".join(sorted(reg[feat]['params'])),)
+                                   if reg[feat]['params'] else ""))
+        for fn in sorted(meta['parts'] or {}):
+            if not os.path.isfile(os.path.join(self.dir, *fn.split('/'))):
+                self.error("plugin.json: parts: %s is not there" % (fn,))
+
+    def check_feature(self, where, name, reg):
+        if name in reg:
+            return True
+        near = difflib.get_close_matches(name, list(reg), 1)
+        self.error("plugin.json: %s: %s is not a feature name (docs/"
+                   "devices.md \"Feature names\")%s" % (
+                       where, name, " (did you mean %s?)" % near[0]
+                       if near else ""))
+        return False
 
     # plugin.json hosts (plugin API 1.13, docs/kiln-host.md): the Klipper
     # hosts the plugin is written for. A system before 1.13 ignores the
@@ -305,6 +455,70 @@ class Checker:
         self.check_boot_scripts(path, req)
         self.note("runs code as root: enabled only with ENABLE_PLUGIN "
                   "NAME=%s ROOT=1 (docs/plugin-root-hooks.md)" % (self.name,))
+
+    # Compiled files (docs/plugins.md "Programs built from source"): each
+    # needs a SOURCES file in its folder or a folder above it in the plugin,
+    # and the plugin a build script that rebuilds it. What SOURCES says
+    # (the upstream source, its version or commit, the patches, the
+    # compiler) is checked at review; here only that it is there.
+    COMPILED_MAGIC = ((b"\x7fELF", "a program or library (ELF)"),
+                      (b"\x00asm", "WebAssembly"),
+                      (b"\xcf\xfa\xed\xfe", "a Mach-O program"),
+                      (b"\xfe\xed\xfa\xcf", "a Mach-O program"))
+
+    def compiled_files(self):
+        found = []
+        for top, dirs, files in os.walk(self.dir):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for f in files:
+                path = os.path.join(top, f)
+                if os.path.islink(path) or not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, "rb") as fh:
+                        head = fh.read(4)
+                except OSError:
+                    continue
+                for magic, what in self.COMPILED_MAGIC:
+                    if head.startswith(magic):
+                        found.append((path, what))
+                        break
+        return sorted(found)
+
+    def has_build_script(self):
+        for top in (self.dir, os.path.join(self.dir, "tools")):
+            try:
+                names = os.listdir(top)
+            except OSError:
+                continue
+            for f in names:
+                if (f == "Makefile" or f.startswith("build")) and \
+                        os.path.isfile(os.path.join(top, f)):
+                    return True
+        return False
+
+    def check_binaries(self):
+        found = self.compiled_files()
+        if not found:
+            return
+        for path, what in found:
+            d = os.path.dirname(path)
+            while True:
+                if os.path.isfile(os.path.join(d, "SOURCES")):
+                    break
+                if d == self.dir or not d.startswith(self.dir):
+                    self.error("%s is %s with no SOURCES file next to it or "
+                               "above it: say what it is built from (docs/"
+                               "plugins.md \"Programs built from source\")"
+                               % (self.rel(path), what))
+                    break
+                d = os.path.dirname(d)
+        if not self.has_build_script():
+            self.error("compiled files (%s) but no build script (tools/"
+                       "build*, build* or a Makefile) that makes them again "
+                       "from their source" % (", ".join(
+                           self.rel(p) for p, _ in found[:3])
+                           + (", ..." if len(found) > 3 else ""),))
 
     # Boot scripts a plugin's install.sh copies into plugins-root/init.d
     # (S69ad5x-plugin-boot) or plugins-root/init.d-early
@@ -393,7 +607,7 @@ class Checker:
         ext = os.path.join(self.dir, "extras")
         if not os.path.isdir(ext):
             return
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        cores = core_extras()
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         prefix = self.name.replace('-', '_')
@@ -451,7 +665,7 @@ class Checker:
         if not dirs:
             return
         self.need_api((1, 7), "plugin.json module_dirs")
-        cores = [os.path.join(REPO, "klipper", "extras")]
+        cores = core_extras()
         if self.klippy:
             cores.append(os.path.join(self.klippy, "extras"))
         # lower-case name -> where (the printer takes names that differ

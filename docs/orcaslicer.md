@@ -13,6 +13,27 @@ several sliced plates is unpacked to `<name>_plate<N>.gcode`, one file per
 plate, and none is started: start the one you want in Fluidd or on the
 screen. A project `.3mf` that was never sliced is refused with a message.
 
+OrcaSlicer's "Send and Print" uploads the `.gcode.3mf` first and then
+starts the print by the `.3mf`'s name. Kiln OS starts the `.gcode` that
+upload was unpacked to (moonraker.log: "Print of <name>.gcode.3mf: the
+.3mf was unpacked on upload, starting <name>.gcode"). If the `.3mf` had
+several sliced plates, the start is refused with "<name>.gcode.3mf had
+several sliced plates, saved as <name>_plate1.gcode, ...: start one of
+them". Before this (v1.3.0-rc9 and older) such a send failed with
+"Unable to open file"; turning "Use 3MF instead of G-code" off worked
+around it.
+
+With the HelixPrint plugin's own converter turned on (its
+`helix_print.cfg`, `use_helix_for: convert_3mf`), HelixPrint converts
+`.gcode.3mf` uploads instead: the `.3mf` is kept and each sliced plate's
+G-code is written beside it (moonraker.log: "Kiln's .3mf unpack is off:
+helix_print converts sliced .3mf uploads"). Turning `convert_3mf` on
+also turns HelixPrint's `start_3mf_on_upload` on, so "Upload and Print"
+(print=true) starts the converted plate. "Send and Print" starts the
+print by the `.3mf`'s name; Kiln starts the G-code HelixPrint wrote for
+it instead, and with several sliced plates refuses the start with the
+list of plate files, as above.
+
 When an upload asked to print and the print doesn't start (a print is
 already running or paused, Klipper isn't ready or refused the file), Fluidd's
 console shows `!! Upload <file>: print not started: <reason>`.

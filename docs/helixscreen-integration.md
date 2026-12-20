@@ -4,7 +4,7 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-alpha.5 with its patches on every printer; the
+now runs HelixScreen v1.2.0-beta.1 with its patches on every printer; the
 sections below keep the state of the day they were written.
 
 Sources (read 2026-10-15):
@@ -23,8 +23,11 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 
 ## Our patches
 
-`buildroot/package/helixscreen/*.patch` on HelixScreen v1.2.0-alpha.5: 105
-files, `0001` to `0115` (the missing numbers were dropped because upstream
+`buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
+HelixScreen v1.2.0-beta.1 (the shared folder first; `buildroot/patches/README.md`): 109
+patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
+for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
+Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -52,6 +55,53 @@ HelixScreen's new Automatic Updates setting (Install overnight) needs no
 patch: `HELIX_DISABLE_AUTO_UPDATES=1` (S70helixscreen) makes updates
 firmware-managed, which hides both Automatic Updates rows and never starts
 the overnight installer.
+
+The move to v1.2.0-alpha.12 (2026-12-16) dropped none; one was replaced.
+0031 (Kiln's "Chamber light off when the screen sleeps") is now
+upstream's Light Off With Screen (prestonbrown/helixscreen#2255, commit
+c848a84cd7, with a delay); the new 0031 carries a saved
+`/display/chamber_light_off_on_sleep` over to upstream's
+`/display/chamber_light_sleep` (on: delay 1 minute), and 0110 (the IFS
+status light) rides on upstream's sleep wiring. Reworked for upstream's
+changes: 0033 and 0042 (Dutch and English (UK) are new upstream languages,
+left off the picker; new language-switch tests switch to Russian), 0071
+and 0075 (upstream split host power into screen and printer power; Kiln's
+rows send Moonraker's RPCs, which every platform may), 0083 and 0095
+(upstream joins saved NetworkManager profiles itself: Kiln's in-place
+profile update runs only for a typed password, and its wrong-password
+reason follows upstream's saved-join fallback), 0011 (upstream's print
+status tile now picks its layout from its size: `show_temps` keeps the
+temperature row off, the seed's `layout_style` is gone, and the seed
+carries upstream's new iPhone and tablet grids unchanged), 0054 (config
+namespace `helix::config::detail`), and the Kiln files that used
+`printer_state.h` for the domain states upstream now only declares there.
+The image installs the compact language packs upstream loads since
+alpha.12 (`_keys.hxtr` and `ru.hxtr`) in place of `en.xml`/`ru.xml`.
+
+The move to v1.2.0-beta.1 (2026-12-19) dropped none and replaced none;
+every patch file is refreshed on it. Reworked for upstream's changes:
+0005 and 0001 (their `ad5x_plugins` and `ad5x_setup` subscriptions sit
+beside upstream's new idle light timer subscription), 0049 and 0010 (the
+`ad5x_log_watch` and `ad5x_refill_watch` discovery steps run after
+upstream's new `chamber_light_sleep` step), 0033 and 0042 (Korean, new
+upstream, stays off the picker), 0064 (the lock also keeps the + Add page
+tile from opening upstream's new layout picker), 0011 (the seed's
+`revision` joins upstream's layout template in the layout signature; the
+seed's copies of the other grids follow upstream's new defaults (small
+10x10, the 16x10 grids, the tool changer variants); the print status
+tile's `show_temps` is read in upstream's new `set_config` beside its idle
+tips, and kept when the tile's idle tips switch saves its config; the seed
+turns the idle tips off, since they are English only, and 0035's seed
+revision goes to kiln-3 so an unedited home picks that up),
+0067 (header layout only), 0110 (the IFS status light's wake rides on
+upstream's new firmware sleep reporter in the same callback), and the
+Russian and English YAML of 0030 and 0043 (upstream's new keys kept,
+Kiln's wording where both set a key). 0133 (sorted LVGL and ThorVG
+sources) is still Kiln's: beta.1's Makefile does not sort them.
+`helixscreen.mk` passes the host's `CC` and `CXX` in the environment:
+beta.1's Makefile takes clang++ as its default compiler where the build
+host has one and adds clang-only `-Wno-error` flags, which the MIPS g++
+refuses.
 
 ## 0. Implemented (2026-10-15)
 
@@ -129,7 +179,7 @@ dialects, not one (`H include/ams_backend_ad5x_ifs.h:44-60`,
    `IFS_LOAD SLOT=` / `IFS_UNLOAD` / `IFS_EJECT` / `IFS_SET_MATERIAL` /
    `IFS_MAP_TOOL` / `T0`-`T3`.
 
-Our `klipper/extras/ifs.py` also registers an object named `ifs`. HelixScreen
+Our `klipper/ad5x/extras/ifs.py` also registers an object named `ifs`. HelixScreen
 therefore already treats our printer as an AD5X IFS, but our `ifs` status
 carries none of the fields that switch it into the module dialect, so it
 falls back to the zMod dialect, none of whose commands exist on our side.
@@ -149,7 +199,7 @@ appear in `objects/list`. The start-up `objects.query`
 | Object | Dialect | Fields read | Meaning (source) |
 |---|---|---|---|
 | `ifs` | module | `loaded_channels` (int[], 1-based), `active_channel` (int), `activity` (`polling`/`ready`/`clamped`/`loading`/`unclamping`/`unloading`/`driver_error`), `error` (str), `tool_map` (`{"0":1,..}` string tool keys, 1-based lane values) | `H ams_backend_ad5x_ifs.cpp:5044-5170`, `:1022-1060`. Producer: `FX .py/klipper/plugins/ifs.py:555-594` (also `connected`, `channel_count`, `version`, `probed`, `state`, `activity_channel`, `moving_channels`, `pending_insert_channels`, `params`) |
-| `ifs` (Kiln OS, our patches 0037-0039) | module | `operation`, `phase`, `target_channel`, `activity_channel` (action, steps, detail line, pulsing and header slot of an operation the driver runs); `auto_refill`, `refill_match`, `refill_backups` (Endless Spool, runout pop-up wait); `map_mode`, `version`, `tune` (device operations) | Producer: `klipper/extras/ifs.py` `get_status()`. Each is optional: without it the screen behaves as upstream |
+| `ifs` (Kiln OS, our patches 0037-0039) | module | `operation`, `phase`, `target_channel`, `activity_channel` (action, steps, detail line, pulsing and header slot of an operation the driver runs); `auto_refill`, `refill_match`, `refill_backups` (Endless Spool, runout pop-up wait); `map_mode`, `version`, `tune` (device operations) | Producer: `klipper/ad5x/extras/ifs.py` `get_status()`. Each is optional: without it the screen behaves as upstream |
 | `ifs_materials` | module | `slots` = `{"1": {"type": "PLA", "color": "#RRGGBB" or "#RGB", "temp": 220}, ...}` | `H :5001-5040`. Producer: `FX ifs_materials.py:206-234` (also `available`, `enabled`, `loaded`, `purge_first_mm`, `temperatures`) |
 | `save_variables` | module | `ifs_loaded` (int, 1-based, 0 = none): lane in the nozzle, written at the end of a successful `IFS_LOAD`/`IFS_UNLOAD` | `H :938-960`; `FX macros/ifs.cfg:609,791` |
 | `filament_switch_sensor toolhead` | module | `filament_detected` | Head-presence authority (`H :334-336`); `FX` registers it as `[ifs_toolhead_sensor toolhead]` |
@@ -267,11 +317,11 @@ macro name containing `_IFS_` (95), macro `SET_EXTRUDER_SLOT` (95),
 `gcode_button extruder_grab1`, `zmod_afclite` (Creator 5). The AD5M entries
 exclude hostname `ad5x` and macros `_IFS_` / `SET_EXTRUDER_SLOT`.
 
-**On our system as-is:** hostname `ad5x` (`buildroot/configs/ad5x_defconfig:22`)
+**On our system as-is:** hostname `ad5x` (`buildroot/board/ad5x/defconfig.fragment`, `BR2_TARGET_GENERIC_HOSTNAME`)
 -> model "FlashForge Adventurer 5X", preset `ad5x`. Object `ifs` -> IFS type (HelixScreen's code name for it is AMS)
 AD5X IFS. Our `_IFS_STATE` macro also matches `_IFS_` (+95). The module dialect does not latch (our `ifs` has
 `connected, version, busy, channel, state, selected, inserted, silk, stall,
-colors`, `klipper/extras/ifs.py:389-403`), so the backend runs the zMod
+colors`, `klipper/ad5x/extras/ifs.py:389-403`), so the backend runs the zMod
 dialect.
 
 What follows on our stack today:
@@ -282,7 +332,7 @@ What follows on our stack today:
 | Lane presence, active lane | Unknown (no `Ports`/`Chan`/`loaded_channels`) |
 | Load, unload, select, tool change, eject, recover, cancel | "Unknown command" (`INSERT_PRUTOK_IFS`, `_IFS_REMOVE_CURRENT_PRUTOK`, `SET_EXTRUDER_SLOT`, `A_CHANGE_FILAMENT`, `IFS_F24/F11/F39`, `IFS_UNLOCK`) |
 | Edit slot | Fails: read-modify-write of a missing `Adventurer5M.json` |
-| Refresh | Every trigger (IFS screen open, sensor edges) sends `IFS_STATUS` (ours: serial F13 through `_run`, which calls `toolhead.wait_moves()`, `klipper/extras/ifs.py:591-596`) and `GET_ZCOLOR SILENT=1` (unknown command, `!!` in console; the error does not demote the query, `H :4817-4823`) |
+| Refresh | Every trigger (IFS screen open, sensor edges) sends `IFS_STATUS` (ours: serial F13 through `_run`, which calls `toolhead.wait_moves()`, `klipper/ad5x/extras/ifs.py:591-596`) and `GET_ZCOLOR SILENT=1` (unknown command, `!!` in console; the error does not demote the query, `H :4817-4823`) |
 | Head sensor | Invisible: ours is `adc_filament_sensor head`; HelixScreen only picks up `filament_switch_sensor *` / `filament_motion_sensor *` (`H printer_discovery_parse.cpp:497-498`) |
 | Preset defaults | Fans `fan_generic fanM106` / `chamber_fan`, sensor `head_switch_sensor`, macros `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` (`H assets/config/presets/ad5x.json`): `fan_generic fanM106` as stock; the four macros in the printer's `macros/quick_actions.cfg` (zMod names, `docs/config-layout.md`) |
 
@@ -340,7 +390,7 @@ and tests (`H tests/unit/test_ams_ad5x_ifs_module.cpp`). Changes, all in
      `IFS_SET_COLOR`).
    - `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1`, `T0`-`T3` routed through the map;
      `_PRINT_START_TOOL` must route through it too (today it loads
-     `TOOL+1` directly, `klipper/ad5x.cfg:458-472`).
+     `TOOL+1` directly, `klipper/ad5x/ad5x.cfg:458-472`).
    - `IFS_STOP`, `IFS_RESET_DRIVER` -> our F15 reset.
    - **Name clash:** our `IFS_LOAD CHANNEL=` (raw feed) and `IFS_UNLOAD
      CHANNEL=` (raw retract) are primitives; `FX` uses those names for the
@@ -364,7 +414,7 @@ licence (GPLv3), already measured on hardware (speeds, sensor timing), but it
 is "portions derived from zmod" while ours is written from our own protocol
 notes, and its choreography differs from the stock-recorded swap
 (`docs/ifs-swap-capture.md`). Comparing the two is a separate task; its
-`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ifs-protocol.md`
+`docs/AD5X_IFS_PROTOCOL.md` is worth reading against `docs/ad5x/ifs-protocol.md`
 either way.
 
 ### (b) New HelixScreen backend for our `ifs`
@@ -429,7 +479,7 @@ Separately the printer DB gives the AD5X entry
 - Print tune "save": does nothing, firmware assumed to persist
   (`H z_offset_utils.cpp:159-163`).
 
-**On our config:** the `SET_GCODE_OFFSET` wrapper in `klipper/ad5x.cfg`
+**On our config:** the `SET_GCODE_OFFSET` wrapper in `klipper/ad5x/ad5x.cfg`
 saves every Z change (`Z=` or `Z_ADJUST=`: the Z calibration panel,
 baby-steps from any UI or the console) as `save_variables.zoffset =
 {'z': ..}`, so HelixScreen picks the Helper-Script provider and reads the
@@ -456,7 +506,7 @@ nozzle into the bed at the next print (PR #107 by jolting). So:
 
 - Patch 0113: where the printer defines `_ZOFFSET_CAL_PREPARE`, the panel
   sends it between the move over the bed centre (Z5) and `G1 Z0.1`.
-- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x.cfg`) clears the live offset
+- `_ZOFFSET_CAL_PREPARE` (`klipper/ad5x/ad5x.cfg`) clears the live offset
   (`_SET_GCODE_OFFSET Z=0`, not saved), sets `_CHECK_Z_APPLY`'s `drift` to
   0 (so the accept is saved as it is) and loads the saved `default` mesh,
   as a print has them before `_APPLY_Z_OFFSET`. Z0.1 is then 0.1 mm above
@@ -479,7 +529,7 @@ to `toolhead.axis_minimum`/`axis_maximum` (`H
 src/printer/printer_motion_state.cpp:105-125`, `H
 include/jog_coalescer.h:148-167`). Those were the config limits (X/Y -20,
 X 225, Y 232, Z -10), so a jog ran the head into the frame and the bed
-into the nozzle. `klipper/extras/ad5x_envelope.py` makes them report the
+into the nozzle. `klipper/ad5x/extras/ad5x_envelope.py` makes them report the
 safe area (X 0-220, Y 0-220, Z from `printer.ad5x_envelope.z_floor`; the
 Z maximum stays 220), and Klipper refuses a G0-G3 or `TESTZ` line sent by
 itself through `printer.gcode.script` that leaves it ("Move out of range
@@ -527,7 +577,7 @@ fans: part `fan_generic fanM106`, aux `fan_generic chamber_fan`, board
 preset seeded `fans/aux` with the missing chamber fan (config.cpp seeds
 empty role keys), the missing fan cleared it again, and a one-step "Printer
 Setup: Fans" wizard opened (the part fan is `fan_generic fanM106` now,
-as stock, `klipper/ad5x.cfg`). The wizard has no field for aux. Fixed
+as stock, `klipper/ad5x/ad5x.cfg`). The wizard has no field for aux. Fixed
 by patch 0018: the preset's aux is empty, and HelixScreen 1.2 never seeds
 a stored empty role again (upstream #2040). (The old hand fix, setting
 `printers.<id>.fans.aux` to `fan_generic pcb_fan` in `settings.json`, is
@@ -549,12 +599,12 @@ missing after the plugin is switched off. The fan row's aux slot
 isn't the part or hotend fan: the board fan, `fan_generic pcb_fan`) shows
 `chamber_fan` while it is the aux role and present. The screen's fan
 controls send `SET_FAN_SPEED FAN=chamber_fan` themselves; the `M106 P2`
-routing in `klipper/ad5x.cfg` is for sliced G-code.
+routing in `klipper/ad5x/ad5x.cfg` is for sliced G-code.
 
 ## Setup wizard (HelixScreen patches, 2026-10-16)
 
 First HelixScreen source changes: three Buildroot patches in
-`buildroot/package/helixscreen/` (design and screens in
+`buildroot/patches/*/helixscreen/` (design and screens in
 `docs/setup-wizard.md`, section "HelixScreen side"). Until now the
 integration was Klipper-side only.
 
@@ -944,6 +994,72 @@ and greying it, the rollback, the plugin row greyed, and the one-line
 list. `tests/unit/test_settings_advanced.cpp` lists the container among
 the advanced rows.
 
+## Rust Klipper host (implemented: HelixScreen patch 0125)
+
+Settings > System > **Rust Klipper host (test)**: the switch for kiln-host,
+Kiln's Klipper host written in Rust (`docs/kiln-host.md`), under Web
+interface. A generic Kiln row (shared folder, `HELIX_KILN`): it asks only
+Kiln's `kiln_os` component and Klipper's plugin manager. Behind Settings >
+Advanced settings (patch 0107's binding on its container).
+
+- **Shown** where `machine.kiln_os.get_kiln_host` answers with `binary`
+  true (an older Kiln OS has no such method: hidden; no kiln-host binary:
+  hidden). Asked in the discovery sequence (every connect and Klipper
+  restart, so also after the switch's own restart) and each time the
+  System page opens.
+- **The line under the switch** says which host runs: "Running:
+  kiln-host", "Running: Python Klipper", or with the switch on but Python
+  klippy running "On, but running Python Klipper: <reason>". The host and
+  reason come from `printer.kiln_plugins` `host` and `host_reason`
+  (`printer.ad5x_plugins` on releases before v1.3.0), queried once after
+  the GET (Klipper chooses the host at its start only); until Klipper
+  answers, the GET's `host` and `reason`. Kiln's reason is English, so in
+  another language the line leaves it out and says the console command
+  `KILN_HOST` gives it (one language on a screen). Where the owner never
+  set the switch (`is_default`, Kiln OS v1.3.0), the printer's default
+  applies (kiln-host on the AD5X) and the line says so: "Running:
+  kiln-host (default)", "Running: Python Klipper (default)" or "On by
+  default, but running Python Klipper: <reason>".
+- **A change** asks first, with one action: "Switch to kiln-host?" (Klipper
+  restarts now; kiln-host is a test feature, and Python Klipper runs the
+  printer when it can't) or "Switch back to Python Klipper?" (Klipper
+  restarts now), button Restart Klipper, and Cancel, which (as closing the
+  dialog) puts the switch back. Restart Klipper sends
+  `machine.kiln_os.post_kiln_host` `{"enable": true|false}` (45 s timeout;
+  the agent has 30 s); Klipper restarts and the discovery after it asks
+  again. A tap while a change is on its way, or before Kiln answered,
+  puts the switch back. A refusal (`printing`, `update_running`,
+  `ifs_switching`, `printer_busy`, agent errors) is a toast "Can't switch
+  the Klipper host: <Kiln's message>" and the switch back.
+- **Greyed** while a job holds the machine (`kiln_power_locked`, as
+  Extended memory and the power rows).
+
+Code: `include/ui_settings_kiln_host.h`, `src/ui/ui_settings_kiln_host.cpp`
+(`helix::kiln_host::HostModel`; subjects `kiln_host_available`,
+`kiln_host_enabled`, `kiln_host_status`), the rows in
+`ui_xml/settings_system_overlay.xml` (`container_kiln_host`,
+`row_kiln_host`, `kiln_host_status`), callback `on_kiln_host_changed`;
+HelixScreen's browser settings page leaves the row out (set on the screen
+only).
+
+Texts in `translations/en.yml` and `ru.yml`: «Хост Klipper на Rust
+(тест)», «Работает: kiln-host», «Работает: Klipper на Python»,
+«Включено, но работает Klipper на Python: {}», «Перейти на kiln-host?»,
+«Вернуться к Klipper на Python?», «Klipper сейчас перезапустится.»,
+«Не удалось переключить хост Klipper: {}» and the rest; kiln-host,
+Klipper, Python and Rust are names.
+
+Tests: `tests/unit/test_settings_kiln_host.cpp`: Kiln's object and the
+plugin manager's host read field by field (`kiln_plugins` before
+`ad5x_plugins`, unknown hosts); the line under the switch, and in Russian
+without the English reason; the questions; nothing on another build; the
+fetch fills the subjects, Klipper's host wins over Kiln's record, no binary
+hides the row and asks Klipper nothing, an older Kiln OS hides it; a
+change asks, then posts; Cancel sends nothing and puts the switch back;
+no change before Kiln answered or while one is open; a refusal puts it
+back; on the real System page the row follows the model and Advanced
+settings, the switch asks, and it greys while a job holds the machine.
+
 ## Kiln OS updates on the screen (implemented: HelixScreen patches 0116, 0117)
 
 Settings > System > Firmware Update is HelixScreen's page for Moonraker's
@@ -994,6 +1110,53 @@ pinned. Settings > Plugins shows it:
 The Firmware Update page lists the plugins' own entries from Kiln OS's
 Moonraker component (`configured_type` `kiln_plugin`) as any other entry:
 an update when the versions differ.
+
+## The plugin list for this printer (implemented: HelixScreen patch 0126)
+
+Plugin API 1.22 (`docs/plugin-api.md` "Which printers"): `printer.ad5x_plugins`
+says how each installed and catalog plugin stands on this printer (`group`,
+`missing`, `missing_choices`, `reason`, `pending`, `uses_missing`, `legacy`,
+`declared`, and for installed plugins `devices`, `confirm`, `confirmed` and
+`parts`). The screen reads `ad5x_plugins` where Klipper has it (the AD5X, which
+also has it as `kiln_plugins`), else `kiln_plugins` (another printer, such as
+the Creator 5, has only that name), so the Plugins row shows there too.
+Settings > Plugins shows it:
+
+- AVAILABLE lists the catalog plugins that fit (`group` `fits`). Those that need
+  hardware the printer could get (`addable`) are greyed under NEEDS EXTRA
+  HARDWARE with what is missing ("needs power.relay; this printer has none").
+  A need with a choice (`requires_any`) is joined on the screen from
+  `missing_choices` as "probe.load_cell / probe.eddy", never Kiln's English
+  "or" (`missing`, read only when `missing_choices` is absent).
+- The rest (`other`) are hidden behind a "Show plugins for other printers"
+  switch (off each time the page opens; the switch itself is hidden when the
+  tab has none). Switched on, they show greyed with the reason: "made for
+  the AD5X" (`reason` `device`, the printers from the catalog entry's
+  `devices`; "made for another printer" when they name none) or "not for
+  this printer's hardware (filament.ifs)" (`hardware`). Install is greyed:
+  Kiln refuses them.
+- Rows add a "Legacy plugin" pill with its line for a plugin on the old rules
+  that nothing declares (`legacy` and not `declared`; a catalog entry with
+  `devices` or `hardware` declares it), a "Not declared for this printer" pill
+  once its owner confirmed it, "Works better with ..." (`uses_missing`), the
+  parts this printer doesn't get ("ifs.cfg only on printers with
+  filament.ifs", what a part needs taken from the catalog entry's `parts`),
+  and "Waiting for ... to be detected" (`pending`). An installed plugin
+  missing a need can't be switched on; switched on, it can go off.
+- Switching on a plugin that needs its owner's confirmation (`confirm` set,
+  not `confirmed`) shows the warning first ("This plugin doesn't say it
+  supports this printer. ..." or "Made for the AD5X. It may drive the wrong
+  pins on this printer.", the printer from the installed plugin's `devices`,
+  so a plugin installed by hand too, else the catalog entry's),
+  then 0097's root lines when it has root scripts. Several printers are
+  joined as Kiln's `made_for()` joins them, "the AD5X or the Creator 5",
+  from translated strings ("made for the {}", "{} or the {}"; Russian
+  "AD5X или Creator 5"), never with ", ". Turn on anyway sends
+  `ENABLE_PLUGIN NAME=<name> FORCE=1`, with `ROOT=1` when it has root scripts.
+
+Without these keys (a Kiln OS before 1.22) every plugin fits and the page is
+as before; on the AD5X, where every plugin fits, nothing new shows. English and
+Russian.
 
 ## Tips and problems behind Advanced settings (implemented: HelixScreen patch 0109)
 
@@ -1060,10 +1223,12 @@ page body, which only ends a name edit.
 
 ## IFS status light follows screen sleep (implemented: HelixScreen patch 0110)
 
-With Display > "light off when the screen sleeps" on, the screen sends
-`IFS_LED SLEEP=1` to Klipper when it goes to sleep and `IFS_LED SLEEP=0`
-when it wakes (only a change, and only when the printer has the `ifs`
-object). Klipper's IFS module (`klipper/extras/ifs.py`) then switches the
+With Display > Light Off With Screen on (upstream's setting since
+1.2.0-alpha.12, which replaced Kiln's own switch), the screen sends
+`IFS_LED SLEEP=1` to Klipper when the Light Off Delay after the screen
+went to sleep has passed, at the same moment upstream switches the chamber
+light off, and `IFS_LED SLEEP=0` when it wakes (only a change, and only
+when the printer has the `ifs` object; `src/application/chamber_light_sleep_wiring.cpp`). Klipper's IFS module (`klipper/ad5x/extras/ifs.py`) then switches the
 IFS status light off while the printer is idle; during a print or IFS work
 it stays on, and red always shows. No setting of its own.
 
@@ -1111,3 +1276,87 @@ within 60 s at the latest (at once when it takes the link down). Test:
 `tests/unit/test_wifi_backend_networkmanager.cpp` ("the status thread
 asks nmcli only when due": the read rule, the percent, the agreement
 between a read and the kernel's view).
+
+## No Moonraker connection step in the setup wizard (implemented: HelixScreen patch 0119, Creator 5 only)
+
+0119 is in `buildroot/patches/creator5/helixscreen/`: the AD5X's wizard is
+as before (owner, 2026-12-08). Kiln OS's Moonraker is always the printer's
+own (127.0.0.1:7125; S70helixscreen passes `--moonraker`), so on the
+Creator 5's build the wizard never shows "Printer Setup: Connection" (the
+host and port form). Upstream skipped it only when the client was already
+connected as Next was tapped; a printer whose Moonraker starts slowly (a
+Creator 5 running from a USB stick, over 10 s) showed the form after a
+quick tap. Now the step is always skipped (Next, Back and the step count
+never reach it), and a move from before it to a step after it waits while
+the client isn't connected: the screen stays, its subtitle reads "Waiting
+for the printer", Back and Next are held, and the wizard goes on by itself
+once the client connects. If the client gives up (its 60 s reconnect
+limit) or after 90 s it goes on without the printer. Tests:
+`tests/unit/test_wizard_step_logic.cpp` ("Kiln: ...", and the registry's
+Connection step skipped with `HELIX_KILN`).
+
+## AD5X features on another printer (implemented: HelixScreen patch 0120, Creator 5 only, and kiln_os)
+
+0120 is in `buildroot/patches/creator5/helixscreen/` (owner, 2026-12-08):
+on the AD5X both rows show as before, without waiting for kiln_os. Some
+shared patches are screens for what only the AD5X has. On another
+printer's image (the Creator 5) each stays hidden unless Kiln reports the
+feature at run time, and the AD5X sees what it saw before:
+
+| Feature | Shown when | On the AD5X | Elsewhere |
+|---|---|---|---|
+| Boot into recovery (0055) | always on the AD5X; on the Creator 5 `machine.kiln_os.info` lists `boot_recovery` (0120) | shown, as before | not listed: hidden, and `POST /machine/kiln_os/boot_recovery` answers 409 `not_available` |
+| Return to Flashforge firmware (0072) | always on the AD5X; on the Creator 5 the info lists `return_stock` (0120: its own subject, `kiln_return_stock_available`) | shown, as before | not listed: hidden, 409 `not_available` |
+| Extended memory (0074) | `GET /machine/kiln_os/memory`'s `available` | as before (512 MiB) | false whatever the RAM: no row, no notice, no announcement |
+| Nozzle-hit guard (0098, 0099) | Klipper has `ad5x_weight` (the AD5X's weighing board, `klipper/ad5x/ad5x.cfg`), which the nozzle-guard plugin needs | as before | no such object: no rows |
+| Hold to recalibrate touch (0089-0091) | always | as before | as on the AD5X (below) |
+
+kiln_os tells the printer by `/etc/kiln/device.json` (os-release's
+`VERSION_CODENAME` on images without it; `docs/devices.md`); `docs/api.md`,
+"Feature names". On the Creator 5 the rows of 0120 ask in the discovery sequence and when Settings > System
+opens, and stay hidden until kiln_os answers. `ad5x-touch-units` changes
+nothing off the AD5X either.
+
+The hold to recalibrate is kept on every panel: it opens the same
+calibration as Settings > Touch & Input, which upstream offers on every
+real touch panel, capacitive ones included (`supports_touch_calibration`,
+prestonbrown/helixscreen#1259), as the way out of a calibration that
+doesn't fit. It needs 10 s of one press within 8% of the screen, fires once
+per press and only after 3 s without a touch again, and the overlay has
+Cancel and reverts by itself. The parts made for the resistive panel
+(bridged lifts of up to 200 ms) don't fire on a clean capacitive reading.
+On the Creator 5's Goodix a calibration comes out near identity
+(`docs/creator5/bring-up.md`, run 9), and a wrong one (the AD5X's fit
+applied there) is what the hold gets out of. The AD5X's touch units
+(0071, 0093) are `HELIX_KILN_AD5X` only.
+
+## The HelixPrint plugin on Kiln OS (implemented: HelixScreen patches 0139, 0140 and 0141)
+
+HelixScreen's Moonraker plugin, HelixPrint, is the Kiln plugin
+`helix_print` (plugin list 1.3). Kiln OS keeps the HelixPrint features off
+that it has its own of (power-loss recovery, filament accounting, config
+editing, the zMod IFS push, .3mf conversion, signal macro renaming); the
+owner turns any of them back on in `helix_print.cfg` (the plugin's
+README, "Turning a feature back on").
+
+- 0139: Install and Uninstall (the install prompt, Settings > Advanced,
+  a greyed feature row's Install) go through Kiln's plugin commands where
+  Kiln's plugin object is there (`kiln_helix_print::managed()`: a
+  `HELIX_KILN` build, `ad5x_plugins` or `kiln_plugins` in Klipper's
+  objects): `INSTALL_PLUGIN NAME=helix_print ENABLE=1`, or
+  `ENABLE_PLUGIN NAME=helix_print` when it is installed but off; Uninstall
+  sends `DISABLE_PLUGIN NAME=helix_print`. The image ships no
+  `install.sh`, so upstream's path could only say "Install script not
+  found". Elsewhere upstream's path runs unchanged.
+- 0140: Settings > Advanced > HelixPrint Plugin shows the plugin's
+  reasons in the screen's language. The Kiln plugin reports `kiln_off`,
+  `kiln_unpacks_3mf` and `kiln_spoolman` (each with an English detail
+  after the colon for the API and the log); they are in
+  `kPluginReasonTexts` with en and ru texts.
+- 0141: Settings > Printing has no greyed Power-loss recovery row
+  ("Requires the HelixPrint plugin", Install) on a Kiln plugin host:
+  Kiln's own resume covers a power cut. The row shows only while
+  HelixPrint reports `plr` available (the owner turned it on), as its
+  working switch. The row's mode is decided when the plugin's state is
+  published, after discovery has read Klipper's objects.
+

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500" role="img" aria-label="Kiln OS">
+  <title>Kiln OS</title>
+  <rect width="100%" height="100%" fill="#2E3440"/>
+  <g transform="translate(43.00 43.00) scale(3.450)">
+    <g fill="none" stroke="#88C0D0" stroke-width="8">
+      <path d="M62.4 14.06 A46 46 0 0 1 105.94 57.6"/>
+      <path d="M105.94 62.4 A46 46 0 0 1 62.4 105.94"/>
+      <path d="M57.6 105.94 A46 46 0 0 1 14.06 62.4"/>
+      <path d="M14.06 57.6 A46 46 0 0 1 57.6 14.06"/>
+    </g>
+    <path fill="#88C0D0" d="M53.4023 88.0L37.4713 88.0L37.4713 32.0L53.4023 32.0ZM69.4138 56.9425L82.5287 88.0L65.3908 88.0L53.8046 58.1494L65.954 32.0L81.3218 32.0Z"/>
+  </g>
+</svg>

@@ -14,7 +14,7 @@ The interface plugins may rely on is in `docs/plugin-api.md`.
 | Which plugins are on | `printer_data/config/plugins.cfg` | `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, or you |
 | Moonraker parts of the enabled plugins | `printer_data/config/moonraker-plugins.conf` (generated) | Klipper and `S62moonraker`; don't edit |
 | Root's copies of the plugins' root scripts, and their boot scripts | `/data/ad5x/plugins-root/` (owned by root) | The update agent, when a plugin with root scripts is enabled, updated or disabled (`docs/plugin-root-hooks.md`) |
-| Plugin manager | `klipper/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` | System updates |
+| Plugin manager | `klipper/common/extras/ad5x_plugins.py`, `[ad5x_plugins]` in `ad5x.cfg` (other printers: `[kiln_plugins]` in Kiln's core `kiln.cfg`, `docs/creator5/plugins.md`) | System updates |
 
 `printer_data/config` is `/home/klipper/printer_data/config`, the same as
 `/data/ad5x/printer_data/config`.
@@ -133,6 +133,11 @@ anything on the printer. The details, for plugin authors too, are in
 `docs/plugin-root-hooks.md`; the log is
 `/data/ad5x/kiln-log/plugins-root.log`.
 
+On a printer other than the AD5X, root scripts run where its image has the
+root agent's device mode (`docs/devices.md`, "Root agent"; today the
+Neptune 4 Max, `docs/neptune4max/updates.md`). Without it, `ROOT=1` is
+refused at once ("no root update agent here").
+
 ## How they are loaded
 
 `ad5x.cfg` (read-only, in the image) ends with:
@@ -158,7 +163,7 @@ fix the cause or `DISABLE_PLUGIN`.
 
 The file is generated next to `plugins.cfg` (don't edit it). Klipper
 writes it just before it reads its config, at every start, `RESTART`
-and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/klipper-fork-diff.md`),
+and `FIRMWARE_RESTART` (host Klipper patch 0009, `docs/ad5x/klipper-fork-diff.md`),
 so hand edits of `plugins.cfg` apply at the next restart as before, also
 after a start that stopped with a config error. It is also written when
 plugins are switched, installed or updated, and by `S61klipper` before
@@ -303,7 +308,7 @@ touched; delete it and reboot to get the default again.
 
 | Plugin | Default | What |
 |---|---|---|
-| `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, pause at layer, ... (`docs/zmod-compat.md`) |
+| `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, ... (`docs/zmod-compat.md`) |
 | `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and `PRINT_START` skips its purge at the box |
 | `bambufy-compat` | off (on when migrating from a zMod with Bambufy) | Bambufy profiles: `_NOPOOP`, `_M106`; needs `zmod-compat` |
 | `recommend` | off (also after zMod; probe speed moves the Z offset) | zMod's recommended probing, mesh and corner values |
@@ -313,7 +318,8 @@ Each has a `README.md` in its directory.
 
 ## Plugins and kiln-host
 
-With the opt-in Rust Klipper host switched on (docs/kiln-host.md), every
+With the Rust Klipper host on (docs/kiln-host.md; on by default on the
+AD5X from v1.3.0), every
 plugin that runs must be able to run there, or the printer starts Python
 klippy and says which plugin kept it there and why
 (`printer.ad5x_plugins.host_reason`). Macros and Moonraker parts run on
@@ -348,7 +354,11 @@ They are listed in the image's catalog (`klipper/plugin-catalog.json`,
 `/usr/share/ad5x/plugin-catalog.json`), which `INSTALL_PLUGIN` and
 HelixScreen's Settings > Plugins offer, and each release is tested with
 them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
-starting with all of them enabled.
+starting with all of them enabled. A plugin's own test that is wrong at
+one pinned release, while the plugin itself works, can be skipped at that
+exact commit only, with its reason (`tools/plugin_test_skips.py`); the
+skip ends when the pin moves. Today: LaneTag v0.14.0's
+`tests/test_flsun_platform.py` (fixed upstream after the tag).
 
 ### Plugin list updates
 
@@ -358,12 +368,29 @@ printer fetches it from GitHub with `UPDATE_PLUGIN_CATALOG`: Check for
 updates on the touch screen runs it, and so does Moonraker's update check
 (refresh in Fluidd or Mainsail, and Moonraker's own daily check, which it
 skips during a print). A fetch only changes what is offered: nothing
-installs or updates by itself.
+installs or updates by itself. `UPDATE_PLUGIN_CATALOG`, `INSTALL_PLUGIN`
+and `UPDATE_PLUGIN` are refused while a print is printing or paused
+("Plugins can't be checked for updates / installed / updated during a
+print (try again once it has ended)"): their end reads every plugin
+folder in Klipper's own loop, which could hold up the print's moves. A
+refresh in Fluidd or Mainsail during a print shows that message as the
+check's error.
 
 - **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
-  catalog names (`"1.2"`): a 1.2 printer only ever takes a 1.2 list, the
-  one tested with 1.2 builds.
+  catalog names (`"1.2"` on v1.2.x, `"1.3"` from v1.3.0-rc3): a 1.2
+  printer only ever takes a 1.2 list, the one tested with 1.2 builds. The
+  1.3 list's entries say which printers each plugin is for (`devices`,
+  `hardware`; docs/plugin-api.md "Which printers"), which v1.2.x would
+  ignore. Each entry fits at least one printer it names (a feature the
+  printer finds at start, such as the Neptune 4 Max's Eddy, may still be
+  undetected; `tools/test_plugin_catalog.py`). The AD5X leaves out an
+  entry whose `devices` names other printers only (kiln-eddy, for the
+  Neptune 4 Max): the touch screen, Fluidd and Mainsail don't list it,
+  `INSTALL_PLUGIN` refuses it ("Plugin kiln-eddy is made for the Neptune 4
+  Max; the AD5X doesn't offer it") and it shows no update. Every other
+  entry is on the AD5X as before. Other printers list every entry, sorted
+  by whether it fits.
 - **Signed.** RSA (3072 bits) PKCS#1 v1.5 with SHA-256, by Kiln OS's
   catalog key; the printer has the public key
   (`/usr/share/ad5x/catalog-key.json`, `klipper/catalog-key.json`). A list
@@ -445,7 +472,8 @@ with their author's name; in `printer.ad5x_plugins` they have
 |---|---|---|---|
 | `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags. Keep Kiln's `[save_variables]` file (`variables.cfg`): Happy Hare saves its calibration there too. Its messages name `mmu_vars.cfg`, but pointing `[save_variables]` at that file takes Kiln's saved Z offset, bed centre and Z mode with it (Klipper start warns about it since v1.2.1) |
 | `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
-| `ff_nfc` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); root part: a USB watcher; conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `lanetag_klipper` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); no root part on Kiln OS since v0.12.2 (it runs as user `klipper`; v0.11 to v0.12.1 had a USB watcher, and `NFC_STATUS` says how to remove root's old copy); conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `ff_nfc` | DIEHARDave | the same repository | LaneTag for Klipper's old name, kept so installs named `ff_nfc` get the current release (v0.12.1 or later), which moves its own folder to `lanetag_klipper` at the next Klipper start (plugins.cfg and `[ff_nfc]` in local.cfg with it). From v0.12.2 there is no root part to move: if the old one was on (`ROOT=1`), `DISABLE_PLUGIN NAME=ff_nfc` removes root's copy and its boot script. The entry goes once those installs have moved |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |
 | `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.3); follows its release tags |
 | `aux-fan` | djvalic (Kiln OS); wiring and config by VoronKor (zMod, [discussion #197](https://github.com/ghzserg/zmod/discussions/197#discussioncomment-15126286)), idea from twitchingLeg | [ad5x-aux-fan](https://github.com/djvalic/ad5x-aux-fan) | An aux part cooling fan, the AD5M Pro's side fan, on the mainboard's 4-pin PLA_FAN header (`PB7`, no board modification): `[fan_generic chamber_fan]` with 1 kHz hardware PWM and off under 30% (the fan won't start lower), slicer `M106 P2`/`P101` (Kiln's `M106` routes them to it), `AUX_FAN SPEED=0-100`, the touch screen's aux fan (patch 0115); mount by Joel Whitington ([Printables 1495326](https://www.printables.com/model/1495326)) (plugin API 1.15); follows its default branch |
@@ -500,7 +528,7 @@ install whose origin is any other repository is left as it is.
 
 ### Getting a plugin listed
 
-Ask on GitHub (an issue on [kiln-os](https://github.com/djvalic/kiln-os))
+Ask on GitHub (an issue on [kiln-os](https://github.com/kilnos-labs/kiln-os))
 or in #plugin-dev on the Kiln OS Discord. A listed plugin:
 
 - **stays in your own repository.** Kiln OS doesn't host copies. Public
@@ -522,7 +550,51 @@ or in #plugin-dev on the Kiln OS Discord. A listed plugin:
   such as one that keeps a web interface the plugin installs up to date;
 - runs as root only through `root/` scripts (`docs/plugin-root-hooks.md`),
   and its `uninstall.sh` undoes what `install.sh` did;
-- fetches git submodules over https only (plugin API 1.7).
+- fetches git submodules over https only (plugin API 1.7);
+- builds every program it ships from source ("Programs built from source"
+  below).
+
+#### Programs built from source
+
+This applies to every listed plugin, Kiln's own included. A plugin may ship
+compiled files (programs, libraries, WebAssembly) in its repository, as
+long as anyone can make them again from source:
+
+- **a `SOURCES` file** in the same folder or a folder above it, saying for
+  each compiled file what it is built from: the upstream source (its URL,
+  or "this repository"), the exact version, tag or commit, the plugin's
+  own patches (kept in the repository, with their checksums), the
+  compiler and the build options;
+- **a build script** in the repository (`tools/build_*.sh`, `build*` or a
+  `Makefile`) that makes them from that source for the printer;
+- your changes to someone else's program published, as patches in the
+  repository or as a public fork at a named commit.
+
+A file the upstream project builds and publishes itself (a release asset, an
+npm package, a file in its repository) may be taken unchanged instead: then
+`SOURCES` names that release, its version and the file's checksum, the
+upstream source it is built from, and the build script fetches exactly that
+release. A changed copy is never "upstream's own build": changes mean
+building it yourself.
+
+Why:
+- A binary nobody can rebuild can't be reviewed: the catalog pins a plugin
+  so that everyone gets exactly the code that was looked at, and that only
+  means something when the code can be seen.
+- It can't be fixed by anyone but its author: a security fix in the
+  upstream program, a new compiler, or a new printer with another CPU
+  (Kiln OS runs on the AD5X, the Neptune 4 Max and the Creator 5, with
+  MIPS and ARM processors) needs a rebuild.
+- Licences such as the GPL require the source to be available with the
+  binary.
+- Kiln OS holds itself to the same rule: its own programs (kiln-host,
+  ffmpeg in kiln-timelapse, tailscaled in the Tailscale plugin, microspool)
+  are built from pinned source.
+
+`tools/check_plugin.py` refuses a compiled file with no `SOURCES` file
+next to it or above it, and compiled files with no build script; what
+`SOURCES` says is checked when the plugin is reviewed. Data files (models,
+fonts, test vectors) are not compiled files.
 
 The catalog entry:
 
@@ -542,6 +614,13 @@ The catalog entry:
 `follow` is optional (the default branch when left out; a branch name, or
 `"tags"`). The build refuses a community entry without `commit` and
 `author`, or on a host not on the list (`tools/test_plugin_catalog.py`).
+
+`"name_optional": true` (build only; printers ignore the key) lets the
+plugin's `plugin.json` leave out `"name"`: `tools/check_plugin.py` then
+passes it for that entry (by folder name, or by repository for every
+entry of it). Only for a plugin that moves its own folder under a new
+name, like LaneTag (`ff_nfc` -> `lanetag_klipper`); every other plugin
+names itself.
 
 ## Writing a plugin
 

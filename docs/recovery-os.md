@@ -20,7 +20,7 @@ printer: it installs every Kiln OS update. Background on the slots and the boot 
   start-up. The userspace also runs on our 6.6 (see "Our kernel" below),
   which Kiln's own U-Boot starts from p1 once the main OS has put it there.
   `S06ad5x-modules` is installed unchanged
-  from `package/ad5x-system`: `ad5x-vendor ensure` (the printer's own vendor
+  from the main OS's packages (`kiln-system`, `flashforge-x2600`, `ad5x-system`): `ad5x-vendor ensure` (the printer's own vendor
   files in `/data/ad5x/vendor`, filled from the saved stock system or a stock
   slot when missing; `docs/install.md`, "Vendor files"), then utils and
   `gpio_backlight` first, stock's `driver_default_init_script.sh`,
@@ -81,7 +81,7 @@ writes: here they always run.
 ## Updates (SWUpdate)
 
 SWUpdate 2025.05 (Buildroot package), configured in
-`package/ad5x-recovery/swupdate/swupdate.config`. It runs as a "single copy"
+`package/kiln-recovery/swupdate/swupdate.config`. It runs as a "single copy"
 rescue-system updater that writes the *other* slot (B):
 
 - **Unsigned by default, signing optional.** Every artifact carries a
@@ -90,10 +90,16 @@ rescue-system updater that writes the *other* slot (B):
   also requires an RSA PKCS#1.5 signature with SHA-256 over
   `sw-description`, checked with mbedTLS against `/etc/swupdate/public.pem`.
   `hardware-compatibility` `"1.0"` is checked against `/etc/hwrevision`
-  (`ad5x 1.0`).
+  (`ad5x 1.0`). Since device names, everything SWUpdate installs is in an
+  `ad5x = { ... }` section (the board, the first word of `/etc/hwrevision`)
+  and `kiln_device = "ad5x";` names the printer: another printer's package
+  has no section for this board and SWUpdate refuses it, and
+  `ad5x-swu-apply` refuses it before SWUpdate with "this update is for X,
+  this printer is ad5x" (`lib/kiln-package.sh`; a package that names none,
+  every one before, is the AD5X's; [devices.md](devices.md)).
 - **Handlers.** `raw` writes `/dev/disk/by-partlabel/rootfs2` and `kernel2`,
   and `shellscript` runs `ad5x-slot-b.sh` (in the .swu; source in
-  `package/ad5x-recovery/swupdate/`).
+  `package/kiln-recovery/swupdate/`, `package/flashforge-x2600-recovery/swupdate/`).
 - **Order** (SWUpdate's, images not `installed-directly`): the whole .swu is
   first unpacked and each artifact's sha256 is checked. It is unpacked into
   `/data/ad5x/swupdate-tmp` on the data partition (SWUpdate's `TMPDIR`; a
@@ -179,7 +185,7 @@ on (`AD5X_SWU_SIGNED=1`, "Open update mode" below; `docs/update-signing.md`).
   256 signature bytes (`corelib/swupdate_rsa_verify_mbedtls.c`), so a 4096-bit
   signature fails as "Compatible SW not found". `make_swu.sh` checks this.
   **Never commit it.** `make_swu.sh` refuses a key path inside the repo.
-- **Public key in the recovery image** (`board/ad5x-recovery/post-build.sh`,
+- **Public key in the recovery image** (`board/common/recovery/post-build.sh`,
   only with `AD5X_SWU_SIGNED=1`): `AD5X_SWU_PUBKEY` if set, else `~/.config/ad5x/swupdate-public.pem`, else
   derived from the private key (`AD5X_SWU_KEY` or its default path).
   With signing on but none of these, the image is built with no key and
@@ -259,7 +265,7 @@ A printer on stock firmware is installed with the installer instead
 (`docs/install.md`: USB stick or SSH; it writes both slots and saves stock).
 The steps below are the manual way used on the first unit.
 
-Prerequisites: a full eMMC backup on the laptop (done, `docs/emmc-backup.md`),
+Prerequisites: a full eMMC backup on the laptop (done, `docs/ad5x/emmc-backup.md`),
 and the main OS running in slot B. Slot A currently holds stock.
 
 1. **Save stock first** (from the main OS in slot B, slot A idle):
@@ -304,7 +310,7 @@ means a manual write, so do that only with the backup from step 2 in hand.
 
 Nothing is written blind. The steps below read first, make a backup, and
 only then (if at all) write. Nothing here is tested on hardware, and the
-restore from a backup in `docs/emmc-backup.md` is untested too.
+restore from a backup in `docs/ad5x/emmc-backup.md` is untested too.
 
 **1. Triage (read only).** Run these on the printer and note the output:
 
@@ -316,7 +322,7 @@ ls -l /data/ad5x/stock                     # saved stock system (rootfs.squashfs
 ```
 
 **2. Back up the eMMC first.** Copy the whole eMMC to a stick or the laptop
-as described in `docs/emmc-backup.md`. Check the copy before going on. The
+as described in `docs/ad5x/emmc-backup.md`. Check the copy before going on. The
 installer's stick backup covers only the first MiB and partitions p1 to p6,
 so take the full image when you can.
 
@@ -346,7 +352,7 @@ The recovery OS travels with the main OS (since v0.0.5). Each main image
 carries the recovery image of the same release in `/usr/share/ad5x/recovery`
 (`rootfs.squashfs`, `.sha256`, and `rootfs.id`, the recovery's content ID);
 the build makes the recovery OS first and puts it into the main image
-(`board/ad5x/post-build.sh`, `AD5X_RECOVERY_IMAGE`; `tools/release.sh`
+(`board/common/post-build.sh`, `AD5X_RECOVERY_IMAGE`; `tools/release.sh`
 refuses a main image that carries another one).
 
 After a complete start (boot flag back on slot B), `S99ad5x-update-recovery`
@@ -358,7 +364,11 @@ the same as slot B's (which `--install-recovery` copies there; with Kiln's
 boot loader the main OS's own 6.6 instead, also into p3, "Our kernel"
 below): a copy cut
 short or an older kernel. Log: `/data/ad5x/recovery/update.log`.
-`/data/ad5x/recovery-update.disable` turns it off.
+`/data/ad5x/recovery-update.disable` turns it off. One run at a time
+(with `S99ad5x-install-recovery`: `flock` on `/run/ad5x/slot-a.lock`,
+held from reading slot A's ID to the end of the write); a second run
+waits for the first in the background and reads slot A's ID again after
+it (`docs/boot-slots.md`, "Boot confirmation").
 
 The recovery OS carries its release's images of Kiln's own boot loader
 (`/usr/share/ad5x/bootloader`), but a new recovery OS in slot A never
@@ -605,7 +615,7 @@ the network, and the web upload.
 
 LVGL v9 program on the panel (`/dev/fb0`, 800x480, 32 bpp) with the
 TSC2007 touch screen (evdev, found by its name `TSC2007 Touchscreen`).
-Source in `recovery-ui/`, Buildroot package `package/ad5x-recovery-ui`
+Source in `recovery-ui/`, Buildroot package `package/kiln-recovery-ui`
 (LVGL 9.5.0 sources from `package/ad5x-lvgl`, release tarball with
 sha256), on in `ad5x_recovery_defconfig`, started by `S80ad5x-recovery-ui`.
 Dark theme in the brand's Nord colours (`docs/brand`, as the boot logos and
@@ -613,6 +623,21 @@ install screens),
 Noto Sans (subset embedded, `recovery-ui/fonts/`, OFL: Latin-1, the whole
 Russian alphabet and every other character of the string table), buttons at least
 60 px high.
+Other screen sizes: the UI takes the framebuffer's size (and turns it as
+the panel file says) and lays its screens out from the 800x480 ones,
+scaled by the smaller of width/800 and height/480 (`S()` in `src/ui.c`).
+At 800x480 every length is as written, so the AD5X's screens stay the
+same pixel for pixel (`tools/test_recovery_sizes.sh BASE_REF`). On a
+smaller screen (the FLSUN T1's 480x272) text stays at least 70 % of its
+size and 12 px, buttons, rows and tabs at least 44 px high, checkboxes
+and the switch take taps 44 px around, page bodies, cards and dialogs
+scroll where they don't fit, and a button's words too long for it end in
+"...". A larger screen (the V400's 1024x600) scales everything up. Touch:
+LVGL spreads the calibrated range over the whole screen, whatever its
+size; a panel file with `touch_name` but no `touch` range uses the
+device's own range (`src/main.c`). Screenshots at a size:
+`sim/run-sim.sh build/headless/ad5x-recovery-ui --size 480x272 --shots DIR`
+(`--size` for the SDL window too).
 Language: the touch screen's, read from the `language` key of HelixScreen's
 `settings.json` (`src/lang.c`): English or Russian, as on the touch screen.
 Any other code, such as one saved before Kiln OS left out its other
@@ -730,7 +755,14 @@ environment (for example `AD5X_RUI_CMD_BACKUP='ad5x-backup --no-boot
 ### Our kernel (6.6)
 
 The recovery OS boots whatever kernel p1 holds. On Flashforge's SPL that
-is the stock kernel, and it stays so. Its userspace also runs on our 6.6
+is the stock kernel, and it stays so, unless the image carries our 6.6
+(`BR2_PACKAGE_AD5X_KERNEL66`, the Creator 5's): then `S00ad5x-recovery-kernel`
+(`flashforge-x2600-recovery`) chainloads it from the stock kernel first
+thing, with what the printer's `device.toml` adds to the command line
+(`[boot.kernel] chainload_cmdline`). When that start stays on the stock
+kernel, it goes on there, or, with `[boot.vendor_kernel] runs_recovery_os
+= false` (the Creator 5: no screen, touch or network on it), restarts into
+slot B (`docs/creator5/recovery-os.md`). Its userspace also runs on our 6.6
 (`kernel-ingenic66/`): on a printer with Kiln's own boot loader (Kiln's
 SPL in the first MiB), the main OS puts its own 6.6
 (`/usr/lib/ad5x/kernel66/xImage`, the same file U-Boot starts the main OS
@@ -762,7 +794,7 @@ anything but `uname -r` 5.10.*), as the main OS does:
 | Wi-Fi (`S42ad5x-wifi`, shared) | `8821cu` (`power_on=PB07`) | rtw88 with its firmware and `regulatory.db` built in; same script, same `wlan0`. Power saving is turned off with `iw`, now in the recovery image too (issue #37) |
 
 The framebuffer is 32 bpp on 6.6 (`panel-kx070.c`: `.bpp = 32`; stride
-3200 since `patches/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
+3200 since `kernel-ingenic66/patches/shared/0003`), the depth the UI is built for (`LV_COLOR_DEPTH
 32` in `recovery-ui/lv_conf.h`). Mainline 7.3 (16 bpp, RGB565) is not a
 target for the recovery OS: `S07ad5x-board` draws no logo there (backlight
 on only) and the UI would not match the framebuffer.
@@ -777,7 +809,7 @@ and `chainload.ko`). For the recovery image to carry its own copy:
    `..._KDIR510`). The package selects `BR2_PACKAGE_WIRELESS_REGDB`
    (`regulatory.db` is built into the kernel). The kernel is then built a
    second time, in `output-recovery`.
-2. `board/ad5x-recovery/post-image.sh` puts it next to the image as
+2. `board/flashforge-x2600-recovery/post-image.sh` puts it next to the image as
    `xImage-6.6` (and in `IMAGES.txt`) whenever the image has it; nothing
    else changes. The image grows by the kernel (about 6 MB, well inside the
    100 MiB slot), and the main image grows by the same, since it carries
@@ -841,7 +873,7 @@ boot flag changes; a corrupted file is refused with the flag unchanged.
 `tools/make_swu.sh` builds unsigned files; `--sign` signs.
 
 Signed mode (optional): set `BR2_PACKAGE_SWUPDATE_CONFIG` to
-`package/ad5x-recovery/swupdate/swupdate-signed.config` and build the recovery
+`package/kiln-recovery/swupdate/swupdate-signed.config` and build the recovery
 image with `AD5X_SWU_SIGNED=1` (public key from `AD5X_SWU_PUBKEY` or
 `~/.config/ad5x/swupdate-public.pem`); then `make_swu.sh --sign`.
 
@@ -864,8 +896,12 @@ the touch UI, `ad5x-swu-apply FILE.zip`, and the main OS's `ad5x-update
 FILE.zip`. `ad5x-zip-to-swu` unpacks it under `/data/ad5x/update/.work`,
 checks `SHA256SUMS`, and packs the same `sw-description` (shared generator
 `swupdate/mk-sw-description.sh`) and install script a laptop-built `.swu`
-has, so both formats install the same way. Needs BusyBox `cpio -o`
-(`board/ad5x-recovery/busybox.fragment`).
+has, so both formats install the same way. A zip without `device.txt`
+(every one made before it, up to v1.2.2) is the AD5X's. Any failure ends
+with a `zip-to-swu: FAILED ...` line, and `.work` is removed however the
+conversion ends; one cut short by a power loss is removed at the next
+start (`ad5x-recovery-auto`) or update staged (`ad5x-update`). Needs
+BusyBox `cpio -o` (`board/common/recovery/busybox.fragment`).
 
 ## Install log (the developer's printer, 2026-10-16)
 
