@@ -8,17 +8,28 @@
 # creator5_nozzle_floor checks Z): a move whose path enters the docks' area
 # is refused with Klipper's "Move out of range" error, unless the tool
 # change runs it (creator5_toolchange's plan, which TOOL_RECOVER's park
-# also runs). The path counts, not only the end: X 300 Y 10 to X 300 Y 255
-# runs past every dock and is refused too.
+# also runs). The path counts, not only the end: X 250 Y 10 to X 262 Y 250
+# cuts across the docked tools and is refused too.
 #
 #   [creator5_dock_zone]
-#   #keep_out: 256, 30, 400, 250
-#       # x_min, y_min, x_max, y_max (toolhead mm): the area. Its edges are
-#       # outside it, so the purge spot at Y 250 and the docks' lane at
+#   #keep_out:
+#   #  256, -10, 400, 250
+#   #  276, 240, 400, 270
+#       # the area: boxes, one per line, x_min, y_min, x_max, y_max
+#       # (toolhead mm); a point inside any of them is in it. Edges are
+#       # outside, so the purge spot (X 274, Y 250) and the docks' lane at
 #       # X 250 stay reachable. Past X 256 a moving head clips a docked
 #       # nozzle (OpenCreator's note); the head comes within a few mm of
 #       # the docked T3 at the purge spot's Y 250 (checked on the printer
-#       # 12-19). The same area as [kiln_nozzle_wipe] keep_out (print.cfg).
+#       # 12-19), a tool's +Y latch lever included. The docks are
+#       # identical, so the docked T0 reaches at most as far toward the
+#       # front (to about Y 13), with the dock wall's front step beyond
+#       # it: the first box runs past Y's position_min (-5); nothing of
+#       # Kiln's goes there. The second is the corner behind the purge
+#       # spot: the wall steps forward past T3, and a held tool reaches it
+#       # past about X 276 (stock purged at X 273-275); it starts below Y
+#       # 250 so the two overlap and no edge runs between them. The same
+#       # boxes as [kiln_nozzle_wipe] keep_out (print.cfg).
 #   #exit_speed: 20
 #       # mm/s: the one move allowed from inside the area outside a tool
 #       # change, straight out along -X (Y unchanged), as the tool change
@@ -47,6 +58,12 @@
 import logging
 
 EPS = 0.000001
+DEFAULT_KEEP_OUT = "256, -10, 400, 250\n276, 240, 400, 270"
+
+
+def _in_box(p, b):
+    return (b[0] + EPS < p[0] < b[2] - EPS
+            and b[1] + EPS < p[1] < b[3] - EPS)
 
 
 def _clip(p0, p1, box):
@@ -78,12 +95,27 @@ def _clip(p0, p1, box):
 class DockZone:
     def __init__(self, config):
         self.printer = config.get_printer()
-        box = config.getfloatlist('keep_out', (256., 30., 400., 250.),
-                                  count=4)
-        if box[0] >= box[2] or box[1] >= box[3]:
-            raise config.error("creator5_dock_zone: keep_out is x_min,"
-                               " y_min, x_max, y_max with min < max")
-        self.box = tuple(box)
+        self.boxes = []
+        for line in config.get('keep_out', DEFAULT_KEEP_OUT).splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                box = tuple(float(v) for v in line.split(','))
+            except ValueError:
+                box = ()
+            if len(box) != 4 or box[0] >= box[2] or box[1] >= box[3]:
+                raise config.error(
+                    "creator5_dock_zone: keep_out '%s' is not x_min, y_min,"
+                    " x_max, y_max with min < max (one box per line)"
+                    % (line,))
+            self.boxes.append(box)
+        if not self.boxes:
+            raise config.error("creator5_dock_zone: keep_out has no box")
+        self.boxes = tuple(self.boxes)
+        # The area's front edge along X: the docks' lane, G28 Y and the
+        # Y-unhomed rule keep to it
+        self.x_min = min(b[0] for b in self.boxes)
         self.exit_speed = config.getfloat('exit_speed', 20., above=0.,
                                           maxval=100.)
         self.depth = 0          # tool change moves running (nested)
@@ -109,11 +141,11 @@ class DockZone:
                 "creator5_dock_zone: kinematics without axis limits")
         tc = self.printer.lookup_object('creator5_toolchange', None)
         lane = getattr(tc, 'approach_x', None)
-        if lane is not None and lane > self.box[0] + EPS:
+        if lane is not None and lane > self.x_min + EPS:
             raise self.printer.config_error(
                 "creator5_dock_zone: [creator5_toolchange] approach_x %.1f"
                 " is inside the docks' area (keep_out x_min %.1f): the"
-                " docks' lane must be in front of it" % (lane, self.box[0]))
+                " docks' lane must be in front of it" % (lane, self.x_min))
         self.kin = kin
         # X's travel end: a homing move's made-up start lies past it
         rails = getattr(kin, 'rails', None)
@@ -130,12 +162,12 @@ class DockZone:
                                     " head may be in a tool dock): G28 X"
                                     " first")
             x = self.printer.lookup_object('toolhead').get_position()[0]
-            if x > self.box[0] + EPS:
+            if x > self.x_min + EPS:
                 self._refuse_homing(
                     "G28 Y with the head at X %.3f, past X %g: Y homes"
                     " along the tool docks. Move to X %g or less first (from"
-                    " a dock: straight along -X)" % (x, self.box[0],
-                                                     self.box[0]))
+                    " a dock: straight along -X)" % (x, self.x_min,
+                                                     self.x_min))
         self.homing = True
 
     def _home_end(self, *args):
@@ -161,8 +193,11 @@ class DockZone:
         return Allow()
 
     def inside(self, x, y):
-        b = self.box
-        return b[0] + EPS < x < b[2] - EPS and b[1] + EPS < y < b[3] - EPS
+        return any(_in_box((x, y), b) for b in self.boxes)
+
+    def describe(self):
+        return "; ".join("X %g to %g, Y %g to %g" % (b[0], b[2], b[1], b[3])
+                         for b in self.boxes)
 
     def covers(self, docks):
         """None when every dock (xs, ys) is inside the area, else why not"""
@@ -170,8 +205,8 @@ class DockZone:
         for n, (x, y) in enumerate(zip(xs, ys)):
             if not self.inside(x, y):
                 return ("T%d's dock (X %.1f, Y %.1f) is outside"
-                        " [creator5_dock_zone] keep_out %s"
-                        % (n, x, y, ", ".join("%g" % v for v in self.box)))
+                        " [creator5_dock_zone] keep_out (%s)"
+                        % (n, x, y, self.describe()))
         return None
 
     def _homed(self, axis):
@@ -196,7 +231,6 @@ class DockZone:
         if (self.homing and abs(dy) < EPS and dx < 0.
                 and p0[0] > self.x_end + EPS):
             return      # X homing's first move, from its made-up start
-        b = self.box
         x_homed, y_homed = self._homed(0), self._homed(1)
         if not x_homed:
             if abs(dy) >= EPS:
@@ -204,27 +238,29 @@ class DockZone:
                              " head may be in a tool dock)")
             return                      # Klipper refuses the X move itself
         if not y_homed:
-            if abs(dx) >= EPS and max(p0[0], p1[0]) > b[0] + EPS:
+            if abs(dx) >= EPS and max(p0[0], p1[0]) > self.x_min + EPS:
                 self._refuse(move, "X %.3f with Y unhomed: past X %g are"
-                             " the tool docks" % (p1[0], b[0]))
+                             " the tool docks" % (p1[0], self.x_min))
             return
-        if not _clip(p0, p1, b):
+        if not any(_clip(p0, p1, b) for b in self.boxes):
             return
-        if self.inside(p0[0], p0[1]) and abs(dy) < EPS and dx < 0.:
-            # Straight out of a dock along X, slowly
+        if (self.inside(p0[0], p0[1]) and abs(dy) < EPS and dx < 0.
+                and not any(_clip(p0, p1, b) for b in self.boxes
+                            if not _in_box(p0, b))):
+            # Straight out of a dock along X, slowly; through no box the
+            # head did not start in
             move.limit_speed(self.exit_speed, move.accel)
             return
         self._refuse(move, "X %.3f Y %.3f to X %.3f Y %.3f enters the tool"
-                     " docks' area (X %g-%g, Y %g-%g); only a tool change"
-                     " goes there" % (p0[0], p0[1], p1[0], p1[1],
-                                      b[0], b[2], b[1], b[3]))
+                     " docks' area (%s); only a tool change goes there"
+                     % (p0[0], p0[1], p1[0], p1[1], self.describe()))
 
     def _check_move(self, move):
         self._check(move)
         self._orig_check_move(move)
 
     def get_status(self, eventtime=None):
-        return {'keep_out': list(self.box),
+        return {'keep_out': [list(b) for b in self.boxes],
                 'tool_change': self.depth > 0,
                 'refused': self.refused,
                 'last_refused': self.last_refused}

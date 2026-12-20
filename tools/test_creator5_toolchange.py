@@ -273,7 +273,7 @@ class ZoneConfig:
     def get_printer(self):
         return self.printer
 
-    def getfloatlist(self, name, default, count=None):
+    def get(self, name, default):
         return default
 
     def getfloat(self, name, default, **kw):
@@ -973,10 +973,10 @@ err = run(p, "SELECT_TOOL", T="1")
 check("dock zone: no [creator5_dock_zone], no tool change (%s)" % (err,),
       err and "no [creator5_dock_zone]" in err and nothing_moved(p))
 p, mod = make({'enable': True, 'dry_run': False,
-               'dock_y': "55.6661, 105.36, 155.4572, 252"})
+               'dock_y': "55.6661, 105.36, 155.4572, 275"})
 err = run(p, "SELECT_TOOL", T="1")
 check("dock zone: a dock outside the area, no tool change (%s)" % (err,),
-      err and "T3's dock (X 297.3, Y 252.0) is outside" in err
+      err and "T3's dock (X 297.3, Y 275.0) is outside" in err
       and nothing_moved(p))
 
 # --- TOOLS_PID_CALIBRATE ---------------------------------------------------

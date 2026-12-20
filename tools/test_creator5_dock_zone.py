@@ -46,13 +46,8 @@ class Config:
     def get_printer(self):
         return self.printer
 
-    def getfloatlist(self, name, default, count=None):
-        if name not in self.opts:
-            return default
-        vals = [float(v) for v in self.opts[name].split(',')]
-        if count is not None and len(vals) != count:
-            raise ConfigError("%s: %d values" % (name, count))
-        return vals
+    def get(self, name, default):
+        return self.opts.get(name, default)
 
     def getfloat(self, name, default, above=None, maxval=None):
         v = float(self.opts.get(name, default))
@@ -156,13 +151,14 @@ DOCK_Y = [55.6661, 105.36, 155.4572, 205.1493]
 
 # --- The area --------------------------------------------------------------
 p, zone = make()
-check("default area: X 256-400, Y 30-250", zone.box == (256., 30., 400.,
-                                                         250.))
+check("default area: X 256-400 Y -10-250, and X 276-400 Y 240-270",
+      zone.boxes == ((256., -10., 400., 250.), (276., 240., 400., 270.))
+      and zone.x_min == 256.)
 check("every measured dock inside it",
       zone.covers((DOCK_X, DOCK_Y)) is None)
-err = zone.covers((DOCK_X, DOCK_Y[:3] + [251.]))
+err = zone.covers((DOCK_X, DOCK_Y[:3] + [275.]))
 check("a dock outside it: named (%s)" % (err,),
-      err and err.startswith("T3's dock (X 297.3, Y 251.0) is outside"))
+      err and err.startswith("T3's dock (X 297.3, Y 275.0) is outside"))
 
 ok = [((100., 100.), (250., 250.), "over the plate"),
       ((150., 100.), (250., 100.), "out to the docks' lane at X 250"),
@@ -170,17 +166,28 @@ ok = [((100., 100.), (250., 250.), "over the plate"),
       ((250., 250.), (274., 250.), "in to the purge spot along Y 250"),
       ((274., 250.), (274., 255.), "the purge spot's Y offset (250-255)"),
       ((274., 255.), (250., 255.), "out of the purge spot"),
-      ((300., 10.), (300., 29.), "behind the area, Y < 30"),
-      ((256., 100.), (256., 200.), "along its X edge")]
+      ((250., -5.), (250., 255.), "the whole lane"),
+      ((256., -5.), (256., 255.), "along its X edge, end to end"),
+      ((256., 100.), (256., 200.), "along its X edge"),
+      ((274., 250.), (274., 260.), "up from the purge spot to Y's maximum"),
+      ((276., 250.), (276., 260.), "along the back box's X edge")]
 for a, b, what in ok:
     err = move(p, a, b)
     check("allowed: %s (%s)" % (what, err), err is None)
 bad = [((150., 105.36), (297., 105.36), "into T1's dock"),
-       ((300., 10.), (300., 255.), "past every dock, both ends outside"),
+       ((262., -20.), (262., 255.), "past every dock, both ends outside"),
+       ((250., 10.), (300., 10.), "the front strip, before T0"),
+       ((250., -5.), (262., -5.), "the front strip at Y's minimum"),
+       ((300., 10.), (300., 29.), "within the front strip"),
        ((250., 100.), (270., 100.), "just past X 256"),
        ((274., 255.), (274., 249.), "down from the purge spot toward T3"),
        ((200., 0.), (310., 140.), "a diagonal through the area"),
-       ((250., 250.), (274., 249.99), "a purge spot 0.01 mm into it")]
+       ((250., 250.), (274., 249.99), "a purge spot 0.01 mm into it"),
+       ((274., 255.), (290., 255.), "on from the purge spot into the back"
+        " step"),
+       ((250., 250.), (300., 250.), "along Y 250 past the purge spot (the"
+        " boxes overlap: no edge between them)"),
+       ((280., 260.), (280., 245.), "within the back corner")]
 for a, b, what in bad:
     err = move(p, a, b)
     check("refused: %s (%s)" % (what, err),
@@ -212,6 +219,15 @@ for a, b in [((297., 105.36), (297., 120.)), ((297., 105.36),
     err = move(p, a, b)
     check("from inside, not straight out (%s -> %s): refused" % (a, b),
           err is not None)
+p, zone = make({'keep_out': '256, -10, 400, 250\n276, 240, 400, 270\n'
+                            '100, 100, 150, 150'}, approach_x=50.)
+err = move(p, (297., 120.), (50., 120.))
+check("straight out along -X into another box (a custom one at X 100-150):"
+      " refused (%s)" % (err,), err is not None)
+m = Move((290., 260.), (260., 260.))
+p.objects['toolhead'].kin.check_move(m)
+check("straight out of the corner box along -X: allowed at exit_speed",
+      m.speed == 20.)
 p, zone = make({'exit_speed': '10'})
 m = Move((297., 105.36), (200., 105.36))
 p.objects['toolhead'].kin.check_move(m)
@@ -321,6 +337,10 @@ check("G28 Z (no X/Y rail): not refused", home(p, 'z', x=297.) is None)
 
 # --- Config ---------------------------------------------------------------
 for opts, what in [({'keep_out': '256, 30, 250, 250'}, "x_min >= x_max"),
+                   ({'keep_out': '256, -10, 400, 250\n276, 240, 270, 270'},
+                    "the second box x_min >= x_max"),
+                   ({'keep_out': '256, -10, 400, 250\nnope'}, "not numbers"),
+                   ({'keep_out': '\n'}, "no box"),
                    ({'keep_out': '256, 250, 400, 30'}, "y_min >= y_max"),
                    ({'keep_out': '256, 30, 400'}, "three values"),
                    ({'exit_speed': '0'}, "exit_speed 0"),
@@ -353,9 +373,11 @@ check("... and the docks' lane and purge spot outside it",
       and cfg.getfloat('purge_box', 'y') >= 250.)
 pr = configparser.RawConfigParser(strict=False, inline_comment_prefixes=('#',))
 pr.read(os.path.join(ROOT, "klipper", "creator5", "print.cfg"))
-wipe = [float(v) for v in pr.get('kiln_nozzle_wipe', 'keep_out').split(',')]
+wipe = tuple(tuple(float(v) for v in line.split(','))
+             for line in pr.get('kiln_nozzle_wipe', 'keep_out').splitlines()
+             if line.strip())
 check("the wiper's keep_out is the same area (%s)" % (wipe,),
-      tuple(wipe) == zone.box)
+      wipe == zone.boxes)
 
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)

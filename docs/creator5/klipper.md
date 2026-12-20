@@ -784,9 +784,15 @@ a step time is wrong, not the move. Open, with the stage C early timer
 are one box, and the docks (about X 297, Y 56-205) are inside it, so on its own Klipper accepts
 any move to them: a print's, the console's, a screen jog's or a macro's. The module checks every
 toolhead move before it is queued (where `creator5_nozzle_floor` checks Z) and refuses one whose
-path enters the area, X 256-400 and Y 30-250 by default (`keep_out`), with Klipper's "Move out of
-range" error; in a print that error stops the print before the move. The path counts, not only
-the end: X 300 Y 10 to X 300 Y 255 runs past every dock and is refused. The area's edges are
+path enters the area, by default two boxes (`keep_out`, one per line): X 256 to 400 with Y -10
+to 250, and X 276 to 400 with Y 240 to 270, the corner behind the purge spot where the dock wall
+steps forward past T3 (a held tool reaches it past about X 276; stock purged at X 273-275). The
+boxes overlap so no edge runs between them. Refused with Klipper's
+"Move out of range" error; in a print that error stops the print before the move. The path
+counts, not only the end: X 250 Y 10 to X 262 Y 250 cuts across the docked tools and is refused.
+Toward the front the area runs past Y's minimum (-5): the docks are identical, so the docked T0
+reaches at most as far toward the front as T3 does toward the purge spot (to about Y 13), and the dock
+wall steps forward beyond it ([stock-klipper.md](stock-klipper.md), "Tool docks"). The area's edges are
 outside it, so the docks' lane (`approach_x`, X 250) and the purge spot (X 274, Y 250-255) stay
 reachable; it is the wiper's `keep_out` too (`print.cfg`). Only the tool change's plan runs
 inside it (`_run`, which `TOOL_RECOVER`'s park also uses). Also refused: a Y move with X unhomed
@@ -796,9 +802,9 @@ is the one move let through for it; Y homes along -Y, down the row of docks, so 
 before anything moves with X unhomed or the head past X 256 (as any failed `G28`, the motors then
 go off). Moves without X or Y travel are not checked. A head left in a dock (a failed change stops where
 it is) may only go straight out along -X, held to `exit_speed` (20 mm/s), as the tool change
-leaves a dock. `approach_x` inside the area is a config error; a dock outside it stops every
-tool change (gate item 8). `printer.creator5_dock_zone`: `keep_out`, `tool_change`, `refused`,
-`last_refused`. Every macro move of `test_creator5_print_macros.py`'s scenarios is checked
+leaves a dock, and through no box it did not start in. `approach_x` inside the area is a config error; a dock outside it stops every
+tool change (gate item 8). `printer.creator5_dock_zone`: `keep_out` (a list of boxes, each
+`[x_min, y_min, x_max, y_max]`), `tool_change`, `refused`, `last_refused`. Every macro move of `test_creator5_print_macros.py`'s scenarios is checked
 against the area.
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
