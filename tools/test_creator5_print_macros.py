@@ -98,6 +98,12 @@ TRAVEL_Z = 10.
 CLEAR_X = 250.
 PURGE = (274., 250.)
 LIMITS = {'x': (-5., 310.), 'y': (-5., 260.), 'z': (-2., 262.)}
+# [creator5_dock_zone]'s area (its default; creator5.cfg keeps it): no
+# macro move may enter it, only the tool change's own (stubbed here)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "klipper", "creator5", "extras"))
+import creator5_dock_zone as dock_zone  # noqa: E402
+DOCK_ZONE = (256., 30., 400., 250.)
 DROPS = [3.0, 2.9, 3.1, 2.95]
 
 
@@ -360,6 +366,11 @@ class Sim:
             if new['z'] < TRAVEL_Z - 1e-6 or old['z'] < TRAVEL_Z - 1e-6:
                 raise Violation("X/Y move with the bed at Z %.3f before"
                                 " the prime line" % (old['z'],))
+        if moved_xy and dock_zone._clip((old['x'], old['y']),
+                                        (new['x'], new['y']), DOCK_ZONE):
+            raise CommandError("Move out of range: X %.3f Y %.3f to X %.3f"
+                               " Y %.3f enters the tool docks' area"
+                               % (old['x'], old['y'], new['x'], new['y']))
         if moved_xy and (old['x'] > CLEAR_X + 0.5 or new['x'] > CLEAR_X + 0.5) \
                 and abs(new['y'] - old['y']) > 1e-6:
             raise Violation("Y move past clear_x (X %.1f -> %.1f)"

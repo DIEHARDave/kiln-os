@@ -18,6 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
 import creator5_toolchange as tc  # noqa: E402
+import creator5_dock_zone as dz  # noqa: E402
 
 logging.disable(logging.CRITICAL)
 fails = 0
@@ -142,12 +143,41 @@ class Coord(tuple):
     pass
 
 
+class Move:
+    """Klipper's toolhead Move, as check_move sees it"""
+    def __init__(self, start, end):
+        self.start_pos, self.end_pos = tuple(start), tuple(end)
+        self.accel, self.speed = 1000., None
+
+    def move_error(self, msg):
+        return CommandError(msg)
+
+    def limit_speed(self, speed, accel):
+        self.speed = speed
+
+
+class AxisKin:
+    """The kinematics: axis limits (all homed) and check_move"""
+    def __init__(self):
+        self.limits = [(-5., 310.), (-5., 260.), (-2., 262.)]
+
+    def check_move(self, move):
+        pass
+
+
 class Toolhead:
-    """Records what would move; nothing here drives anything."""
+    """Records what would move; nothing here drives anything. Every move
+    goes through the kinematics' check_move (the dock zone's wrapper)
+    first, as Klipper's toolhead.move does."""
     def __init__(self):
         self.homed = 'xyz'
         self.pos = [150., 100., 20., 0.]
         self.moves, self.waits = [], 0
+        self.kin = AxisKin()
+        self.zone_depths = []   # the dock zone's tool_change per move
+
+    def get_kinematics(self):
+        return self.kin
 
     def get_status(self, eventtime):
         return {'homed_axes': self.homed,
@@ -157,10 +187,15 @@ class Toolhead:
         return list(self.pos)
 
     def manual_move(self, coord, speed):
-        self.moves.append((tuple(coord), speed))
+        end = list(self.pos)
         for i, v in enumerate(coord):
             if v is not None:
-                self.pos[i] = v
+                end[i] = v
+        self.kin.check_move(Move(self.pos, end))
+        self.moves.append((tuple(coord), speed))
+        zone = getattr(self, 'zone', None)
+        self.zone_depths.append(zone.depth if zone is not None else None)
+        self.pos = end
 
     def wait_moves(self):
         self.waits += 1
@@ -228,8 +263,25 @@ class Floor:
         return self.offsets[n]
 
 
+class ZoneConfig:
+    """[creator5_dock_zone] with its defaults"""
+    error = ConfigError
+
+    def __init__(self, printer):
+        self.printer = printer
+
+    def get_printer(self):
+        return self.printer
+
+    def getfloatlist(self, name, default, count=None):
+        return default
+
+    def getfloat(self, name, default, **kw):
+        return default
+
+
 class Printer:
-    def __init__(self, grip=True):
+    def __init__(self, grip=True, zone=True):
         self.reactor = Reactor()
         self.gcode = GCode(self)
         self.toolhead = Toolhead()
@@ -237,6 +289,10 @@ class Printer:
         self.objects = {'gcode': self.gcode, 'toolhead': self.toolhead,
                         'gcode_move': GCodeMove(),
                         'creator5_nozzle_floor': Floor()}
+        if zone:
+            self.objects['creator5_dock_zone'] = dz.load_config(
+                ZoneConfig(self))
+            self.toolhead.zone = self.objects['creator5_dock_zone']
         for n in range(4):
             self.objects['gcode_button dock_t%d' % (n,)] = Button(True)
             self.objects['gcode_button grip_t%d' % (n,)] = Button(False)
@@ -865,6 +921,64 @@ check("run: a grip that doesn't close stops the change at the dock",
       err and "T0 is docked, expected %s" % (IN_DOCK,) in err
       and p.toolhead.moves[-1][0] == (DOCK_X[0], DOCK_Y[0], None))
 
+# --- [creator5_dock_zone]: only the change's moves enter the docks ------
+p, mod = make({'enable': True, 'dry_run': False})
+p.set_tool(2, False, True)
+Docks(p, 2)
+zone = p.lookup_object('creator5_dock_zone')
+err = run(p, "SELECT_TOOL", T="1")
+check("dock zone: a change's moves run as the tool change, and enter the"
+      " docks' area (%s)" % (err,),
+      err is None and p.toolhead.zone_depths
+      and all(d == 1 for d in p.toolhead.zone_depths)
+      and any(zone.inside(m[0][0], m[0][1]) for m in p.toolhead.moves
+              if m[0][0] is not None and m[0][1] is not None))
+p.toolhead.pos = [150., 105.36, 20., 0.]
+try:
+    p.toolhead.manual_move([297., None, None], 100.)
+    err = None
+except CommandError as e:
+    err = str(e)
+check("dock zone: after the change, the same move into T1's dock is"
+      " refused (%s)" % (err,),
+      zone.depth == 0 and err and "tool docks' area" in err)
+
+p, mod = make({'enable': True, 'dry_run': False})
+p.set_tool(2, False, True)
+zone = p.lookup_object('creator5_dock_zone')
+err = run(p, "SELECT_TOOL", T="1")     # fails at T2's dock (no switches)
+check("dock zone: a failed change ends the tool change's allowance",
+      err and zone.depth == 0)
+p.toolhead.pos = [DOCK_X[2], DOCK_Y[2], 20., 0.]
+try:
+    p.toolhead.manual_move([200., 30., None], 100.)
+    err = None
+except CommandError as e:
+    err = str(e)
+check("dock zone: a head left in a dock can't leave diagonally (%s)"
+      % (err,), err and "tool docks' area" in err)
+try:
+    p.toolhead.manual_move([240., None, None], 300.)
+    err = None
+except CommandError as e:
+    err = str(e)
+check("dock zone: ... only straight out along -X (%s)" % (err,),
+      err is None and p.toolhead.pos[0] == 240.)
+
+p = Printer(zone=False)
+mod = tc.load_config(Section(p, dict(GEOMETRY, enable=True,
+                                     dry_run=False)))
+p.connect()
+err = run(p, "SELECT_TOOL", T="1")
+check("dock zone: no [creator5_dock_zone], no tool change (%s)" % (err,),
+      err and "no [creator5_dock_zone]" in err and nothing_moved(p))
+p, mod = make({'enable': True, 'dry_run': False,
+               'dock_y': "55.6661, 105.36, 155.4572, 252"})
+err = run(p, "SELECT_TOOL", T="1")
+check("dock zone: a dock outside the area, no tool change (%s)" % (err,),
+      err and "T3's dock (X 297.3, Y 252.0) is outside" in err
+      and nothing_moved(p))
+
 # --- TOOLS_PID_CALIBRATE ---------------------------------------------------
 
 
@@ -1109,10 +1223,37 @@ import tempfile  # noqa: E402
 class Kin:
     def __init__(self, toolhead):
         self.toolhead = toolhead
+        self.z_limits = None    # TOOL_RECOVER lifts Z's for one move
+
+    @property
+    def limits(self):
+        lim = [(-5., 310.), (-5., 260.), (-2., 262.)]
+        out = [lim[i] if a in self.toolhead.homed else (1., -1.)
+               for i, a in enumerate("xyz")]
+        if self.z_limits is not None:
+            out[2] = self.z_limits
+        return _Limits(self, out)
+
+    def check_move(self, move):
+        pass
 
     def clear_homing_state(self, axes):
+        if 'z' in axes:
+            self.z_limits = None
         self.toolhead.homed = "".join(a for a in self.toolhead.homed
                                       if a not in axes)
+
+
+class _Limits(list):
+    """kin.limits: TOOL_RECOVER sets limits[2] for its blind move"""
+    def __init__(self, kin, items):
+        list.__init__(self, items)
+        self.kin = kin
+
+    def __setitem__(self, i, v):
+        list.__setitem__(self, i, v)
+        if i == 2:
+            self.kin.z_limits = v
 
 
 class SafeZHome:
@@ -1137,6 +1278,9 @@ def recover_printer(homed='', tool=1, saved_z=None, zmax=260.):
     th.homed = homed
     th.kin = Kin(th)
     th.get_kinematics = lambda: th.kin
+    # The dock zone checks this kinematics' moves too (TOOL_RECOVER's own
+    # bed and home moves outside the tool change's plan)
+    p.objects['creator5_dock_zone']._handle_connect()
 
     def set_position(pos, homing_axes=""):
         th.pos = list(pos)

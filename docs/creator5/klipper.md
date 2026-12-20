@@ -62,6 +62,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
+| [`klipper/creator5/extras/creator5_dock_zone.py`](../../klipper/creator5/extras/creator5_dock_zone.py) | The tool docks' area: only the tool change's moves go into it ([Tool change](#tool-change), "The docks' area") |
+| `tools/test_creator5_dock_zone.py` | Its test (Python 3 only, stand-in printer) |
 | [`klipper/creator5/print.cfg`](../../klipper/creator5/print.cfg) | Included by `creator5.cfg`: `PRINT_START`, `PRINT_END`, `CANCEL_PRINT`, pause park, `M600`, runout and clog pause, `LOAD_FILAMENT`/`UNLOAD_FILAMENT`/`PURGE_FILAMENT` and the filament-inserted dialog; `M104`/`M109`/`SET_HEATER_TEMPERATURE` over `KILN_TOOL_TEMP` ([Print start and end](#print-start-and-end)) |
 | [`klipper/common/extras/kiln_tools.py`](../../klipper/common/extras/kiln_tools.py), [`klipper/common/kiln-tools.cfg`](../../klipper/common/kiln-tools.cfg) | Shared with any multi-tool printer: `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, idle temperatures, the heat-up limit, `M104`/`M109`/`SET_HEATER_TEMPERATURE` ([Hotend temperatures](#hotend-temperatures-kiln_tools)) |
 | [`klipper/common/extras/kiln_print_start.py`](../../klipper/common/extras/kiln_print_start.py) | `[kiln_print_start]`: the print start's cancellable waits, as the AD5X's `ad5x_soak` has them |
@@ -647,6 +649,8 @@ start and end, the alignment tests, the Z paper test) pass `AWAY=0` and stay whe
    same file on every printer, and the section belongs to `creator5.cfg`.
 6. `[manual_stepper gear_stepper]` and `[output_pin grip_motor_vref]` exist (`creator5.cfg`).
 7. `[creator5_nozzle_floor]` exists (`creator5.cfg` has it).
+8. `[creator5_dock_zone]` exists (`creator5.cfg` has it), and every dock lies inside its area
+   (below).
 
 Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` and
 `creator5_toolchange.last_plan`, and moves nothing. With `dry_run: False` the same plan runs.
@@ -775,6 +779,27 @@ open loop at 120 mm/s, X about 31 mm, `klippy-ol.log`); the glue refuses two ste
 apart ([stepglue.md](stepglue.md) section 2) where a 50 mm/s move steps about every 180 us, so
 a step time is wrong, not the move. Open, with the stage C early timer
 ([mainboard-firmware.md](mainboard-firmware.md)).
+
+**The docks' area** (`[creator5_dock_zone]`, `creator5_dock_zone.py`): Klipper's axis limits
+are one box, and the docks (about X 297, Y 56-205) are inside it, so on its own Klipper accepts
+any move to them: a print's, the console's, a screen jog's or a macro's. The module checks every
+toolhead move before it is queued (where `creator5_nozzle_floor` checks Z) and refuses one whose
+path enters the area, X 256-400 and Y 30-250 by default (`keep_out`), with Klipper's "Move out of
+range" error; in a print that error stops the print before the move. The path counts, not only
+the end: X 300 Y 10 to X 300 Y 255 runs past every dock and is refused. The area's edges are
+outside it, so the docks' lane (`approach_x`, X 250) and the purge spot (X 274, Y 250-255) stay
+reachable; it is the wiper's `keep_out` too (`print.cfg`). Only the tool change's plan runs
+inside it (`_run`, which `TOOL_RECOVER`'s park also uses). Also refused: a Y move with X unhomed
+(the head may be in a dock after a restart) and an X move past X 256 with Y unhomed. Homing: X
+homes along -X, straight out of a dock, and its first move (from a made-up X past the axis's end)
+is the one move let through for it; Y homes along -Y, down the row of docks, so `G28 Y` is refused
+before anything moves with X unhomed or the head past X 256 (as any failed `G28`, the motors then
+go off). Moves without X or Y travel are not checked. A head left in a dock (a failed change stops where
+it is) may only go straight out along -X, held to `exit_speed` (20 mm/s), as the tool change
+leaves a dock. `approach_x` inside the area is a config error; a dock outside it stops every
+tool change (gate item 8). `printer.creator5_dock_zone`: `keep_out`, `tool_change`, `refused`,
+`last_refused`. Every macro move of `test_creator5_print_macros.py`'s scenarios is checked
+against the area.
 
 **Before `enable: True` in a printer's config:** Z homed and the module's `z_hop` and
 `homed_axes: xyz` tried; hot changes in a print ([Tool changes in a

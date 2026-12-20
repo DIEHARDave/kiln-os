@@ -397,6 +397,9 @@ class Creator5Toolchange:
         if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
             return ("no [creator5_nozzle_floor] (creator5.cfg has it): a"
                     " tool's Z floor can't be kept")
+        if self.printer.lookup_object('creator5_dock_zone', None) is None:
+            return ("no [creator5_dock_zone] (creator5.cfg has it): other"
+                    " moves can't be kept out of the docks")
         now = self.reactor.monotonic()
         toolhead = self.printer.lookup_object('toolhead')
         homed = toolhead.get_status(now).get('homed_axes', '')
@@ -418,6 +421,9 @@ class Creator5Toolchange:
         if self.approach_x > min(docks[0]) - 10.:
             return ("approach_x %.1f is not at least 10 mm in front of the"
                     " docks (X %.1f)" % (self.approach_x, min(docks[0])))
+        why = self.printer.lookup_object('creator5_dock_zone').covers(docks)
+        if why is not None:
+            return why
         for name in ('manual_stepper ' + self.grip_stepper,
                      'output_pin ' + self.grip_vref_pin):
             if self.printer.lookup_object(name, None) is None:
@@ -638,6 +644,12 @@ class Creator5Toolchange:
                                    % (number, got, want))
 
     def _run(self, steps):
+        # Only these moves may enter the docks' area ([creator5_dock_zone]
+        # refuses every other move into it)
+        with self.printer.lookup_object('creator5_dock_zone').tool_change():
+            self._run_steps(steps)
+
+    def _run_steps(self, steps):
         toolhead = self.printer.lookup_object('toolhead')
         gcode_move = self.printer.lookup_object('gcode_move')
         for step in steps:
