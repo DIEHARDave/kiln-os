@@ -15,6 +15,12 @@
 #   speed and flow factors, feed rate, heater targets, part fan, pressure
 #   advance, velocity limits, the bed mesh in use, the toolhead position
 #   (bed mesh applied: the real Z), the IFS slot and tool map.
+# The state is taken in Klipper's reactor; turning it into JSON, writing,
+# fsync and rename run in a thread of their own (StateWriter): an fsync on
+# the eMMC can take most of a second, and Klipper plans its steps only
+# about half a second ahead, so a write in the reactor could stop a print
+# with "Timer too close". At most one write is under way and the newest
+# state waits behind it (older ones are dropped).
 # A print that completes or is cancelled removes the file. One that ends
 # any other way (power cut, shutdown, error) leaves it, and after the next
 # start `printer.ad5x_resume.available` is true.
@@ -42,12 +48,160 @@ import json
 import logging
 import math
 import os
+import threading
 import time
 
 FORMAT = 1
 # Seconds between taking the state and writing it: the moves queued before
 # it are carried out by then (toolhead.py keeps about 1 s of moves queued)
 WRITE_DELAY = 3.
+# A write (open to rename) that takes longer is logged: a slow eMMC
+SLOW_WRITE = .3
+# How long klippy's exit or restart waits for a write under way
+FLUSH_TIMEOUT = 5.
+
+
+class StateWriter:
+    """Writes the state file in a thread of its own so that Klipper's
+    reactor never waits for the eMMC.
+
+    The reactor hands over a state with submit() (it returns at once). At
+    most one write is under way; a state handed over meanwhile replaces any
+    still waiting, so the newest one is written next and nothing piles up.
+    clear() (a print completed or cancelled, CLEAR_INTERRUPTED) bumps the
+    epoch: a write of an older epoch that is still under way drops its file
+    instead of renaming it over the removed one. The thread touches no
+    Klipper object; it reports to the log through the reactor's async
+    callback (thread-safe)."""
+
+    def __init__(self, path, reactor):
+        self.path = path
+        self.reactor = reactor
+        self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+        self.waiting = None     # (epoch, state): handed over, not started
+        self.busy = False       # a write under way
+        self.epoch = 0          # bumped by clear()
+        self.stopping = False
+        self.thread = None
+
+    def submit(self, st):
+        with self.lock:
+            if self.stopping:
+                return
+            self.waiting = (self.epoch, st)
+            if self.thread is None:
+                self.thread = threading.Thread(
+                    target=self._run, name="ad5x_resume-writer")
+                self.thread.daemon = True
+                self.thread.start()
+            self.cond.notify_all()
+
+    def clear(self):
+        """Drop what waits and void a write under way; the caller removes
+        the file. A write under way renames only while holding the lock and
+        only in the epoch it was handed over in, so after this returns no
+        older state can come back."""
+        with self.lock:
+            self.epoch += 1
+            self.waiting = None
+
+    def flush(self, timeout=FLUSH_TIMEOUT):
+        """Wait until nothing waits or is under way (or timeout); True if
+        all was written. For klippy's exit and the tests, never for the
+        reactor while it runs."""
+        end = time.monotonic() + timeout
+        with self.lock:
+            while self.waiting is not None or self.busy:
+                left = end - time.monotonic()
+                if left <= 0. or self.thread is None:
+                    return False
+                self.cond.wait(left)
+            return True
+
+    def stop(self, timeout=FLUSH_TIMEOUT):
+        """Klippy's exit or restart: write what is due, then end the
+        thread. The next Klipper start (a restart) has a writer of its
+        own."""
+        with self.lock:
+            # The reactor has stopped: its async callbacks won't run
+            self.exiting = True
+        done = self.flush(timeout)
+        with self.lock:
+            self.stopping = True
+            self.cond.notify_all()
+            t = self.thread
+        if t is not None and t is not threading.current_thread():
+            t.join(max(0., timeout))
+        if not done:
+            logging.warning("ad5x_resume: %s not written within %.0f s of "
+                            "Klipper's exit", self.path, timeout)
+        return done
+
+    exiting = False
+
+    def _report(self, level, msg, *args):
+        text = "ad5x_resume: " + msg % args
+        if self.exiting:
+            logging.log(level, "%s", text)
+            return
+        try:
+            self.reactor.register_async_callback(
+                lambda e: logging.log(level, "%s", text))
+        except Exception:
+            # The reactor is gone (klippy's exit): the logging module is
+            # thread-safe
+            logging.log(level, "%s", text)
+
+    def _run(self):
+        while True:
+            with self.lock:
+                while self.waiting is None and not self.stopping:
+                    self.cond.wait()
+                if self.waiting is None:
+                    return          # stopping, nothing left
+                epoch, st = self.waiting
+                self.waiting = None
+                self.busy = True
+            try:
+                self._write_one(epoch, st)
+            except Exception as e:
+                self._report(logging.ERROR, "writer: %s: %s",
+                             type(e).__name__, e)
+            finally:
+                with self.lock:
+                    self.busy = False
+                    self.cond.notify_all()
+
+    def _write_one(self, epoch, st):
+        """The safe way: a temporary file, fsync, rename (blocks this
+        thread for as long as the eMMC takes)."""
+        start = time.monotonic()
+        tmp = self.path + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(st, f)
+                f.flush()
+                os.fsync(f.fileno())
+            with self.lock:
+                if epoch == self.epoch:
+                    os.rename(tmp, self.path)
+                    tmp = None
+        except OSError as e:
+            self._report(logging.INFO, "can't save %s: %s", self.path, e)
+            return
+        finally:
+            if tmp is not None:
+                # Voided by clear(), or a failed write: drop the file
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        took = time.monotonic() - start
+        if took > SLOW_WRITE:
+            self._report(logging.WARNING, "saving %s took %.3f s (slow "
+                         "storage; Klipper went on meanwhile)", self.path,
+                         took)
 
 
 def check_state(st):
@@ -143,7 +297,12 @@ class Ad5xResume:
         self.last_state = None     # print_stats state seen last
         self.resuming = False
         self.timer = None
+        self.writer = StateWriter(self.state_file, self.reactor)
         self.printer.register_event_handler("klippy:ready", self._ready)
+        # Exit or restart: the reactor has stopped, a write under way ends
+        # before the next start reads the file
+        self.printer.register_event_handler("klippy:disconnect",
+                                            self._disconnect)
         for cmd, desc in (
                 ("RESUME_INTERRUPTED", "Continue the print a power cut "
                  "ended: CONFIRM=1 (the nozzle must still be where it "
@@ -174,19 +333,16 @@ class Ad5xResume:
         return None
 
     def _write(self, st):
-        tmp = self.state_file + ".tmp"
-        try:
-            with open(tmp, "w") as f:
-                json.dump(st, f)
-                f.flush()
-                os.fsync(f.fileno())
-            os.rename(tmp, self.state_file)
-        except OSError as e:
-            logging.info("ad5x_resume: can't save %s: %s",
-                         self.state_file, e)
+        # Returns at once: the writer's thread writes it (StateWriter)
+        self.writer.submit(st)
+
+    def _disconnect(self):
+        self.writer.stop()
 
     def _remove(self):
         self.saved = None
+        # First: a write still under way can't bring the file back
+        self.writer.clear()
         try:
             os.unlink(self.state_file)
         except OSError:
@@ -290,7 +446,8 @@ class Ad5xResume:
         if bm is not None and bm.get_mesh() is not None:
             zm = bm.get_mesh()
             mesh = {'name': bm.get_status(eventtime).get('profile_name') or
-                    "resume", 'params': zm.get_mesh_params(),
+                    # A copy: the writer's thread reads it later
+                    "resume", 'params': dict(zm.get_mesh_params()),
                     'points': zm.get_probed_matrix()}
         ifs = lookup('ifs', None)
         ifs_st = None

@@ -13,11 +13,16 @@
 # refill (IFS auto-refill switched slots). <EVENT>=0 silences one.
 # Settings: save variable ad5x_sound. printer.ad5x_sound: speaker (the image
 # found one), enabled, volume, events, files, playing.
+# The player is stopped and started by a thread of its own (PlayerWorker):
+# a player still playing takes up to 0.5 s to stop, and Klipper's reactor
+# must not wait for it during a print (MCU "Timer too close").
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
 import os
 import subprocess
+import threading
+import time
 
 VARIABLE = "ad5x_sound"
 PLAYER = "/usr/bin/ad5x-sound"
@@ -32,6 +37,117 @@ DEFAULTS = {"startup": "", "start": "start.mid", "complete": "complete.mid",
 # print_stats state -> event
 STATE_EVENTS = {"printing": "start", "complete": "complete", "error": "error",
                 "cancelled": "cancelled", "paused": "paused"}
+# How long a player has to end after SIGTERM before SIGKILL
+STOP_WAIT = .5
+# How long klippy's exit or restart waits for the worker
+EXIT_WAIT = 2.
+STOP = "stop"
+
+
+class PlayerWorker:
+    """Runs the player in a thread of its own, one at a time: each request
+    (argv to play, or STOP) first stops the player still running (SIGTERM,
+    up to STOP_WAIT, then SIGKILL) and waits for it to end, so a new one
+    never finds the speaker still held. A request made while another is
+    being carried out replaces any still waiting (the newest wins, no
+    queue). submit() never waits: the reactor hands over and goes on."""
+
+    def __init__(self, reactor):
+        self.reactor = reactor
+        self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+        self.waiting = None     # argv or STOP, not taken yet
+        self.busy = False
+        self.proc = None        # the player started last (the thread's)
+        self.exiting = False
+        self.thread = None
+
+    def submit(self, request):
+        with self.lock:
+            if self.exiting:
+                return
+            self.waiting = request
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run,
+                                               name="ad5x_sound")
+                self.thread.daemon = True
+                self.thread.start()
+            self.cond.notify_all()
+
+    def playing(self):
+        p = self.proc
+        return p is not None and p.poll() is None
+
+    def idle(self, timeout):
+        """Wait until nothing waits or runs (the tests, klippy's exit)."""
+        end = time.monotonic() + timeout
+        with self.lock:
+            while self.waiting is not None or self.busy:
+                left = end - time.monotonic()
+                if left <= 0.:
+                    return False
+                self.cond.wait(left)
+            return True
+
+    def close(self, timeout=EXIT_WAIT):
+        """klippy's exit or restart: stop the player, end the thread."""
+        self.submit(STOP)
+        self.idle(timeout)
+        with self.lock:
+            self.exiting = True
+            self.cond.notify_all()
+            t = self.thread
+        if t is not None and t is not threading.current_thread():
+            t.join(timeout)
+
+    def _log(self, msg):
+        if self.exiting:
+            logging.info("ad5x_sound: %s", msg)
+            return
+        try:
+            self.reactor.register_async_callback(
+                lambda e: logging.info("ad5x_sound: %s", msg))
+        except Exception:
+            logging.info("ad5x_sound: %s", msg)
+
+    def _run(self):
+        while True:
+            with self.lock:
+                while self.waiting is None and not self.exiting:
+                    self.cond.wait()
+                if self.waiting is None:
+                    return
+                request, self.waiting = self.waiting, None
+                self.busy = True
+            try:
+                self._stop()
+                if request != STOP:
+                    try:
+                        self.proc = subprocess.Popen(
+                            request, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, close_fds=True)
+                    except OSError as e:
+                        self._log(e)
+            except Exception as e:
+                self._log("%s: %s" % (type(e).__name__, e))
+            finally:
+                with self.lock:
+                    self.busy = False
+                    self.cond.notify_all()
+
+    def _stop(self):
+        p = self.proc
+        if p is None:
+            return
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(STOP_WAIT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        self.proc = None
 
 
 class AD5XSound:
@@ -47,11 +163,13 @@ class AD5XSound:
         self.enabled = True
         self.volume = 70
         self.events = dict(DEFAULTS)
-        self.proc = None
+        self.worker = PlayerWorker(self.reactor)
         self.state = None
         self.refill = None
         self.printer.register_event_handler("klippy:connect", self._load)
         self.printer.register_event_handler("klippy:ready", self._ready)
+        self.printer.register_event_handler("klippy:disconnect",
+                                            self.worker.close)
         self.printer.register_event_handler("klippy:shutdown",
                                             lambda: self.play_event("error"))
         for cmd, desc in (
@@ -108,25 +226,13 @@ class AD5XSound:
     def _run(self, args):
         if not self.speaker or not self.enabled:
             return False
-        self.stop()
-        try:
-            self.proc = subprocess.Popen(
-                [self.player] + args + ["--volume", str(self.volume)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, close_fds=True)
-        except OSError as e:
-            logging.info("ad5x_sound: %s", e)
-            return False
+        # The worker stops the one playing, then starts this one
+        self.worker.submit([self.player] + args +
+                           ["--volume", str(self.volume)])
         return True
 
     def stop(self):
-        if self.proc is not None and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(.5)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-        self.proc = None
+        self.worker.submit(STOP)
 
     def play_file(self, name):
         path = self.find(name)
@@ -157,8 +263,6 @@ class AD5XSound:
             if refill and refill != self.refill and self.refill is not None:
                 self.play_event("refill")
             self.refill = refill or ""
-        if self.proc is not None and self.proc.poll() is not None:
-            self.proc = None
         return eventtime + 1.
 
     # Commands
@@ -222,7 +326,7 @@ class AD5XSound:
         return {'speaker': self.speaker, 'enabled': self.enabled,
                 'volume': self.volume, 'events': dict(self.events),
                 'files': self.files(),
-                'playing': self.proc is not None and self.proc.poll() is None}
+                'playing': self.worker.playing()}
 
 
 def load_config(config):

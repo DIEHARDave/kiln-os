@@ -368,7 +368,13 @@ printer fetches it from GitHub with `UPDATE_PLUGIN_CATALOG`: Check for
 updates on the touch screen runs it, and so does Moonraker's update check
 (refresh in Fluidd or Mainsail, and Moonraker's own daily check, which it
 skips during a print). A fetch only changes what is offered: nothing
-installs or updates by itself.
+installs or updates by itself. `UPDATE_PLUGIN_CATALOG`, `INSTALL_PLUGIN`
+and `UPDATE_PLUGIN` are refused while a print is printing or paused
+("Plugins can't be checked for updates / installed / updated during a
+print (try again once it has ended)"): their end reads every plugin
+folder in Klipper's own loop, which could hold up the print's moves. A
+refresh in Fluidd or Mainsail during a print shows that message as the
+check's error.
 
 - **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's

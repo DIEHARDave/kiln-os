@@ -11,6 +11,18 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.0-rc9 (2026-12-20)
+
+- **A print could stop with "Timer too close" while Kiln saved its resume point.** Every 10 s during a print Kiln saves where the print is, so that it can continue after a power cut. On some printers the storage took most of a second to save it, and Klipper waited for it meanwhile; that was long enough for the printer's board to run out of moves and stop the print with "MCU 'mcu' shutdown: Timer too close". The save now runs alongside Klipper and no longer holds it up. A save that takes longer than 0.3 s is noted in klippy.log ("ad5x_resume: saving ... took"), so slow storage shows up there.
+- **A sound during a print no longer holds up Klipper.** When a new sound started while another one was still playing, Klipper waited up to half a second for the old one to stop. The speaker is now stopped and started alongside Klipper; a new sound still starts only once the old one has stopped.
+- **Plugins can't be installed, updated or checked for updates during a print** (printing or paused). The end of these jobs reads every plugin folder, which could hold up a running print. They now say "Plugins can't be installed during a print (try again once it has ended)" (or "updated", "checked for updates"); a Refresh in Fluidd or Mainsail during a print shows that message instead of checking. Switching plugins on or off was already refused during a print.
+- kiln-host (test feature, on by default on the AD5X) has the same three
+  fixes: the resume point is saved in a thread of its own, the speaker's
+  player is stopped and started in a thread, and plugin install, update
+  and update checks are refused during a print, as on Python klippy.
+  kiln-host and kiln-agent from kiln-host 9631bcf (bleeding-edge
+  f6d0c2e2).
+
 ## v1.3.0-rc8 (2026-12-19)
 
 - AD5X and Creator 5: **the touch screen is HelixScreen 1.2.0-beta.1** (it was 1.2.0-alpha.12), with Kiln's changes carried over. What changes for you:
