@@ -820,9 +820,10 @@ check("prime line at Z 0.3 in G-code (above T1's drop)", z_first != [])
 s = Sim()
 err = attempt(s, START)
 prime = [ln for ln in lines(s, 'G1') if 'E' in ln and 'X' in ln]
-check("no object labels: the line along the plate's back edge, from the"
-      " purge spot's end (%s)" % (err,),
-      err is None and prime and prime[0].startswith("G1 X187.5 Y247.5 "))
+check("no object labels: the line along the 256 mm plate's back edge"
+      " (Y 253.5), from the docks' lane (X 250 in toolhead mm) toward the"
+      " front (%s)" % (err,),
+      err is None and prime and prime[0].startswith("G1 X189.9 Y253.5 "))
 
 # --- A tool left on the carriage ------------------------------------------
 s = Sim()
