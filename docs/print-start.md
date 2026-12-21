@@ -228,7 +228,7 @@ calls `BED_MESH_CALIBRATE` and `LINE_PURGE` (or `VORON_PURGE`) after
 `PRINT_START`, which has already meshed the print area and drawn the
 prime line. While a print runs, such a second call is skipped, with one
 console line saying why ("BED_MESH_CALIBRATE skipped: PRINT_START already
-meshed the bed for this print ..."). `klipper/ad5x/extras/ad5x_config.py`
+meshed the bed for this print ..."). `klipper/common/extras/ad5x_config.py`
 wraps these commands at Klipper start, whoever defines them (Kiln,
 zmod-compat, KAMP), and reads what the print already did from
 `_KILN_START_DONE` (`klipper/ad5x/ad5x.cfg`): the print's time when
@@ -323,7 +323,7 @@ probe, the mesh or an IFS swap that is running finishes first. The
 park, the print shows as cancelled. The console shows "Print start
 cancelled" once per macro level.
 
-## Bed heat soak (`klipper/ad5x/extras/ad5x_soak.py`)
+## Bed heat soak (`klipper/common/extras/ad5x_soak.py`)
 
 The bed sensor reaches its target minutes before the plate's surface
 stops warming and growing; a Z check made at once is off by what is still

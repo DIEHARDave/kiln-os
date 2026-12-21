@@ -1,6 +1,6 @@
 #!/bin/bash
-# Kiln OS for the Elegoo Neptune 4 Max: take Kiln's own packages out of a
-# Buildroot output before they are built again (build.sh runs it).
+# Kiln OS: take Kiln's own packages out of a Buildroot output before they
+# are built again (the Neptune 4 Max's and the FLSUN T1's build.sh run it).
 #
 #   refresh-packages.sh OUT PACKAGE...
 #

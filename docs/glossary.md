@@ -146,7 +146,7 @@ U-Boot, which retries and falls back.
 **Soak** — The bed heat soak: after the bed reaches temperature, the plate
 keeps moving for a while as it heats through. The print start waits for
 it, for the time `BED_SOAK_CALIBRATE` measured on your printer with the
-load cells, else 3 s per degree the bed rose (`klipper/ad5x/extras/ad5x_soak.py`). See
+load cells, else 3 s per degree the bed rose (`klipper/common/extras/ad5x_soak.py`). See
 [print-start.md](print-start.md).
 
 **Stock** — Flashforge's own firmware for the AD5X (software 3.1.0,

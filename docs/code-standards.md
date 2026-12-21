@@ -15,7 +15,7 @@ stable branch (v1.1.x) gets no style changes, only what a fix needs.
 ```
 python3 tools/lint_baseline.py            # fails on new findings only
 python3 tools/lint_baseline.py --report   # counts per rule and folder
-ruff check klipper/ad5x/extras/ad5x_log.py     # one file, all its findings
+ruff check klipper/common/extras/ad5x_log.py     # one file, all its findings
 shellcheck buildroot/package/kiln-system/init.d/S61klipper
 ```
 
@@ -57,7 +57,7 @@ a style change; `tools/test_kiln_host_native.py` (builder step
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
-| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/ad5x/extras/ad5x_log.py:1-19` | 15/15 | [review] |
+| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/common/extras/ad5x_log.py:1-19` | 15/15 | [review] |
 | At most 80 columns (Klipper's `scripts/check_whitespace.py`) | | 26 lines over, 22 of them in `ifs.py` | [tool] E501 |
 | No blank line between methods, one class per object, `load_config(config)` at the end | `klipper/common/extras/pcb_fan_watch.py:30,71` | 87 % of methods (418/481) | [review] |
 | `%` formatting in log and error text, not f-strings | `klipper/ad5x/extras/ifs.py:697` | consistent | [review] (UP031 deliberately off) |
