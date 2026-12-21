@@ -1,0 +1,41 @@
+--- a/arch/arm/mach-sunxi/dram_sun50i_a133.c
++++ b/arch/arm/mach-sunxi/dram_sun50i_a133.c
+@@ -355,6 +355,9 @@
+ 	clrsetbits_le32(&mctl_ctl->sched[0], 0xff << 8, 0x30 << 8);
+ 	if (!(para->tpr13 & BIT(28)))
+ 		clrsetbits_le32(&mctl_ctl->sched[0], 0xf, BIT(0));
++	/* boot0 also sets prefer_write for DDR4 (SCHED 0x3005) */
++	if (para->type == SUNXI_DRAM_TYPE_DDR4)
++		setbits_le32(&mctl_ctl->sched[0], BIT(2));
+ 
+ 	writel_relaxed(0, &mctl_ctl->hwlpctl);
+ 
+@@ -377,8 +380,12 @@
+ 			      MSTR_2TMODE;
+ 		break;
+ 	case SUNXI_DRAM_TYPE_DDR4:
++		/*
++		 * No geardown: MR3 (init[4]) leaves the DRAM in 1/2 rate
++		 * mode, as boot0 does; the controller has to match it.
++		 */
+ 		mstr_value |= MSTR_DEVICETYPE_DDR4 | MSTR_BURST_LENGTH(8) |
+-			      MSTR_GEARDOWNMODE | MSTR_2TMODE;
++			      MSTR_2TMODE;
+ 		break;
+ 	case SUNXI_DRAM_TYPE_LPDDR3:
+ 		mstr_value |= MSTR_DEVICETYPE_LPDDR3 | MSTR_BURST_LENGTH(8);
+@@ -408,8 +415,12 @@
+ 	 * Data bus inversion
+ 	 * Controlled by a flag in boot0, enabled by default here.
+ 	 */
+-	if (para->type == SUNXI_DRAM_TYPE_DDR4 ||
+-	    para->type == SUNXI_DRAM_TYPE_LPDDR4)
++	/*
++	 * Not for DDR4: its MR5 (init[6]) enables the data mask only, not
++	 * read DBI, so the controller must not expect inverted read data
++	 * (boot0 leaves DBICTL at 1 there).
++	 */
++	if (para->type == SUNXI_DRAM_TYPE_LPDDR4)
+ 		setbits_le32(&mctl_ctl->dbictl, BIT(2));
+ }
+ 

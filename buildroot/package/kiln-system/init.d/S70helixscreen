@@ -69,6 +69,13 @@ start)
 	pwm=$(sed -n 's|^PWM=pwmchip\([0-9][0-9]*\)/pwm\([0-9][0-9]*\)$|\1:\2|p' \
 		/run/ad5x-sound.conf 2>/dev/null)
 	[ -n "$pwm" ] && export HELIX_PWM_SOUND=$pwm
+	# An active buzzer on a GPIO line or a sound card (the V400 has both):
+	# HelixScreen's PCM pipe backend (patch 0142, built where the image has
+	# aplay) streams its sounds to kiln-sound-pcm, which sends them where
+	# the printer's sounds go (SOUND_SETUP OUTPUT=; docs/sound.md)
+	if [ -z "$pwm" ] && grep -q -E '^(GPIO|PCM)=' /run/ad5x-sound.conf 2>/dev/null; then
+		export HELIX_PCM_PLAYER=/usr/libexec/kiln-sound-pcm
+	fi
 	# Log detail follows Klipper's LOG_MODE (klipper/common/extras/ad5x_log.py
 	# writes comms/log-mode: "short" or "extended [until]"; docs/logs.md):
 	# short = warnings and errors, extended = debug. Klipper rewrites the

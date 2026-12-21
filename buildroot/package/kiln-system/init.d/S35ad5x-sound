@@ -1,15 +1,24 @@
 #!/bin/sh
-# The buzzer, on any printer whose buzzer is a PWM channel of the SoC:
-# the one the printer's description names (device.toml feature_params
-# "sound.buzzer" = { pwm_chip, pwm_channel }; lib/device.sh). The AD5X's
-# piezo and the Creator 5's buzzer are both PC12, channel 13 of pwmchip0
-# (our kernel's flashforge-x2600.dtsi muxes it). A printer whose
-# description names no channel (no buzzer, or one on a Klipper MCU pin
-# like the Neptune 4's) gets nothing here. Exports the channel, lets user
-# klipper drive it (Klipper's ad5x_sound runs /usr/bin/ad5x-sound,
-# HelixScreen its own PWM sounds) and writes /run/ad5x-sound.conf, which
-# tells them where it is. Without the channel in the kernel (the stock
-# kernel, whose PWM driver is Flashforge's) there is no conf file either.
+# The printer's sound outputs, as its description names them (device.toml
+# feature_params "sound.buzzer"; lib/device.sh), written to
+# /run/ad5x-sound.conf for Klipper's ad5x_sound (/usr/bin/ad5x-sound) and
+# HelixScreen (S70helixscreen); docs/sound.md:
+#   pwm_chip, pwm_channel  a buzzer on a PWM channel of the SoC: the AD5X's
+#                          piezo and the Creator 5's buzzer are both PC12,
+#                          channel 13 of pwmchip0 (our kernel's
+#                          flashforge-x2600.dtsi muxes it). Exported, user
+#                          klipper may drive it: PWM=pwmchipN/pwmM. Without
+#                          the channel in the kernel (the stock kernel,
+#                          whose PWM driver is Flashforge's) nothing
+#   gpio_chip, gpio_line   an active buzzer on a GPIO line (the V400 pad's
+#                          PL11): GPIO=gpiochipN:L, when the chip is there
+#                          (the board's udev rule lets klipper use it)
+#   card                   a sound card with a speaker output, its ALSA id
+#                          (/proc/asound/cards; the V400's codec,
+#                          "audiocodec"): PCM=default, when the card is there
+#                          (the board sets up its mixer and default device)
+# A printer whose description names none of them (no buzzer, or one on a
+# Klipper MCU pin like the Neptune 4's) gets no conf file.
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
@@ -19,21 +28,41 @@ umask 022
 CHIPN=$(kiln_feature_param sound.buzzer pwm_chip)
 CH=$(kiln_feature_param sound.buzzer pwm_channel)
 CHIP=/sys/class/pwm/pwmchip$CHIPN
+GCHIP=$(kiln_feature_param sound.buzzer gpio_chip)
+GLINE=$(kiln_feature_param sound.buzzer gpio_line)
+CARD=$(kiln_feature_param sound.buzzer card)
 CONF=/run/ad5x-sound.conf
-case "$1" in
-start)
-	rm -f $CONF
-	[ -n "$CHIPN" ] && [ -n "$CH" ] || exit 0
-	[ -d $CHIP ] && [ "$(cat $CHIP/npwm 2>/dev/null)" -gt $CH ] 2>/dev/null || exit 0
+
+pwm() {
+	[ -n "$CHIPN" ] && [ -n "$CH" ] || return 0
+	[ -d $CHIP ] && [ "$(cat $CHIP/npwm 2>/dev/null)" -gt $CH ] 2>/dev/null || return 0
 	[ -d $CHIP/pwm$CH ] || echo $CH > $CHIP/export 2>/dev/null
-	[ -d $CHIP/pwm$CH ] || { echo "ad5x-sound: can't export pwm$CH"; exit 0; }
+	[ -d $CHIP/pwm$CH ] || { echo "ad5x-sound: can't export pwm$CH" >&2; return 0; }
 	echo 0 > $CHIP/pwm$CH/enable 2>/dev/null
 	# Not "polarity": this driver applies it to channel 0
 	chown klipper:klipper $CHIP/pwm$CH/period $CHIP/pwm$CH/duty_cycle \
 		$CHIP/pwm$CH/enable
+	echo "PWM=pwmchip$CHIPN/pwm$CH"
+}
+
+gpio() {
+	[ -n "$GCHIP" ] && [ -n "$GLINE" ] && [ -c /dev/gpiochip$GCHIP ] || return 0
+	echo "GPIO=gpiochip$GCHIP:$GLINE"
+}
+
+card() {
+	[ -n "$CARD" ] || return 0
+	grep -q "\[$CARD *\]" /proc/asound/cards 2>/dev/null || return 0
+	echo "PCM=default"
+}
+
+case "$1" in
+start)
+	rm -f $CONF
 	mkdir -p /run/ad5x-sound
 	chown klipper:klipper /run/ad5x-sound
-	echo "PWM=pwmchip$CHIPN/pwm$CH" > $CONF
+	lines=$(pwm; gpio; card)
+	[ -z "$lines" ] || echo "$lines" > $CONF
 	;;
 stop)
 	[ -n "$CH" ] && [ -f $CHIP/pwm$CH/enable ] && echo 0 > $CHIP/pwm$CH/enable

@@ -1,0 +1,36 @@
+################################################################################
+#
+# flsunv400-system
+#
+################################################################################
+
+# The FLSUN V400's own half of the FLSun boot layer (Config.in): files in
+# rootfs/, installed as they are; the shared half is flsun-system.
+FLSUNV400_SYSTEM_VERSION = 1
+FLSUNV400_SYSTEM_SITE = $(BR2_EXTERNAL_AD5X_PATH)/package/flsunv400-system/rootfs
+FLSUNV400_SYSTEM_SITE_METHOD = local
+FLSUNV400_SYSTEM_LICENSE = GPL-3.0-or-later
+FLSUNV400_SYSTEM_DEPENDENCIES = flsun-system
+
+define FLSUNV400_SYSTEM_INSTALL_TARGET_CMDS
+	# Only rootfs/'s own entries: $(@D) also holds Buildroot's .stamp_*
+	# and .files-list* files
+	for f in $(@D)/*; do cp -a "$$f" $(TARGET_DIR)/ || exit 1; done
+	for p in usr/bin/kiln-v400-bootscript \
+			usr/bin/kiln-v400-kernel usr/bin/kiln-v400-beep \
+			usr/lib/kiln/vendor-check.sh usr/libexec/kiln-net-hotplug; do \
+		chmod 0755 $(TARGET_DIR)/$$p || exit 1; \
+	done
+	for s in S00kiln-boot-wdt S00kiln-card S01kilnlog S02kiln-flsun \
+			S05kiln-display S34kiln-codec S41kiln-usb-net \
+			S69kiln-hide-disp; do \
+		chmod 0755 $(TARGET_DIR)/etc/init.d/$$s || exit 1; \
+	done
+	# The shared FLSun scripts (flsun-system) read the V400's slot state
+	# and partitions through flsun-board.sh; kiln-v400-update is the update
+	# tool's earlier name (os-update and older docs use it)
+	ln -sf v400-slot.sh $(TARGET_DIR)/usr/lib/kiln/flsun-board.sh
+	ln -sf kiln-flsun-update $(TARGET_DIR)/usr/bin/kiln-v400-update
+endef
+
+$(eval $(generic-package))

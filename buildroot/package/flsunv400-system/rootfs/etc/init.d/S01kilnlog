@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mount the card's KILNLOG FAT (partition 9, FLSun's UDISK slot) at /kiln.
+# It holds what outlives a new rootfs (a net flash rewrites only partition
+# 5): the saved Wi-Fi in /kiln/wpa_supplicant.conf, and Klipper's and
+# Moonraker's logs. The V400 card
+# must never go into a Windows PC (it rewrites the GPT), so it is not edited
+# on a PC as the T1's is.
+# Partition by number, as the stock kernel's command line names them; only
+# a FAT labeled KILNLOG is mounted (cards flashed before v7 have an empty
+# 512 KiB UDISK there).
+umask 022
+case "$1" in
+start)
+	mkdir -p /kiln
+	dev=/dev/mmcblk0p9
+	blkid "$dev" 2>/dev/null | grep -q 'LABEL="KILNLOG"' || dev=
+	# Switching the printer off leaves the FAT dirty (logs are open); the
+	# kernel then finds a wrong free-cluster count on the first write and
+	# remounts it read-only, and Klipper can't open its log. Repair first.
+	if [ -n "$dev" ] && [ -x /sbin/fsck.fat ]; then
+		/sbin/fsck.fat -a -w "$dev" >/tmp/kilnlog-fsck.txt 2>&1
+		[ $? -ge 4 ] && echo "kiln: fsck.fat $dev failed (/tmp/kilnlog-fsck.txt)"
+	fi
+	# Owned by klipper: Klipper and Moonraker run as klipper and write
+	# their logs here (S61klipper, S62moonraker). umask 077, not the T1's 022:
+	# the Wi-Fi password is here too, so only root and klipper read it.
+	# (A remount can't change a FAT's owner: mount it this way the first time.)
+	own=
+	u=$(id -u klipper 2>/dev/null) && g=$(id -g klipper 2>/dev/null) &&
+		own=",uid=$u,gid=$g"
+	[ -n "$dev" ] && mount -t vfat -o "rw,noatime,umask=077$own" "$dev" /kiln
+	[ -s /tmp/kilnlog-fsck.txt ] && mountpoint -q /kiln &&
+		cp /tmp/kilnlog-fsck.txt /kiln/fsck.txt
+	mountpoint -q /kiln && echo "kiln: log partition $dev on /kiln" || echo "kiln: no KILNLOG partition"
+	;;
+stop)
+	sync; umount /kiln 2>/dev/null
+	;;
+esac
+exit 0

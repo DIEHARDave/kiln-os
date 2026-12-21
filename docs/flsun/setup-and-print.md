@@ -175,23 +175,41 @@ Runout: not tested yet on Kiln.*
 
   *Not tested yet on Kiln.*
 
-## The buzzer
+## Sound
 
-**The T1 has no buzzer:** `BEEP` and the `M300` macro are not in the T1's
-config.
+**The T1 has no buzzer** and no sound output: `M300`, `BEEP` and the
+printer sounds are not in the T1's config.
 
-**The V400's pad** has a small buzzer (an active one: it sounds at its own
-pitch for as long as it is on). Kiln drives it from Klipper:
+**The V400's pad** has two sound outputs:
 
-- `BEEP DURATION=200 COUNT=3 PAUSE=150` beeps 3 times, 200 ms each.
-- `M300 P200` beeps for 200 ms (`S`, the pitch, is ignored, except `S0`,
-  a rest), so slicers' and macros' `M300` work.
-- `kiln-v400-beep [MS] [COUNT]` beeps from a shell.
+- **the buzzer**, a small active buzzer on the pad: it sounds at its own
+  pitch for as long as it is on;
+- **the EAR jack**, the A133's audio output: with a small speaker plugged
+  in it plays real notes, any pitch.
 
-A beep is at most 5 s. FLSun's own system never used the buzzer.
+Every sound goes to one of them, the buzzer unless you pick the jack:
 
-*Tested on one printer (V400: `BEEP`, `M300`); during a print: not tested
-yet.*
+- On the screen: **Settings > Sound > Printer Sounds > Sound Output**,
+  Buzzer or Speaker. From the console: `SOUND_SETUP OUTPUT=codec` sends
+  the sounds to the EAR jack, `SOUND_SETUP OUTPUT=buzzer` back to the
+  buzzer. The setting is kept, and HelixScreen's own sounds follow it.
+- `M300 S2500 P200` beeps for 200 ms at 2500 Hz (the buzzer keeps its own
+  pitch; `S0` is a rest). Beeps sent together play one after the other,
+  so slicers' and macros' `M300` tunes work.
+- `BEEP DURATION=200 COUNT=3 PAUSE=150` beeps 3 times, 200 ms each (each
+  beep at most 5 s).
+- Print events play short tunes (print started, complete, error,
+  paused): `SOUND_SETUP` lists them and the volume, `SOUND_SETUP
+  VOLUME=100` is the loudest on the jack, `SOUND_SETUP ENABLE=0` turns
+  the printer's sounds off ([sound.md](../sound.md)).
+- `kiln-v400-beep [MS] [COUNT]` beeps the buzzer from a shell.
+
+On the jack a small speaker is loudest with high notes (2 to 3 kHz).
+FLSun's own system used neither the buzzer nor the jack.
+
+*Tested on one printer (V400 with a passive speaker in the EAR jack: the
+buzzer, the jack, `M300` tunes, `BEEP`, an event tune); HelixScreen's
+sounds and sound during a print: not tested yet.*
 
 ## The web interface
 

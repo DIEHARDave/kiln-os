@@ -1,0 +1,126 @@
+{
+  "active_printer_id": "default",
+  "config_version": 36,
+  "display": {
+    "bed_mesh_render_mode": 0,
+    "dim_brightness": 30,
+    "dim_sec": 600,
+    "drm_device": "",
+    "gcode_render_mode": 0,
+    "gpu_3d_blocked": true,
+    "gpu_blur_blocked": true,
+    "hardware_blank": false,
+    "panel_power_off": false,
+    "rotate": 0,
+    "rotation_probed": true,
+    "sleep_backlight_off": false,
+    "sleep_sec": 3600
+  },
+  "input": {
+    "calibration": {
+      "a": 1.0,
+      "b": 0.0,
+      "c": 0.0,
+      "d": 0.0,
+      "e": 1.0,
+      "f": 0.0,
+      "valid": false
+    },
+    "scroll_limit": 10,
+    "scroll_throw": 25
+  },
+  "language": "en",
+  "motion": {
+    "jog_mode": 1
+  },
+  "plugin_install_declined": true,
+  "printers": {
+    "default": {
+      "default_macros": {
+        "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0",
+        "load_filament": {
+          "gcode": "LOAD_FILAMENT",
+          "label": "Load"
+        },
+        "unload_filament": {
+          "gcode": "UNLOAD_FILAMENT",
+          "label": "Unload"
+        }
+      },
+      "extra_sensors": {},
+      "fans": {
+        "hotend": "heater_fan heat_sink_fan",
+        "part": "fan"
+      },
+      "filament_sensors": {
+        "master_enabled": true,
+        "sensors": [
+          {
+            "enabled": true,
+            "klipper_name": "filament_switch_sensor filament_sensor",
+            "role": "runout",
+            "type": "switch"
+          }
+        ]
+      },
+      "hardware": {
+        "expected": [
+          "heater_bed",
+          "extruder",
+          "fan",
+          "heater_fan heat_sink_fan",
+          "filament_switch_sensor filament_sensor"
+        ]
+      },
+      "heaters": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "hostname": "kiln-v400",
+      "leds": {
+        "_comment": "The V400's light is output_pin LED_pin, switched by Kiln's LED_ON / LED_OFF macros (kiln-v400.cfg).",
+        "auto_state": {
+          "strips": [
+            "macro:Light"
+          ]
+        },
+        "light_button_pending": null,
+        "macro_devices": [
+          {
+            "name": "Light",
+            "off_macro": "LED_OFF",
+            "on_macro": "LED_ON",
+            "type": "on_off"
+          }
+        ],
+        "selected": [],
+        "selected_strips": [
+          "macro:Light"
+        ]
+      },
+      "moonraker_api_key": false,
+      "moonraker_host": "127.0.0.1",
+      "moonraker_port": 7125,
+      "printer_name": "kiln-v400",
+      "temp_sensors": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "type": "FLSUN V400",
+      "wizard_completed": true
+    },
+    "show_printer_switcher": false
+  },
+  "standard_macros": {
+    "_comment": "No probing buttons: bed_level_1/2 probe, and this test image has no probe guard. Fill these in once probing is safe.",
+    "bed_level": "",
+    "quick_button_1": "",
+    "quick_button_2": ""
+  },
+  "telemetry_enabled": false,
+  "tour": {
+    "completed": true,
+    "last_seen_version": 2
+  },
+  "wizard_completed": true
+}

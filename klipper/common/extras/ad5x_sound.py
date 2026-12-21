@@ -1,18 +1,26 @@
-# The AD5X speaker: beeps (M300), MIDI files (PLAY_MIDI, zMod's name) and
-# sounds on print events, played by /usr/bin/ad5x-sound in the background
+# The printer's speaker: beeps (M300), MIDI files (PLAY_MIDI, zMod's name)
+# and sounds on print events, played by /usr/bin/ad5x-sound in the
+# background on the output it names: the buzzer (a PWM channel, or an active
+# buzzer on a GPIO line) or a sound card (the codec)
 #
-# M300 [S<Hz>] [P<ms>]          a beep (default 1000 Hz, 100 ms)
+# M300 [S<Hz>] [P<ms>]          a beep (default 1000 Hz, 100 ms); S0 is a
+#                               rest. Beeps sent together play one after
+#                               the other, as in Marlin (a tune in G-code)
 # PLAY_MIDI FILE=<name.mid>     a MIDI file from the printer's config folder
 #                               midi/ (yours) or the image's sounds
 # PLAY_SOUND EVENT=<event>      what that event plays
 # SOUND_STOP
-# SOUND_SETUP [ENABLE=0|1] [VOLUME=0-100] [<EVENT>=<file>|0]   no
-#     parameters: list the settings and the sound files
+# SOUND_SETUP [ENABLE=0|1] [VOLUME=0-100] [OUTPUT=buzzer|codec]
+#     [<EVENT>=<file>|0]   no parameters: list the settings and the files
 # Events: startup, start (print started), complete, error (failed or
 # Klipper shut down), cancelled, paused (runout, IFS problem, ...),
 # refill (IFS auto-refill switched slots). <EVENT>=0 silences one.
+# OUTPUT: where every sound goes on a printer with both (the V400: its
+# buzzer, or the codec's EAR jack); HelixScreen's sounds follow it
+# (OUTPUT_FILE, kiln-sound-pcm). Default: the buzzer.
 # Settings: save variable ad5x_sound. printer.ad5x_sound: speaker (the image
-# found one), enabled, volume, events, files, playing.
+# found one), outputs (the ones it found), output, enabled, volume, events,
+# files, playing.
 # The player is stopped and started by a thread of its own (PlayerWorker):
 # a player still playing takes up to 0.5 s to stop, and Klipper's reactor
 # must not wait for it during a print (MCU "Timer too close").
@@ -27,6 +35,14 @@ import time
 VARIABLE = "ad5x_sound"
 PLAYER = "/usr/bin/ad5x-sound"
 SPEAKER_CONF = "/run/ad5x-sound.conf"
+# The output in use, for HelixScreen's player (kiln-sound-pcm)
+OUTPUT_FILE = "/run/ad5x-sound/output"
+# Output names (ad5x-sound): conf keys that give each, the buzzer first
+OUTPUT_KEYS = (("buzzer", ("PWM", "GPIO")), ("codec", ("PCM",)))
+# M300: how long to wait for more beeps before playing (a tune arrives at
+# once), and the most that may wait
+TONE_GATHER = .05
+MAX_TONES = 128
 SHIPPED = "/usr/share/ad5x/sounds"
 USER = "/home/klipper/printer_data/config/midi"
 EVENTS = ("startup", "start", "complete", "error", "cancelled", "paused",
@@ -158,14 +174,21 @@ class AD5XSound:
         self.player = config.get('player', PLAYER)
         self.shipped_dir = config.get('shipped_dir', SHIPPED)
         self.user_dir = config.get('user_dir', USER)
-        self.speaker = os.path.exists(config.get('speaker_conf',
-                                                 SPEAKER_CONF))
+        self.speaker_conf = config.get('speaker_conf', SPEAKER_CONF)
+        self.output_file = config.get('output_file', OUTPUT_FILE)
+        self._conf_seen = None      # (mtime, [outputs]) of speaker_conf
         self.enabled = True
         self.volume = 70
+        self.output = None          # the owner's choice; None: the first
         self.events = dict(DEFAULTS)
         self.worker = PlayerWorker(self.reactor)
         self.state = None
         self.refill = None
+        # M300: [(Hz, ms)] given to the player last or about to be, and the
+        # reactor time it was (None: not yet)
+        self.tones = []
+        self.tones_t0 = None
+        self.tone_timer = self.reactor.register_timer(self._play_tones)
         self.printer.register_event_handler("klippy:connect", self._load)
         self.printer.register_event_handler("klippy:ready", self._ready)
         self.printer.register_event_handler("klippy:disconnect",
@@ -173,34 +196,82 @@ class AD5XSound:
         self.printer.register_event_handler("klippy:shutdown",
                                             lambda: self.play_event("error"))
         for cmd, desc in (
-                ("M300", "Beep: S=Hz P=ms"),
+                ("M300", "Beep: S=Hz (0: a rest) P=ms"),
                 ("PLAY_MIDI", "Play a MIDI file: FILE="),
                 ("PLAY_SOUND", "Play an event's sound: EVENT="),
                 ("SOUND_STOP", "Stop the sound"),
                 ("SOUND_SETUP", "Speaker settings: ENABLE= VOLUME= "
-                 "<EVENT>=<file>|0")):
+                 "OUTPUT=buzzer|codec <EVENT>=<file>|0")):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=desc)
+
+    # Outputs: what S35ad5x-sound found (its conf file), read again when the
+    # file changes
+    def outputs(self):
+        try:
+            mtime = os.stat(self.speaker_conf).st_mtime
+        except OSError:
+            return []
+        if self._conf_seen is None or self._conf_seen[0] != mtime:
+            keys = set()
+            try:
+                with open(self.speaker_conf) as f:
+                    for line in f:
+                        key, sep, val = line.strip().partition("=")
+                        if sep and val:
+                            keys.add(key)
+            except OSError:
+                pass
+            self._conf_seen = (mtime, [name for name, k in OUTPUT_KEYS
+                                       if keys & set(k)])
+        return list(self._conf_seen[1])
+
+    @property
+    def speaker(self):
+        return bool(self.outputs())
+
+    def current_output(self):
+        """The output sounds go to: the owner's choice when the printer has
+        it, else its first (the buzzer)."""
+        outs = self.outputs()
+        if self.output in outs:
+            return self.output
+        return outs[0] if outs else None
+
+    def _write_output(self):
+        # For HelixScreen's sounds (kiln-sound-pcm); a printer without the
+        # folder (no conf file) has nothing to tell
+        try:
+            tmp = self.output_file + ".tmp"
+            with open(tmp, "w") as f:
+                f.write((self.current_output() or "") + "\n")
+            os.rename(tmp, self.output_file)
+        except OSError:
+            pass
 
     # Settings
     def _load(self):
         sv = self.printer.lookup_object('save_variables', None)
         v = sv.allVariables.get(VARIABLE) if sv is not None else None
-        if not isinstance(v, dict):
-            return
-        if isinstance(v.get('enabled'), bool):
-            self.enabled = v['enabled']
-        if isinstance(v.get('volume'), int):
-            self.volume = max(0, min(100, v['volume']))
-        for e in EVENTS:
-            if isinstance(v.get('events', {}).get(e), str):
-                self.events[e] = v['events'][e]
+        if isinstance(v, dict):
+            if isinstance(v.get('enabled'), bool):
+                self.enabled = v['enabled']
+            if isinstance(v.get('volume'), int):
+                self.volume = max(0, min(100, v['volume']))
+            if isinstance(v.get('output'), str):
+                self.output = v['output']
+            for e in EVENTS:
+                if isinstance(v.get('events', {}).get(e), str):
+                    self.events[e] = v['events'][e]
+        self._write_output()
 
     def _save(self):
         if self.printer.lookup_object('save_variables', None) is None:
             return
         val = {'enabled': self.enabled, 'volume': self.volume,
                'events': self.events}
+        if self.output is not None:
+            val['output'] = self.output
         self.gcode.run_script_from_command(
             "SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\"" % (VARIABLE, val))
 
@@ -228,15 +299,21 @@ class AD5XSound:
             return False
         # The worker stops the one playing, then starts this one
         self.worker.submit([self.player] + args +
-                           ["--volume", str(self.volume)])
+                           ["--volume", str(self.volume),
+                            "--output", self.current_output()])
         return True
 
     def stop(self):
+        self.tones = []
         self.worker.submit(STOP)
 
     def play_file(self, name):
         path = self.find(name)
-        return path is not None and self._run(["play", path])
+        if path is None:
+            return False
+        # A tune replaces the beeps still to play
+        self.tones = []
+        return self._run(["play", path])
 
     def play_event(self, event):
         name = self.events.get(event)
@@ -265,12 +342,45 @@ class AD5XSound:
             self.refill = refill or ""
         return eventtime + 1.
 
+    # M300: beeps queue up as in Marlin. A tune in G-code reaches Klipper
+    # all at once (M300 doesn't wait), so beeps are gathered for
+    # TONE_GATHER and given to one player; a beep that comes while one
+    # plays starts a new player with what the old one had still to play
+    # and the new beep after it
+    def _tones_left(self, now):
+        if self.tones_t0 is None:
+            return list(self.tones)
+        done = (now - self.tones_t0) * 1000.
+        left = []
+        for hz, ms in self.tones:
+            if done >= ms:
+                done -= ms
+                continue
+            left.append((hz, ms - done))
+            done = 0.
+        return left
+
+    def _play_tones(self, eventtime):
+        if self.tones:
+            self.tones_t0 = eventtime
+            self._run(["tones"] + ["%.0f:%.0f" % t for t in self.tones])
+        return self.reactor.NEVER
+
     # Commands
     def cmd_M300(self, gcmd):
-        hz = gcmd.get_float('S', 1000., minval=20., maxval=20000.)
+        hz = gcmd.get_float('S', 1000., minval=0., maxval=20000.)
         ms = gcmd.get_float('P', 100., minval=0., maxval=10000.)
-        if ms > 0:
-            self._run(["tone", "%.0f" % hz, "%.0f" % ms])
+        if 0. < hz < 20.:
+            raise gcmd.error("M300: S is 0 (a rest) or 20 to 20000 Hz")
+        if ms <= 0 or not self.speaker or not self.enabled:
+            return
+        now = self.reactor.monotonic()
+        left = self._tones_left(now)
+        if len(left) >= MAX_TONES:
+            raise gcmd.error("M300: too many beeps waiting")
+        left.append((hz, ms))
+        self.tones, self.tones_t0 = left, None
+        self.reactor.update_timer(self.tone_timer, now + TONE_GATHER)
 
     def cmd_PLAY_MIDI(self, gcmd):
         name = gcmd.get('FILE', 'complete.mid')
@@ -302,6 +412,18 @@ class AD5XSound:
         if gcmd.get('VOLUME', None) is not None:
             self.volume = gcmd.get_int('VOLUME', minval=0, maxval=100)
             changed = True
+        out = gcmd.get('OUTPUT', None)
+        if out is not None:
+            out = out.lower()
+            outs = self.outputs()
+            if out not in outs:
+                raise gcmd.error("OUTPUT is one of: %s"
+                                 % (", ".join(outs) or "none (no speaker)"))
+            if out != self.current_output():
+                self.stop()
+            self.output = out
+            self._write_output()
+            changed = True
         for e in EVENTS:
             val = gcmd.get(e.upper(), None)
             if val is None:
@@ -314,9 +436,12 @@ class AD5XSound:
             changed = True
         if changed:
             self._save()
+        outs = self.outputs()
         gcmd.respond_info(
             "Speaker: %s, sound %s, volume %d\n%s\nFiles: %s" % (
-                "found" if self.speaker else "none found",
+                "none found" if not outs else
+                "output %s%s" % (self.current_output(), " (of %s)"
+                                 % ", ".join(outs) if len(outs) > 1 else ""),
                 "on" if self.enabled else "off", self.volume,
                 "\n".join("  %s: %s" % (e, self.events[e] or "-")
                           for e in EVENTS),
@@ -324,6 +449,7 @@ class AD5XSound:
 
     def get_status(self, eventtime):
         return {'speaker': self.speaker, 'enabled': self.enabled,
+                'outputs': self.outputs(), 'output': self.current_output(),
                 'volume': self.volume, 'events': dict(self.events),
                 'files': self.files(),
                 'playing': self.worker.playing()}

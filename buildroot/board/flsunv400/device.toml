@@ -1,0 +1,264 @@
+# Kiln OS device profile: FLSUN V400 (Speeder Pad).
+#
+# The format is kiln-port-kit's profile, version 2 (docs/devices.md). The
+# build makes /etc/kiln/device.json from this file (board/common/
+# post-build.sh). Check it with
+#   buildroot/board/common/kiln_device.py check <this file>
+#
+# Kiln OS runs from a microSD card in the Speeder Pad's slot; FLSun's
+# system on the eMMC stays and is never written (dual boot). The card
+# carries its own boot loader (mainline TF-A + U-Boot, board/flsunv400/
+# uboot); the kernel is FLSun's own 4.9, copied from the pad's eMMC at the
+# first start (vendor-files.txt), with mainline 7.3 as an option built
+# outside this tree.
+# Port status: experimental, built from configs/flsunv400_defconfig
+# (board/flsunv400/build.sh), tested on the owner's V400.
+
+profile_version = 2
+
+[device]
+name = "FLSUN V400"
+vendor = "FLSUN"
+model = "V400"
+id = "flsunv400"
+codename = "FlsunV400"
+status = "experimental"
+maintainers = ["DIEHARDave"]
+dt_model = "FLSUN Speeder Pad (A133)"
+dt_compatible = ["flsun,speeder-pad", "allwinner,sun50i-a133"]
+notes = "Kiln OS runs on the Speeder Pad, the V400's touch screen unit; the printer's mainboard (MKS Robin Nano V2) is on the pad's USB. The device tree is FLSun's own (sun50iw10p1, copied from the eMMC) under the default kernel; dt_compatible is the mainline one."
+
+[soc]
+name = "Allwinner A133"
+platform = "a133"
+arch = "arm"
+endianness = "little"
+cores = 4
+ram_mb = 1024
+ram_variants_mb = [1024]
+compatible = ["allwinner,sun50i-a133", "allwinner,sun50i-a100"]
+cpu_flags = ["armv7-a", "neon-vfpv4"]
+cflags = "-march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+notes = "4x Cortex-A53 (sun50iw10). The kernel is 64-bit; Kiln's userland is 32-bit armv7 (the same packages as the FLSUN T1), which the A53s run in AArch32."
+
+[soc.toolchain]
+libc = "glibc"
+kernel_headers = "4.9"
+br2 = [
+    "BR2_arm=y",
+    "BR2_cortex_a7=y",
+    "BR2_ARM_FPU_NEON_VFPV4=y",
+    "BR2_ARM_EABIHF=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+]
+
+[storage]
+type = "sd"
+device = "/dev/mmcblk0"
+table = "gpt"
+# 9 GPT entries (they end at sector 4): the SPL sits at 8 KiB, where the
+# A133 boot ROM looks
+reserved_head = "1MiB"
+notes = "A microSD card in the Speeder Pad's slot (mmcblk0 under Kiln with either kernel; the eMMC is never written). The A133 boot ROM tries the card before the eMMC. The table has 9 entries, not 128, so it ends before the SPL at 8 KiB. Partition numbers keep FLSun's names where the stock kernel's command line uses them."
+
+[[storage.partitions]]
+number = 1
+name = "boot-resource"
+label = "KILNBOOT"
+size = "64MiB"
+role = "boot"
+fs = "vfat"
+notes = "boot.scr (chooses the slot and the kernel), kiln-slot.txt and kiln-kernel.txt (the slot and kernel state), flsun/ (FLSun's kernel, device tree and Wi-Fi firmware, copied from the pad's eMMC by boot.scr at the first start)"
+
+[[storage.partitions]]
+number = 2
+name = "env"
+size = "1MiB"
+role = "other"
+notes = "empty (FLSun's name kept)"
+
+[[storage.partitions]]
+number = 3
+name = "env-redund"
+size = "1MiB"
+role = "other"
+notes = "empty (FLSun's name kept)"
+
+[[storage.partitions]]
+number = 4
+name = "boot"
+size = "1MiB"
+role = "other"
+notes = "empty (FLSun's name kept)"
+
+[[storage.partitions]]
+number = 5
+name = "rootfs"
+size = "1GiB"
+role = "rootfs_a"
+fs = "ext4"
+notes = "Slot A: the image's rootfs, with its kernel script in /boot (and the optional mainline kernel)"
+
+[[storage.partitions]]
+number = 6
+name = "rootfs_b"
+size = "1GiB"
+role = "rootfs_b"
+fs = "ext4"
+notes = "Slot B: empty until the first update (kiln-v400-update writes the slot that isn't running)"
+
+[[storage.partitions]]
+number = 7
+name = "private"
+size = "1MiB"
+role = "other"
+notes = "empty (FLSun's name kept)"
+
+[[storage.partitions]]
+number = 8
+name = "data"
+label = "KILNDATA"
+size = "rest"
+role = "data"
+fs = "ext4"
+mount = "/data"
+notes = "256 MiB in the image; fitted to the card at the first start or by the USB installer (S00kiln-card, S04kiln-data): printer_data (/data/printer_data, linked from /data/ad5x/printer_data), /data/ad5x, the saved Wi-Fi"
+
+[[storage.partitions]]
+number = 9
+name = "UDISK"
+label = "KILNLOG"
+size = "128MiB"
+role = "other"
+fs = "vfat"
+notes = "Kiln's logs (S01kilnlog mounts it on /kiln); the Wi-Fi of builds before Kiln OS 1.3. Never put this card in a Windows PC: Windows rewrites the 9-entry GPT"
+
+[boot]
+bootloader = "u-boot"
+bootloader_version = "mainline U-Boot 2b2a68fd2c84 + TF-A 87cc23006627 with the pad's patches (board/flsunv400/uboot)"
+kiln_bootloader = "default"
+kernel_start = "own-u-boot"
+slot_select = "boot.scr on KILNBOOT (board/flsunv400/boot.cmd): kiln_slot / kiln_try / kiln_tries / kiln_failed in kiln-slot.txt and the kernel choice in kiln-kernel.txt; then the slot's own /boot/kiln-boot.scr starts the kernel (root=/dev/mmcblk0p5 or p6)"
+fallback = "an update's slot (or a newly chosen kernel) is tried at most twice, under the SoC watchdog (kiln-boot.scr arms it, S00kiln-boot-wdt keeps it alive until the start is confirmed); printer-health confirms it once Moonraker and klippy answer (confirm below), else it reboots or the watchdog resets the pad, and after the second failed try U-Boot goes back to the other slot and marks kiln_failed. With the card out, FLSun's system on the eMMC"
+# printer-health (S99kiln-slot, package/flsun-system/health.conf)
+confirm = "printer-stack"
+console = "ttyS0,115200n8 (UART0 on the pad's debug pads)"
+
+[boot.kernel]
+release = "4.9.191"
+source = "FLSun's own kernel and device tree, copied from the pad's eMMC (vendor-files.txt); mainline 7.3 optional (KILN_V400_KERNEL, built outside this tree)"
+config_fragment = "FLSun's"
+dts = "FLSun's sun50iw10p1.dtb"
+image_format = "image"
+default = true
+cmdline_expect = ["rootwait"]
+
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+chip = "STM32F103VE"
+klipper_mcu = "stm32f103xe"
+connection = "usb"
+bus = "uart"
+path = "/dev/serial/by-path/platform-5200000.ehci1-controller-usb-0:1.4:1.0-port0"
+baud = 250000
+firmware = "klipper"
+firmware_options = ["klipper", "stock"]
+flash_method = "sd-card"
+flash_tool = "kiln-flsun-mcu: Robin_nano35.bin on the mainboard's own microSD, installed at a power cycle; by hand when the card doesn't answer over SPI"
+required = true
+notes = "MKS Robin Nano V2 behind a CH341 (no unique serial: named by its USB port, FLSun's value). FLSun's stock Klipper firmware also runs Kiln, without the newer features."
+
+[display]
+present = true
+resolution = "1024x600"
+bpp = 24
+interface = "rgb"
+api = "fbdev"
+fb_device = "/dev/fb0"
+touch_controller = "Goodix GT911 (I2C)"
+touch_name = "gt9xx"
+rotation = 0
+ui_process = "helix-screen"
+notes = "FLSun's 4.9 kernel: 24 bpp fbdev (packed BGR). S05kiln-display starts the display engine when FLSun's U-Boot didn't (Kiln's own boot loader)."
+
+[klipper]
+config_dir = "/home/klipper/printer_data/config"
+kiln_config = "klipper/flsunv400/"
+kinematics = "delta"
+host = "klippy"
+
+[features]
+"filament.runout" = true
+"home.z" = { present = true, kind = "max_switch" }
+"probe.bed" = true
+"bed.mesh" = true
+"z.multi" = false
+"motion.drivers" = true
+"motion.current_control" = true
+"motion.stall_detect" = false
+"motion.accelerometer" = false
+"fan.part" = true
+"fan.board" = true
+"light.chamber" = true
+"power.relay" = false
+"sound.buzzer" = { present = true, gpio_chip = 0, gpio_line = 11, card = "audiocodec" }
+"net.ethernet" = false
+"net.wifi" = true
+camera = false
+"display.touch" = true
+"filament.ifs" = false
+"tool.multi" = false
+"os.return_stock" = true
+"os.boot_recovery" = false
+"os.extended_memory" = false
+"os.own_bootloader" = true
+"print.power_loss_resume" = { present = true, z_holds = false }
+
+[feature_notes]
+"home.z" = "delta: the three towers home to their top endstops"
+"probe.bed" = "level switch on PA11 (inverted), plugged in for calibration only"
+"motion.drivers" = "TMC2209 (UART)"
+"light.chamber" = "LED strip and logo light on the mainboard"
+"sound.buzzer" = "active buzzer on the pad's PL11, and the A133 codec's EAR jack for a speaker; SOUND_SETUP OUTPUT= picks one (M300, BEEP, kiln-v400-beep)"
+"net.ethernet" = "none on the pad; USB adapters (RTL8152) work"
+"net.wifi" = "BCM43438 (SDIO), with FLSun's firmware file from the pad's eMMC"
+camera = "a USB UVC camera works; none in the box"
+"os.return_stock" = "take the card out: FLSun's system on the eMMC starts"
+"print.power_loss_resume" = "Kiln's kiln_resume; a delta's carriages don't hold without power, so the resume homes all towers first"
+"os.own_bootloader" = "the card carries its own SPL, TF-A and U-Boot (open build); the eMMC's are never written"
+
+[updates]
+board = "flsunv400"
+hw_revision = "1.0"
+ab_slots = true
+main_slot = "a"
+recovery_location = "none"
+boot_flag = "kiln-slot.txt on KILNBOOT (p1): kiln_slot / kiln_try lines (boot.scr reads it, tries a new slot at most twice)"
+rootfs_format = "ext4"
+rootfs_max = "1GiB"
+update_agent = ["S68ad5x-update-agent"]
+update_format = "flsunv400-system.ext4.xz (post-image.sh): the root file system with its boot script in /boot, written into the slot that isn't running by kiln-v400-update (os-update wraps it for the root agent), checked against the device id in its etc/kiln/device.json. None published (experimental)"
+
+[release]
+asset_prefix = "flsun-flsunv400"
+
+[kiln]
+helixscreen = true
+recovery = false
+ab_updates = true
+kiln_host = false
+plugins = true
+root_agent = true
+plugin_object = "kiln_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+
+[kiln.status]
+survey = "done"
+kernel = "in-progress"
+klipper = "in-progress"
+screen = "in-progress"
+updates = "in-progress"
+plugins = "in-progress"

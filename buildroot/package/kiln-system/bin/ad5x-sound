@@ -1,28 +1,45 @@
 #!/usr/bin/env python3
-"""Play tones and MIDI files on the AD5X speaker (a PWM channel).
+"""Play tones and MIDI files on the printer's buzzer or sound card.
 
-usage: ad5x-sound tone FREQ MS [--volume N]
-       ad5x-sound play FILE.mid [--volume N] [--track N]
+usage: ad5x-sound tone FREQ MS [--volume N] [--output NAME]
+       ad5x-sound tones HZ:MS... [--volume N] [--output NAME]  (HZ 0: a rest)
+       ad5x-sound play FILE.mid [--volume N] [--track N] [--output NAME]
        ad5x-sound notes FILE.mid [--track N]    (print the notes, no sound)
+       ad5x-sound pcm RATE [--output NAME]      (raw S16_LE mono on stdin)
+       ad5x-sound outputs                       (the outputs this printer has)
        ad5x-sound stop
 
-The speaker is driven by one PWM channel (a square wave), so it plays one
-note at a time: of the notes sounding together, the highest (usually the
-melody); --track N plays only that MIDI track. Volume 0-100 sets the duty
-cycle (100 = 50 %, the loudest a square wave gets). The channel comes from
-/run/ad5x-sound.conf (PWM=pwmchipN/pwmM), set up by S35ad5x-sound, which
-also lets user klipper use it. One player at a time: a new one stops the
-running one (pid file /run/ad5x-sound/player.pid).
+/run/ad5x-sound.conf (S35ad5x-sound) names what the printer has, and that
+lets user klipper use it:
+  PWM=pwmchipN/pwmM   a buzzer on a PWM channel (a square wave at any pitch;
+                      volume 0-100 sets the duty cycle, 100 = 50 %)
+  GPIO=gpiochipN:L    an active buzzer on a GPIO line (its own pitch: on or
+                      off; volume 0 is silent)
+  PCM=DEVICE          a sound card (ALSA device, played with aplay): a square
+                      wave at any pitch, volume 0-100 its amplitude
+Outputs: "buzzer" (PWM or GPIO) and "codec" (PCM); --output picks one,
+without it the buzzer, else the codec. A buzzer plays one note at a time:
+of the notes sounding together, the highest (usually the melody); --track N
+plays only that MIDI track. `pcm` plays raw audio (HelixScreen's sounds,
+kiln-sound-pcm): on the codec as it is, on a buzzer as on/off by loudness.
+One player at a time: a new one stops the running one (pid file
+/run/ad5x-sound/player.pid; `pcm` keeps out of that, it never stops a
+tune).
 """
+import array
+import fcntl
 import os
 import signal
 import struct
+import subprocess
 import sys
 import time
 
 CONF = "/run/ad5x-sound.conf"
 PIDFILE = "/run/ad5x-sound/player.pid"
 MAX_SECONDS = 600
+RATE = 48000
+APLAY = "aplay"
 
 
 # MIDI ---------------------------------------------------------------------
@@ -127,10 +144,54 @@ def freq(note):
     return 440. * 2 ** ((note - 69) / 12.)
 
 
-# PWM ----------------------------------------------------------------------
+def tone_list(args):
+    """[(start s, length s, freq Hz)] from "HZ:MS" words (HZ 0: a rest)."""
+    out, t = [], 0.
+    for word in args:
+        hz, ms = (float(v) for v in word.split(":", 1))
+        length = max(0., min(ms, 10000.)) / 1000.
+        if hz > 0:
+            out.append((t, length, hz))
+        t += length
+    return out
+
+
+# Outputs ------------------------------------------------------------------
+
+def read_conf():
+    """{'PWM': ..., 'GPIO': ..., 'PCM': ...}: what the printer has."""
+    conf = {}
+    env = os.environ.get("AD5X_SOUND_PWM")
+    if env:
+        conf["PWM"] = env
+    try:
+        with open(CONF) as f:
+            for line in f:
+                key, sep, val = line.strip().partition("=")
+                if sep and val and key not in conf:
+                    conf[key] = val
+    except OSError:
+        pass
+    return conf
+
+
+def outputs(conf):
+    """The output names the printer has, the buzzer first."""
+    out = []
+    if conf.get("PWM") or conf.get("GPIO"):
+        out.append("buzzer")
+    if conf.get("PCM"):
+        out.append("codec")
+    return out
+
 
 class Pwm:
+    """A buzzer on a PWM channel: a square wave at any pitch."""
+    gap = 0.
+
     def __init__(self, path, volume):
+        if not path.startswith("/"):
+            path = os.path.join("/sys/class/pwm", path)
         self.path, self.duty = path, max(0, min(100, volume)) / 200.
 
     def _w(self, name, value):
@@ -147,6 +208,8 @@ class Pwm:
         # This driver refuses enable=0 on a channel that has never had a
         # period, and a duty cycle longer than the period: duty to 0 first,
         # then the period, then the duty, then on
+        if self.duty <= 0:
+            return
         period = int(1e9 / hz)
         self._try("duty_cycle", 0)
         self._w("period", period)
@@ -156,23 +219,177 @@ class Pwm:
     def off(self):
         self._try("enable", 0)
 
+    def close(self):
+        self.off()
 
-def pwm_path():
-    path = os.environ.get("AD5X_SOUND_PWM")
-    if not path:
+
+# linux/gpio.h, the v1 line handle interface (Linux 4.8+; no pointers or
+# longs in it, so one layout for 32- and 64-bit userlands)
+_GPIO_REQ = struct.Struct("<64I I 64B 32s I i")
+_GPIO_DATA = 64
+
+
+def _gpio_iowr(nr, size):
+    return (3 << 30) | (size << 16) | (0xB4 << 8) | nr
+
+
+class Gpio:
+    """An active buzzer on a GPIO line: on sounds it at its own pitch. The
+    line is this process's while it plays; the kernel takes it back when
+    the process ends, however it ends. Notes that follow each other with
+    no rest get a short one: one pitch can't tell them apart otherwise."""
+    gap = 0.03
+
+    def __init__(self, spec, volume):
+        chip, _, line = spec.partition(":")
+        fd = os.open(os.path.join("/dev", chip), os.O_RDWR)
         try:
-            with open(CONF) as f:
-                for line in f:
-                    if line.startswith("PWM="):
-                        path = line.split("=", 1)[1].strip()
+            req = bytearray(_GPIO_REQ.pack(
+                int(line), *([0] * 63), 1 << 1, *([0] * 64), b"kiln-sound",
+                1, 0))
+            fcntl.ioctl(fd, _gpio_iowr(0x03, _GPIO_REQ.size), req)
+            self.lfd = _GPIO_REQ.unpack(bytes(req))[-1]
+        finally:
+            os.close(fd)
+        self.silent = volume <= 0
+        self.on = False
+
+    def _set(self, value):
+        data = bytearray(_GPIO_DATA)
+        data[0] = 1 if value else 0
+        fcntl.ioctl(self.lfd, _gpio_iowr(0x09, _GPIO_DATA), data)
+        self.on = bool(value)
+
+    def tone(self, hz):
+        if not self.silent and not self.on:
+            self._set(1)
+
+    def off(self):
+        if self.on:
+            self._set(0)
+
+    def close(self):
+        if self.lfd is None:
+            return
+        try:
+            self.off()
+        finally:
+            os.close(self.lfd)
+            self.lfd = None
+
+
+def stepped(dev, events):
+    """Play [(start, length, hz)] on a buzzer (Pwm or Gpio), timed here."""
+    t0 = time.monotonic()
+    for start, length, hz in events:
+        if start > MAX_SECONDS:
+            break
+        wait = t0 + start - time.monotonic()
+        if wait > 0:
+            dev.off()
+            time.sleep(wait)
+        elif dev.gap and getattr(dev, "on", False):
+            dev.off()
+            time.sleep(dev.gap)
+        if 20 <= hz <= 20000:
+            dev.tone(hz)
+        wait = t0 + start + length - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+    dev.off()
+
+
+class Pcm:
+    """A sound card through aplay (raw S16_LE mono at RATE): a square wave,
+    the loudest a small speaker gets, its amplitude the volume. aplay
+    times it; this only writes ahead."""
+    def __init__(self, device, volume, rate=RATE):
+        self.rate = rate
+        self.amp = int(32767 * max(0, min(100, volume)) / 100)
+        self.proc = subprocess.Popen(
+            [APLAY, "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c",
+             "1", "-r", str(rate), "-B", "100000"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+
+    def write(self, data):
+        self.proc.stdin.write(data)
+
+    def silence(self, seconds):
+        n = int(seconds * self.rate)
+        while n > 0:
+            k = min(n, self.rate)
+            self.write(bytes(2 * k))
+            n -= k
+
+    def square(self, hz, seconds):
+        # In pieces of a quarter second: a long note is never computed
+        # while aplay runs out of what it was given
+        n = int(seconds * self.rate)
+        a, k = self.amp, 2. * hz / self.rate
+        ramp = min(self.rate // 1000, n // 2)   # 1 ms in and out: no click
+        step = self.rate // 4
+        for first in range(0, n, step):
+            last = min(n, first + step)
+            s = array.array("h", [a if int(i * k) & 1 == 0 else -a
+                                  for i in range(first, last)])
+            for i in range(first, min(last, ramp)):
+                s[i - first] = s[i - first] * i // ramp
+            for i in range(max(first, n - ramp), last):
+                s[i - first] = s[i - first] * (n - 1 - i) // ramp
+            self.write(s.tobytes())
+
+    def play(self, events):
+        t = 0.
+        for start, length, hz in events:
+            if start > MAX_SECONDS:
+                break
+            if start > t:
+                self.silence(start - t)
+            if 20 <= hz <= 20000 and self.amp:
+                self.square(hz, length)
+            else:
+                self.silence(length)
+            t = start + length
+        self.silence(0.05)
+
+    def finish(self):
+        """Let aplay play out what it has and end."""
+        try:
+            self.proc.stdin.close()
         except OSError:
             pass
-    if not path:
-        sys.exit("ad5x-sound: no speaker (no PWM= in %s)" % (CONF,))
-    if not path.startswith("/"):
-        path = os.path.join("/sys/class/pwm", path)
-    return path
+        self.proc.wait()
 
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(1)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def open_output(name, volume, rate=RATE):
+    """The output's player; exits with a message when the printer has no
+    such output."""
+    conf = read_conf()
+    have = outputs(conf)
+    if not have:
+        sys.exit("ad5x-sound: no buzzer or sound card (nothing in %s)"
+                 % (CONF,))
+    name = name or have[0]
+    if name not in have:
+        sys.exit("ad5x-sound: no %s here (outputs: %s)"
+                 % (name, ", ".join(have)))
+    if name == "codec":
+        return Pcm(conf["PCM"], volume, rate)
+    if conf.get("PWM"):
+        return Pwm(conf["PWM"], volume)
+    return Gpio(conf["GPIO"], volume)
+
+
+# Playing ------------------------------------------------------------------
 
 def stop_other():
     try:
@@ -185,43 +402,78 @@ def stop_other():
         pass
 
 
-def play(events, volume):
+def play(events, volume, output):
     stop_other()
-    pwm = Pwm(pwm_path(), volume)
+    dev = open_output(output, volume)
     try:
         with open(PIDFILE, "w") as f:
             f.write(str(os.getpid()))
     except OSError:
         pass
-    signal.signal(signal.SIGTERM, lambda *a: (pwm.off(), sys.exit(0)))
-    t0 = time.monotonic()
+
+    def end(*_):
+        dev.close()
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, end)
     try:
-        for start, length, hz in events:
-            if start > MAX_SECONDS:
-                break
-            wait = t0 + start - time.monotonic()
-            if wait > 0:
-                pwm.off()
-                time.sleep(wait)
-            if volume > 0 and 20 <= hz <= 20000:
-                pwm.tone(hz)
-            wait = t0 + start + length - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
+        if isinstance(dev, Pcm):
+            dev.play(events)
+            dev.finish()
+        else:
+            stepped(dev, events)
+    except BrokenPipeError:
+        pass
     finally:
-        pwm.off()
+        dev.close()
         try:
             os.unlink(PIDFILE)
         except OSError:
             pass
 
 
-def option(args, name, default):
+def play_pcm(rate, output):
+    """Raw S16_LE mono from stdin: to the codec as it is; to a buzzer on
+    while a 10 ms block is loud enough (an active buzzer has one pitch)."""
+    dev = open_output(output, 100, rate)
+    signal.signal(signal.SIGTERM, lambda *a: (dev.close(), sys.exit(0)))
+    inp = sys.stdin.buffer
+    try:
+        if isinstance(dev, Pcm):
+            while True:
+                data = inp.read(4096)
+                if not data:
+                    break
+                dev.write(data)
+            dev.finish()
+            return
+        block = 2 * max(1, rate // 100)
+        t = time.monotonic()
+        while True:
+            data = inp.read(block)
+            if len(data) < 2:
+                break
+            s = array.array("h", data[:len(data) & ~1])
+            if max(s) > 3000 or min(s) < -3000:
+                dev.tone(1000)
+            else:
+                dev.off()
+            # The writer doesn't wait for us: take the blocks at their rate
+            t += len(s) / float(rate)
+            wait = t - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+    except BrokenPipeError:
+        pass
+    finally:
+        dev.close()
+
+
+def option(args, name, default, kind=int):
     if name in args:
         i = args.index(name)
         val = args[i + 1]
         del args[i:i + 2]
-        return int(val)
+        return kind(val)
     return default
 
 
@@ -229,15 +481,24 @@ def main(argv):
     args = argv[1:]
     volume = option(args, "--volume", 100)
     track = option(args, "--track", None)
+    output = option(args, "--output", None, str)
     if not args:
         sys.exit(__doc__)
     cmd = args[0]
     if cmd == "stop" and len(args) == 1:
         stop_other()
-        Pwm(pwm_path(), 0).off()
+        pwm = read_conf().get("PWM")
+        if pwm:
+            Pwm(pwm, 0).off()
+    elif cmd == "outputs" and len(args) == 1:
+        print(" ".join(outputs(read_conf())))
     elif cmd == "tone" and len(args) == 3:
         hz, ms = float(args[1]), float(args[2])
-        play([(0., min(ms, 10000.) / 1000., hz)], volume)
+        play([(0., min(ms, 10000.) / 1000., hz)], volume, output)
+    elif cmd == "tones" and len(args) >= 2:
+        play(tone_list(args[1:]), volume, output)
+    elif cmd == "pcm" and len(args) == 2:
+        play_pcm(int(args[1]), output)
     elif cmd in ("play", "notes") and len(args) == 2:
         with open(args[1], "rb") as f:
             events = melody(*parse_midi(f.read()), track=track)
@@ -245,7 +506,7 @@ def main(argv):
             for start, length, hz in events:
                 print("%8.3f %6.3f %8.1f" % (start, length, hz))
         else:
-            play(events, volume)
+            play(events, volume, output)
     else:
         sys.exit(__doc__)
 
