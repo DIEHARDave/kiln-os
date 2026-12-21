@@ -28,7 +28,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `probe.tare` | yes | stock REMOVE_PEEL_* |
 | `probe.z_reference` | no |  |
 | `probe.tool_offset` | no |  |
-| `bed.mesh` | yes | 10x10 |
+| `bed.mesh` | yes | 6x6 (stock 10x10) |
 | `z.multi` | no |  |
 | `nozzle.clean` | no |  |
 | `purge.location` | no |  |
