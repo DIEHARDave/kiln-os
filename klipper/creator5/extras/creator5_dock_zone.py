@@ -41,10 +41,19 @@
 # unhomed. Homing: X homes along -X toward X 0, straight out of a dock, as
 # the tool change leaves one; its first move starts from a made-up X past
 # the axis's end (Klipper's), the one move the area lets through for it. Y
-# homes along -Y, down the row of docks: refused (before anything moves)
-# with X unhomed or the head past x_min. A refused homing turns the motors
-# off, as any failed G28 does in Klipper. Moves without X or Y travel are
-# not checked (Z: creator5_nozzle_floor's).
+# homes along -Y, down the row of docks: G28 Y without X is refused before
+# anything moves (no Z hop, motors stay on, the position kept) with X
+# unhomed or the head past x_min; G28 X Y and plain G28 home X first. A G28
+# that reaches homing some other way is refused when Y's homing starts,
+# and Klipper turns the motors off then, as after any failed G28. The X
+# homing move runs at the rail's homing_speed (40 mm/s), not exit_speed:
+# the head's place is unknown then, and a head left in a dock is empty
+# (the tool change puts a tool back before it gives up). Moves without X
+# or Y travel are not checked (Z: creator5_nozzle_floor's).
+#
+# Not checked: FORCE_MOVE (it drives one stepper past the toolhead's
+# checks) and SET_KINEMATIC_POSITION (it sets the position the area is
+# checked against, without moving): both are for someone at the printer.
 #
 # A tool change refuses to start without this section, or when a dock
 # lies outside the area (creator5_toolchange's gate, covers()).
@@ -116,6 +125,7 @@ class DockZone:
         # The area's front edge along X: the docks' lane, G28 Y and the
         # Y-unhomed rule keep to it
         self.x_min = min(b[0] for b in self.boxes)
+        self.x_front = self.x_min + EPS
         self.exit_speed = config.getfloat('exit_speed', 20., above=0.,
                                           maxval=100.)
         self.depth = 0          # tool change moves running (nested)
@@ -153,21 +163,39 @@ class DockZone:
                       else kin.limits[0][1])
         self._orig_check_move = kin.check_move
         kin.check_move = self._check_move
+        # Outermost G28 (after safe_z_home's, Kiln's macros): G28 Y is
+        # checked before anything moves
+        gcode = self.printer.lookup_object('gcode')
+        self._prev_G28 = gcode.register_command('G28', None)
+        if self._prev_G28 is not None:
+            gcode.register_command('G28', self._cmd_G28)
+
+    def _cmd_G28(self, gcmd):
+        axes = [a for a in 'XYZ' if gcmd.get(a, None) is not None]
+        if 'Y' in axes and 'X' not in axes:
+            why = self._why_not_home_y()
+            if why is not None:
+                self._refuse_homing(why)
+        self._prev_G28(gcmd)
+
+    def _why_not_home_y(self):
+        if not self._homed(0):
+            return ("G28 Y waits for X to be homed (the head may be in a"
+                    " tool dock): G28 X first")
+        x = self.printer.lookup_object('toolhead').get_position()[0]
+        if x > self.x_min + EPS:
+            return ("G28 Y with the head at X %.3f, past X %g: Y homes"
+                    " along the tool docks. Move to X %g or less first (from"
+                    " a dock: straight along -X)" % (x, self.x_min,
+                                                     self.x_min))
+        return None
 
     def _home_begin(self, homing_state=None, rails=(), *args):
         names = [r.get_name() for r in rails]
         if 'stepper_y' in names and self.kin is not None:
-            if not self._homed(0):
-                self._refuse_homing("G28 Y waits for X to be homed (the"
-                                    " head may be in a tool dock): G28 X"
-                                    " first")
-            x = self.printer.lookup_object('toolhead').get_position()[0]
-            if x > self.x_min + EPS:
-                self._refuse_homing(
-                    "G28 Y with the head at X %.3f, past X %g: Y homes"
-                    " along the tool docks. Move to X %g or less first (from"
-                    " a dock: straight along -X)" % (x, self.x_min,
-                                                     self.x_min))
+            why = self._why_not_home_y()
+            if why is not None:
+                self._refuse_homing(why)
         self.homing = True
 
     def _home_end(self, *args):
@@ -222,9 +250,16 @@ class DockZone:
         raise move.move_error("Move out of range: %s" % (why,))
 
     def _check(self, move):
+        p0, p1 = move.start_pos, move.end_pos
+        # Fast path, most print moves: both ends at or before the area's
+        # front edge, X and Y homed. Every box starts at x_min or later and
+        # edges are outside, so such a path cannot enter one
+        if p0[0] <= self.x_front and p1[0] <= self.x_front:
+            lim = self.kin.limits
+            if lim[0][0] <= lim[0][1] and lim[1][0] <= lim[1][1]:
+                return
         if self.depth:
             return
-        p0, p1 = move.start_pos, move.end_pos
         dx, dy = p1[0] - p0[0], p1[1] - p0[1]
         if abs(dx) < EPS and abs(dy) < EPS:
             return                      # Z/E only

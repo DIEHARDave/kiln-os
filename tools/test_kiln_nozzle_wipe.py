@@ -516,6 +516,21 @@ err = wiper_cmd(p, X=255.8)
 check("WIPER: the tool's offset counts (255.8 - 0.5 = 255.3 is clear of"
       " keep-out at 256) (%s)" % (err,), err is None)
 
+# keep_out's edges are outside (as creator5_dock_zone's), and the whole
+# path counts, not samples along it
+BOX = (256., 30., 400., 230.)
+check("keep_out: a path along its X edge is allowed",
+      nw._enters((256., 10.), (256., 250.), BOX) is None)
+check("keep_out: a path ending on its edge is allowed",
+      nw._enters((200., 100.), (256., 100.), BOX) is None)
+check("keep_out: 0.01 mm past the edge is refused",
+      nw._enters((200., 100.), (256.01, 100.), BOX) is not None)
+check("keep_out: a corner cut shorter than 0.5 mm is refused",
+      nw._enters((255.9, 30.3), (256.3, 29.9), BOX) is not None)
+t = nw._enters((156., 100.), (356., 100.), BOX)
+check("keep_out: where the path enters, 0-1 along it (%s)" % (t,),
+      t is not None and abs(t - 0.5) < 1e-5)
+
 # --- HERE=: from the nozzle's position now ---------------------------------
 p, mod = make()
 p.pos = [200., 10., 1.5]

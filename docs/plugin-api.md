@@ -1002,7 +1002,7 @@ these; check `'kiln_tools' in printer` first.
 | `ACTIVATE_EXTRUDER` | Klipper's | Klipper's, then the shared motor gets that tool's pressure advance | 1.27 |
 | `TURN_OFF_HEATERS` | Klipper's | Empties `kiln_tools`' heat-up queue, then Klipper's | 1.27 |
 | `KILN_SET_MATERIAL`, `KILN_MATERIALS` | "A plugin that manages the filament" | Each tool's material (`[kiln_materials]`) | 1.27 |
-| `KILN_NOZZLE_WIPE` | `[PLAN=1]` | With a wiper set up (`[kiln_nozzle_wipe]`): travel to it at its `travel_z`, the strokes, back up; refused unless X, Y and Z are homed, every point is in the axis limits and outside `keep_out`, and (with `kiln_tools`) a tool is in use. `PLAN=1` lists the moves only. No wiper: a console line, nothing moves | 1.27 |
+| `KILN_NOZZLE_WIPE` | `[PLAN=1]` | With a wiper set up (`[kiln_nozzle_wipe]`): travel to it at its `travel_z`, the strokes, back up; refused unless X, Y and Z are homed, every point is in the axis limits and every path outside `keep_out` (its edges count as outside), and (with `kiln_tools`) a tool is in use. `PLAN=1` lists the moves only. No wiper: a console line, nothing moves | 1.27 |
 | `KILN_NOZZLE_WIPER` | `[KIND=silicone\|brush\|bed_edge\|none]` `[X=] [Y=] [Z=] [DIRECTION=x\|-x\|y\|-y] [LENGTH=] [STROKES=] [STEP=] [AUTO=0\|1]`; `HERE=START\|END\|TOUCH`; `FIND=START\|END` | The wiper's settings without the guided step; no parameters shows them. Checked against the axis limits, `keep_out` and `z_min` before they are saved. Nothing moves but `FIND=` (homes X and Y) | 1.27 |
 | `NOZZLE_WIPER_SETUP` | | The printer's macro: the setup wizard's wiper step on its own (`SETUP_WIZARD_STEP STEP=wiper`) | 1.27 |
 

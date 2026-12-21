@@ -105,10 +105,35 @@ class Changer:
         self.approach_x = approach_x
 
 
+class GCmd:
+    def __init__(self, params):
+        self.params = params
+
+    def get(self, name, default):
+        return self.params.get(name, default)
+
+
+class GCode:
+    """Klipper's register_command: func None takes the old one off"""
+    def __init__(self, printer):
+        self.printer = printer
+        self.commands = {}
+
+    def register_command(self, cmd, func, when_not_ready=False, desc=None):
+        if func is None:
+            return self.commands.pop(cmd, None)
+        if cmd in self.commands:
+            raise ConfigError("gcode command %s already registered" % (cmd,))
+        self.commands[cmd] = func
+
+
 class Printer:
     def __init__(self, changer=True, approach_x=250.):
         self.handlers = {}
-        self.objects = {'toolhead': Toolhead()}
+        self.objects = {'toolhead': Toolhead(), 'gcode': GCode(self)}
+        self.homed = []     # the G28s that reached safe_z_home's/homing's
+        self.objects['gcode'].commands['G28'] = (
+            lambda gcmd: self.homed.append(sorted(gcmd.params)))
         if changer:
             self.objects['creator5_toolchange'] = Changer(approach_x)
 
@@ -334,6 +359,79 @@ err = home(p, 'y', x=0.)
 check("G28 Y with X unhomed: refused (%s)" % (err,),
       err and "waits for X to be homed" in err)
 check("G28 Z (no X/Y rail): not refused", home(p, 'z', x=297.) is None)
+
+
+# --- G28 itself: G28 Y checked before anything moves -------------------------
+def g28(p, x=150., **axes):
+    """The G28 command with the head at X x: the error, or None"""
+    p.objects['toolhead'].pos[0] = x
+    p.homed[:] = []
+    try:
+        p.objects['gcode'].commands['G28'](GCmd(axes))
+    except MoveError as e:
+        return str(e)
+    return None
+
+
+p, zone = make()
+err = g28(p, x=297., Y='0')
+check("G28 Y with the head past X 256: refused by G28 itself, nothing"
+      " homed or hopped, so Klipper keeps the motors on (%s)" % (err,),
+      err and err.startswith("Homing refused: G28 Y with the head at X"
+                             " 297.000") and p.homed == []
+      and zone.homing is False)
+check("... counted in the status", zone.get_status()['refused'] == 1)
+p.objects['toolhead'].kin.limits[0] = (1., -1.)
+err = g28(p, x=0., Y='0')
+check("G28 Y with X unhomed: refused by G28 itself (%s)" % (err,),
+      err and "G28 X first" in err and p.homed == [])
+check("G28 Y Z with X unhomed: refused too",
+      g28(p, x=0., Y='0', Z='0') is not None and p.homed == [])
+for axes, what in (({'X': '0', 'Y': '0'}, "G28 X Y"), ({}, "plain G28"),
+                   ({'X': '0'}, "G28 X"), ({'Z': '0'}, "G28 Z")):
+    err = g28(p, x=297., **axes)
+    check("%s with X unhomed, the head maybe in a dock: passed on (X homes"
+          " first) (%s)" % (what, err), err is None
+          and p.homed == [sorted(axes)])
+p.objects['toolhead'].kin.limits[0] = (-5., 310.)
+err = g28(p, x=256., Y='0')
+check("G28 Y at X 256: passed on (%s)" % (err,), err is None
+      and p.homed == [['Y']])
+
+# --- The fast path: same answers, less work ---------------------------------
+import random  # noqa: E402
+import timeit  # noqa: E402
+p, zone = make()
+kin = p.objects['toolhead'].kin
+rnd = random.Random(5)
+diff = 0
+for i in range(20000):
+    a = (rnd.uniform(-10., 320.), rnd.uniform(-10., 275.))
+    b = (rnd.uniform(-10., 320.), rnd.uniform(-10., 275.))
+    if i % 4 == 0:
+        b = (a[0], b[1])
+    if i % 8 == 1:
+        a, b = (256., a[1]), (rnd.choice((256., 250.)), b[1])
+    for homed in ((True, True), (False, True), (True, False)):
+        kin.limits[0] = (-5., 310.) if homed[0] else (1., -1.)
+        kin.limits[1] = (-5., 260.) if homed[1] else (1., -1.)
+        got = move(p, a, b)
+        zone.x_front = -1e9     # no fast path: the full check
+        want = move(p, a, b)
+        zone.x_front = zone.x_min + dz.EPS
+        diff += (got is None) != (want is None)
+check("fast path: the same answer as the full check for 60,000 random"
+      " moves, homed and not (%d differ)" % (diff,), diff == 0)
+kin.limits[0], kin.limits[1] = (-5., 310.), (-5., 260.)
+m = Move((100., 100., 1., 0.), (180., 150., 1., 2.))
+n = 50000
+fast = min(timeit.repeat(lambda: zone._check(m), number=n, repeat=3)) / n
+zone.x_front = -1e9
+full = min(timeit.repeat(lambda: zone._check(m), number=n, repeat=3)) / n
+zone.x_front = zone.x_min + dz.EPS
+check("fast path: a print move checked in %.2f us, %.1fx quicker than the"
+      " full check's %.2f us" % (fast * 1e6, full / fast, full * 1e6),
+      fast < full / 2.)
 
 # --- Config ---------------------------------------------------------------
 for opts, what in [({'keep_out': '256, 30, 250, 250'}, "x_min >= x_max"),

@@ -33,7 +33,8 @@
 #   #travel_gcode:        # the printer's safe way to another X/Y ({x},
 #   #                     # {y}, {speed} in mm/min); default one straight G1
 #   #keep_out:            # areas the toolhead must not enter, one per line:
-#   #                     # x0, y0, x1, y1 (toolhead coordinates, mm)
+#   #                     # x0, y0, x1, y1 (toolhead coordinates, mm); the
+#   #                     # edges are outside, the whole path is checked
 #   #travel_z: 10        # the height it travels and jogs at (mm)
 #   #z_min: 0             # the setup never goes lower (mm)
 #   #travel_speed: 100    # mm/s; [kiln_travel]'s speed where there is one
@@ -98,6 +99,33 @@ DIRECTIONS = {'x': (1., 0.), '-x': (-1., 0.), 'y': (0., 1.),
               '-y': (0., -1.)}
 MIN_LENGTH, MAX_LENGTH = 2., 50.
 XY_STEPS = (10., 1., .1)
+EPS = 0.000001
+
+
+def _enters(p0, p1, box):
+    """Where (0-1 along it) the straight path p0-p1 (x, y) first has a point
+    strictly inside box (x0, y0, x1, y1), else None: edges are outside, as
+    creator5_dock_zone's (a path along an edge or ending on one is
+    allowed). Liang-Barsky on the box shrunk by EPS"""
+    x0, y0, x1, y1 = box[0] + EPS, box[1] + EPS, box[2] - EPS, box[3] - EPS
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    t0, t1 = 0., 1.
+    for p, q in ((-dx, p0[0] - x0), (dx, x1 - p0[0]),
+                 (-dy, p0[1] - y0), (dy, y1 - p0[1])):
+        if p == 0.:
+            if q < 0.:
+                return None
+            continue
+        t = q / p
+        if p < 0.:
+            if t > t1:
+                return None
+            t0 = max(t0, t)
+        else:
+            if t < t0:
+                return None
+            t1 = min(t1, t)
+    return t0 if t0 <= t1 else None
 Z_STEPS = (2., .5, .1)
 # the setup's jog: answer key -> (axis, sign)
 JOG_XY = {'xm': ('x', -1.), 'xp': ('x', 1.), 'ym': ('y', -1.),
@@ -262,15 +290,14 @@ class KilnNozzleWipe:
                                     ('Z', z + o.z, lo.z, hi.z)):
                 if not mn <= v <= mx:
                     return "%s %.2f is outside %.1f-%.1f" % (name, v, mn, mx)
-        length = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
-        n = max(1, int(length / .5))
-        for i in range(n + 1):
-            x = a[0] + (b[0] - a[0]) * i / n + o.x
-            y = a[1] + (b[1] - a[1]) * i / n + o.y
-            for (x0, y0, x1, y1) in self.keep_out:
-                if x0 <= x <= x1 and y0 <= y <= y1:
-                    return ("X %.1f Y %.1f is in a keep-out area (%g, %g -"
-                            " %g, %g)" % (x, y, x0, y0, x1, y1))
+        p0, p1 = (a[0] + o.x, a[1] + o.y), (b[0] + o.x, b[1] + o.y)
+        for box in self.keep_out:
+            t = _enters(p0, p1, box)
+            if t is not None:
+                at = (p0[0] + (p1[0] - p0[0]) * t,
+                      p0[1] + (p1[1] - p0[1]) * t)
+                return ("X %.1f Y %.1f is in a keep-out area (%g, %g -"
+                        " %g, %g)" % (at + tuple(box)))
         return None
 
     def _travel(self):

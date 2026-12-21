@@ -794,13 +794,20 @@ Toward the front the area runs past Y's minimum (-5): the docks are identical, s
 reaches at most as far toward the front as T3 does toward the purge spot (to about Y 13), and the dock
 wall steps forward beyond it ([stock-klipper.md](stock-klipper.md), "Tool docks"). The area's edges are
 outside it, so the docks' lane (`approach_x`, X 250) and the purge spot (X 274, Y 250-255) stay
-reachable; it is the wiper's `keep_out` too (`print.cfg`). Only the tool change's plan runs
+reachable; it is the wiper's `keep_out` too (`print.cfg`), which also counts the edges as outside. Only the tool change's plan runs
 inside it (`_run`, which `TOOL_RECOVER`'s park also uses). Also refused: a Y move with X unhomed
 (the head may be in a dock after a restart) and an X move past X 256 with Y unhomed. Homing: X
 homes along -X, straight out of a dock, and its first move (from a made-up X past the axis's end)
-is the one move let through for it; Y homes along -Y, down the row of docks, so `G28 Y` is refused
-before anything moves with X unhomed or the head past X 256 (as any failed `G28`, the motors then
-go off). Moves without X or Y travel are not checked. A head left in a dock (a failed change stops where
+is the one move let through for it, at the rail's `homing_speed` (40 mm/s), not `exit_speed`: the
+head's place is unknown then, and a head left in a dock is empty. Y homes along -Y, down the row of
+docks, so `G28 Y` without X is refused by `G28` itself (wrapped outside `safe_z_home`'s) with X
+unhomed or the head past X 256: nothing moves, no Z hop, the motors stay on and a paused print keeps
+its position. `G28 X Y` and a plain `G28` home X first. A Y homing reached some other way is refused
+as it starts, and then Klipper turns the motors off, as after any failed `G28`. Moves without X or Y
+travel are not checked. The print moves' check costs little: with both ends at or before X 256 and X
+and Y homed it returns at once (about 0.1 µs on a PC). Not checked: `FORCE_MOVE` (it drives one
+stepper past the toolhead's checks) and `SET_KINEMATIC_POSITION` (it sets the position the area is
+checked against, without moving). A head left in a dock (a failed change stops where
 it is) may only go straight out along -X, held to `exit_speed` (20 mm/s), as the tool change
 leaves a dock, and through no box it did not start in. `approach_x` inside the area is a config error; a dock outside it stops every
 tool change (gate item 8). `printer.creator5_dock_zone`: `keep_out` (a list of boxes, each
@@ -1101,7 +1108,7 @@ Temperatures for other tools are kept for their changes ([Tool changes in a prin
    2 mm (the prime line puts it back). From the purge spot, out to X 250 (`clear_x`) before any
    Y move and on to the prime line at the travel speed ([Settings](#settings); `leave_speed`,
    `_PRIME_LINE`'s `travel_speed`): a fast move snaps a thin strand instead of pulling it along.
-10. The prime line (the AD5X's `_PRIME_LINE`, inside the 250 x 250 plate, clear of the objects
+10. The prime line (the AD5X's `_PRIME_LINE`, inside the 256 x 256 plate, at or before X 250 (the docks' lane), clear of the objects
     and the brim), then `_PRINT_START_END` (the AD5X's). Unlike the AD5X's, it goes on the side
     of the objects nearest the purge spot, starting at the end nearest it, so the nozzle coming
     from the purge doesn't trail filament (PETG strings) across the plate. A side needs room for
