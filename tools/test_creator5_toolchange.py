@@ -159,7 +159,7 @@ class Move:
 class AxisKin:
     """The kinematics: axis limits (all homed) and check_move"""
     def __init__(self):
-        self.limits = [(-5., 310.), (-5., 260.), (-2., 262.)]
+        self.limits = [(-5., 310.), (-5., 257.), (-2., 262.)]
 
     def check_move(self, move):
         pass
@@ -1227,7 +1227,7 @@ class Kin:
 
     @property
     def limits(self):
-        lim = [(-5., 310.), (-5., 260.), (-2., 262.)]
+        lim = [(-5., 310.), (-5., 257.), (-2., 262.)]
         out = [lim[i] if a in self.toolhead.homed else (1., -1.)
                for i, a in enumerate("xyz")]
         if self.z_limits is not None:

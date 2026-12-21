@@ -97,7 +97,7 @@ EXTRUDERS = ['extruder', 'extruder1', 'extruder2', 'extruder3']
 TRAVEL_Z = 10.
 CLEAR_X = 250.
 PURGE = (274., 250.)
-LIMITS = {'x': (-5., 310.), 'y': (-5., 260.), 'z': (-2., 262.)}
+LIMITS = {'x': (-5., 310.), 'y': (-5., 257.), 'z': (-2., 262.)}
 # [creator5_dock_zone]'s area (its default; creator5.cfg keeps it): no
 # macro move may enter it, only the tool change's own (stubbed here)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(

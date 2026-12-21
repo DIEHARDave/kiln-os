@@ -73,7 +73,7 @@ class Move:
 
 class Kin:
     def __init__(self):
-        self.limits = [(-5., 310.), (-5., 260.), (-2., 262.)]
+        self.limits = [(-5., 310.), (-5., 257.), (-2., 262.)]
         self.checked = []
 
     def check_move(self, move):
@@ -194,7 +194,7 @@ ok = [((100., 100.), (250., 250.), "over the plate"),
       ((250., -5.), (250., 255.), "the whole lane"),
       ((256., -5.), (256., 255.), "along its X edge, end to end"),
       ((256., 100.), (256., 200.), "along its X edge"),
-      ((274., 250.), (274., 260.), "up from the purge spot to Y's maximum"),
+      ((274., 250.), (274., 257.), "up from the purge spot to Y's maximum"),
       ((276., 250.), (276., 260.), "along the back box's X edge")]
 for a, b, what in ok:
     err = move(p, a, b)
@@ -300,7 +300,7 @@ check("Y unhomed: X past 256 refused (%s)" % (err,),
       err and "with Y unhomed" in err)
 check("Y unhomed: X up to 256 allowed", move(p, (100., 0.), (256., 0.))
       is None)
-kin.limits[1] = (-5., 260.)
+kin.limits[1] = (-5., 257.)
 kin.limits[2] = (1., -1.)
 check("Z unhomed: X/Y checked as usual",
       move(p, (100., 100.), (200., 100.)) is None
@@ -414,7 +414,7 @@ for i in range(20000):
         a, b = (256., a[1]), (rnd.choice((256., 250.)), b[1])
     for homed in ((True, True), (False, True), (True, False)):
         kin.limits[0] = (-5., 310.) if homed[0] else (1., -1.)
-        kin.limits[1] = (-5., 260.) if homed[1] else (1., -1.)
+        kin.limits[1] = (-5., 257.) if homed[1] else (1., -1.)
         got = move(p, a, b)
         zone.x_front = -1e9     # no fast path: the full check
         want = move(p, a, b)
@@ -422,7 +422,7 @@ for i in range(20000):
         diff += (got is None) != (want is None)
 check("fast path: the same answer as the full check for 60,000 random"
       " moves, homed and not (%d differ)" % (diff,), diff == 0)
-kin.limits[0], kin.limits[1] = (-5., 310.), (-5., 260.)
+kin.limits[0], kin.limits[1] = (-5., 310.), (-5., 257.)
 m = Move((100., 100., 1., 0.), (180., 150., 1., 2.))
 n = 50000
 fast = min(timeit.repeat(lambda: zone._check(m), number=n, repeat=3)) / n
