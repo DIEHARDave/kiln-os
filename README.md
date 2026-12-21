@@ -29,6 +29,7 @@ IFS. Other printers are being ported by people who own them
 | Flashforge Adventurer 5X (AD5X) | stable | djvalic | [Install](docs/install.md) from the stock firmware, USB stick or SSH | [About the AD5X](#flashforge-ad5x), [docs/ad5x/](docs/ad5x/device.md) |
 | Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | No install files are published | [docs/creator5/](docs/creator5/README.md) |
 | Elegoo Neptune 4 Max | experimental | djvalic | No install files are published yet; test releases carry its update file | [docs/neptune4max/](docs/neptune4max/README.md) |
+| FLSUN T1 / T1 Pro | experimental | DIEHARDave | No install files are published; runs from a microSD card, FLSun's system stays on the eMMC | [docs/flsunt1/](docs/flsunt1/README.md) |
 
 Each status is a word, not a colour:
 

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kiln OS <kiln@localhost>
+Date: Sun, 20 Dec 2026 00:00:00 +0000
+Subject: [PATCH] rv1126: Kiln OS boot.scr from the card's KILNLOG partition
+ first
+
+The FLSUN T1's Kiln OS card: boot.scr on partition 4 (KILNLOG, FAT)
+chooses the rootfs slot (A/B) and starts that slot's kernel. It returns
+only when it could not; then the boot partition's FIT starts as before.
+---
+ include/configs/rv1126_common.h | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/include/configs/rv1126_common.h b/include/configs/rv1126_common.h
+index 97a198a..4f58f31 100644
+--- a/include/configs/rv1126_common.h
++++ b/include/configs/rv1126_common.h
+@@ -101,7 +101,15 @@
+ #define RKIMG_BOOTCOMMAND		\
+ 	"boot_fit;"
+ #else
++/*
++ * Kiln OS (FLSUN T1): run boot.scr from the card's KILNLOG partition (4)
++ * first. It chooses the rootfs slot and starts that slot's kernel; it
++ * returns only when it could not, and the boot partition's FIT starts then.
++ */
+ #define RKIMG_BOOTCOMMAND		\
++	"if test -e ${devtype} ${devnum}:4 boot.scr && "	\
++	"load ${devtype} ${devnum}:4 0x0a000000 boot.scr; then "	\
++	"source 0x0a000000; fi;"	\
+ 	"boot_fit;"			\
+ 	"boot_android ${devtype} ${devnum};"
+ #endif

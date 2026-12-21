@@ -1,0 +1,251 @@
+# Kiln OS device profile: FLSUN T1 / T1 Pro.
+#
+# The format is kiln-port-kit's profile, version 2 (docs/devices.md). The
+# build makes /etc/kiln/device.json from this file (board/common/
+# post-build.sh). Check it with
+#   buildroot/board/common/kiln_device.py check <this file>
+#
+# Kiln OS runs from a microSD card in the Linux board's slot; FLSun's
+# system on the eMMC stays (dual boot, owner's decision 2026-12-12).
+# One image for the T1 and the T1 Pro (djvalic, 2026-12-14: id flsunt1,
+# codenames FlsunT1 / FlsunT1Pro through kiln-model, platform rv1126).
+# Port status: experimental, built from configs/flsunt1_defconfig
+# (board/flsunt1/build.sh), tested on the owner's T1 Pro.
+
+profile_version = 2
+
+[device]
+name = "FLSUN T1 / T1 Pro"
+vendor = "FLSUN"
+model = "T1"
+id = "flsunt1"
+codename = "FlsunT1"
+status = "experimental"
+maintainers = ["DIEHARDave"]
+# kernel/rv1109-flsun-t1pro.dts; djvalic's answer #6: board then chip
+dt_model = "FLSUN T1 Pro (RV1109, Kiln OS)"
+dt_compatible = ["flsun,t1", "rockchip,rv1126"]
+notes = "The T1 Pro and the regular T1 share the Linux board, screen and mainboard; they differ in the mainboard's boot loader (the Pro has FLSun's MKS Robin Nano bootloader, the regular T1 none) and FLSun's stock firmware. The DTS still says flsun,t1-pro and rockchip,rv1126-evb-ddr3-v13; it moves to this list with the kernel's next rebuild."
+
+[soc]
+name = "Rockchip RV1109"
+platform = "rv1126"
+arch = "arm"
+endianness = "little"
+cores = 2
+ram_mb = 1024
+ram_variants_mb = [1024]
+compatible = ["rockchip,rv1109", "rockchip,rv1126"]
+cpu_flags = ["armv7-a", "neon-vfpv4"]
+cflags = "-march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+notes = "RV1109 = the dual-core RV1126 (OTP chip id 'RV' 0x1109, read 2026-12-14). FLSun calls it an RV1126. 2x Cortex-A7, about 715 MB usable to Linux."
+
+[soc.toolchain]
+libc = "glibc"
+kernel_headers = "6.1"
+br2 = [
+    "BR2_arm=y",
+    "BR2_cortex_a7=y",
+    "BR2_ARM_FPU_NEON_VFPV4=y",
+    "BR2_ARM_EABIHF=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+]
+
+[storage]
+type = "sd"
+device = "/dev/mmcblk2"
+table = "gpt"
+# idbloader at sector 64 (32 KiB), uboot at 8 MiB, misc at 12 MiB
+reserved_head = "8MiB"
+notes = "A microSD card in the Linux board's slot (mmcblk2 under Kiln; the eMMC is mmcblk0: Kiln OS only adds its mainboard firmware tool and backups to FLSun's system there). FLSun's U-Boot and the open one both try the card's idbloader first."
+
+[[storage.partitions]]
+number = 1
+name = "uboot"
+size = "4MiB"
+role = "bootloader"
+notes = "uboot.img: U-Boot + OP-TEE (FIT), open build (rockchip-linux u-boot next-dev + rkbin)"
+
+[[storage.partitions]]
+number = 2
+name = "misc"
+size = "4MiB"
+role = "boot_flag"
+notes = "Rockchip bootloader message, empty; Kiln's slot state (kiln_slot, kiln_try, kiln_tries, kiln_failed as text lines) in the sector 1 MiB in, read and written by boot.scr and t1-slot.sh"
+
+[[storage.partitions]]
+number = 3
+name = "boot"
+size = "32MiB"
+role = "boot"
+notes = "boot-kiln.img: the open kernel (FIT with zImage, DTB, resource)"
+
+[[storage.partitions]]
+number = 4
+name = "kilnlog"
+label = "KILNLOG"
+size = "64MiB"
+role = "other"
+fs = "vfat"
+notes = "Kiln's logs, wifi.conf, and boot.scr (the Kiln U-Boot runs it first: chooses the slot); fsck'd at every start"
+
+[[storage.partitions]]
+number = 5
+name = "rootfs"
+size = "1GiB"
+role = "rootfs_a"
+fs = "ext4"
+notes = "Slot A: the image's rootfs, with its own kernel and boot script in /boot"
+
+[[storage.partitions]]
+number = 6
+name = "rootfs_b"
+size = "1GiB"
+role = "rootfs_b"
+fs = "ext4"
+notes = "Slot B: empty until the first update (kiln-t1-update writes the slot that isn't running)"
+
+[[storage.partitions]]
+number = 7
+name = "userdata"
+label = "KILNDATA"
+size = "rest"
+role = "data"
+fs = "ext4"
+mount = "/data"
+notes = "256 MiB in the image; fitted to the card and made at the first start (S00kiln-card, S04kiln-data): printer_data (/data/printer_data, linked from /data/ad5x/printer_data), /data/ad5x, the saved Wi-Fi, HelixScreen's settings. Cards made before Kiln OS 1.3 name it data"
+
+[boot]
+bootloader = "u-boot"
+bootloader_version = "rockchip-linux U-Boot next-dev 1c535d6, rkbin 3e288fe (DDR rv1126_ddr_924MHz v1.16, SPL v1.11, TEE v2.16)"
+kiln_bootloader = "default"
+kernel_start = "own-u-boot"
+slot_select = "boot.scr on KILNLOG (board/flsunt1/boot.cmd): kiln_slot / kiln_try / kiln_tries / kiln_failed in the misc partition; then the slot's own /boot/kiln-boot.scr starts its kernel (root=PARTUUID=4b494c4e-0005 or -0006)"
+fallback = "an update's slot is tried at most twice, under the SoC watchdog (kiln-boot.scr arms it, S00kiln-boot-wdt feeds it until the start is confirmed); printer-health confirms it once Moonraker and klippy answer (confirm below), else it reboots or the watchdog resets the printer, and after the second failed try U-Boot goes back to the other slot and marks kiln_failed. With no slot that starts, the boot partition's kernel; with the card out, FLSun's system on the eMMC"
+# printer-health (S99kiln-slot, package/flsun-system/health.conf)
+confirm = "printer-stack"
+console = "ttyS2,1500000n8 (UART2; its pads are not found on the board yet)"
+
+[boot.kernel]
+release = "6.1.172-kiln-t1"
+source = "https://github.com/rockchip-linux/kernel.git develop-6.1, 77168c8d5ab8 + board/flsunt1/linux/patches/6.1"
+config_fragment = "rv1126_defconfig + board/flsunt1/linux/flsunt1.config"
+dts = "board/flsunt1/dts/rv1109-flsun-t1pro.dts"
+image_format = "fit"
+default = true
+# Whole words (kiln-checks): kiln_slot=a|b and root=PARTUUID= of the
+# running slot follow them, after the FIT's root= of slot A (kiln-boot.cmd)
+cmdline_expect = ["rootwait", "panic=10"]
+
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+chip = "STM32F103VE"
+klipper_mcu = "stm32f103xe"
+connection = "usb"
+bus = "uart"
+path = "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
+baud = 250000
+firmware = "klipper"
+firmware_options = ["klipper", "stock"]
+flash_method = "sd-card"
+flash_tool = "kiln-flsun-mcu: Robin_nano35.bin on the mainboard's own microSD (spi_flash, or by hand when the card doesn't answer), installed at a power cycle (T1 Pro); t1_flash.py in place (regular T1)"
+required = true
+notes = "USART3 behind a CH340 (1a86:7523). Kiln ships Klipper v0.13.0-816; FLSun's stock v0.10.0-439 (T1 Pro) also runs Kiln, without the ADXL345 and newer sensor drivers. 4x TMC5160 (software SPI)."
+
+[display]
+present = true
+resolution = "480x272"
+bpp = 32
+interface = "rgb"
+api = "drm"
+fb_device = "/dev/fb0"
+touch_controller = "tlsc6x at i2c2 0x2e, driven as focaltech,ft6236 (edt-ft5x06)"
+touch_name = "generic ft5x06 (0a)"
+rotation = 0
+ui_process = "helix-screen"
+notes = "Backlight at 100 of 255, as stock: at 255 the panel turns blue"
+
+[klipper]
+config_dir = "/home/klipper/printer_data/config"
+kiln_config = "klipper/flsunt1/"
+kinematics = "delta"
+host = "klippy"
+
+[features]
+"filament.runout" = true
+"home.z" = { present = true, kind = "max_switch" }
+"probe.bed" = true
+"bed.mesh" = true
+"z.multi" = false
+"motion.drivers" = true
+"motion.current_control" = true
+"motion.stall_detect" = false
+"motion.accelerometer" = "runtime"
+"fan.part" = true
+"fan.board" = true
+"light.chamber" = true
+"power.relay" = true
+"sound.buzzer" = false
+"net.ethernet" = false
+"net.wifi" = true
+camera = "runtime"
+"display.touch" = true
+"filament.ifs" = false
+"tool.multi" = false
+"os.return_stock" = true
+"os.boot_recovery" = false
+"os.extended_memory" = false
+"os.own_bootloader" = true
+"print.power_loss_resume" = { present = true, z_holds = false }
+
+[feature_notes]
+"filament.runout" = "switch on !PE7"
+"home.z" = "delta: the three towers home to their top endstops"
+"probe.bed" = "pressure-sensor probe in the effector"
+"motion.drivers" = "4x TMC5160 on software SPI"
+"motion.current_control" = "TMC5160 run current"
+"motion.accelerometer" = "ADXL345 on the mainboard's software SPI; only with Kiln's mainboard firmware (kiln-flsun-mcu links its config at start)"
+"light.chamber" = "Linux board GPIO 108"
+"power.relay" = "hotend heater relay on the mainboard's PD6"
+"net.ethernet" = "none on the board; USB adapters (AX88179, RTL8152) work"
+"net.wifi" = "AP6212 (brcmfmac) or AIC8800D80 (aic8800 SDIO), whichever the board has"
+camera = "an add-on USB UVC camera"
+"os.return_stock" = "take the card out: FLSun's system on the eMMC starts"
+"print.power_loss_resume" = "Kiln's kiln_resume; a delta's carriages don't hold without power, so the resume homes all towers first"
+"os.own_bootloader" = "the card carries its own U-Boot (open build); the eMMC's is never written"
+
+[updates]
+board = "flsunt1"
+hw_revision = "1.0"
+ab_slots = true
+main_slot = "a"
+recovery_location = "none"
+boot_flag = "misc partition (p2), the sector 1 MiB in: kiln_slot / kiln_try lines (boot.scr on KILNLOG reads it, tries a new slot at most twice)"
+rootfs_format = "ext4"
+rootfs_max = "1GiB"
+update_agent = ["S68ad5x-update-agent"]
+update_format = "flsunt1-system.ext4.xz (post-image.sh): the root file system with its own kernel, device tree and boot script in /boot, written into the slot that isn't running by kiln-t1-update (os-update wraps it for the root agent), checked against the device id in its etc/kiln/device.json. No [updates] package: the profile format knows squashfs only, and this U-Boot (2017-based next-dev) can't read a kernel from a squashfs slot. None published (experimental)"
+
+[release]
+asset_prefix = "flsun-flsunt1"
+
+[kiln]
+helixscreen = true
+recovery = false
+ab_updates = true
+kiln_host = false
+plugins = true
+root_agent = true
+plugin_object = "kiln_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+
+[kiln.status]
+survey = "done"
+kernel = "in-progress"
+klipper = "in-progress"
+screen = "in-progress"
+updates = "in-progress"
+plugins = "in-progress"

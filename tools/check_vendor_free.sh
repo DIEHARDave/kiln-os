@@ -21,11 +21,16 @@
 #     Kiln's own kernels and Kiln's own U-Boot, usr/share/ad5x/bootloader).
 #     A U-Boot ramdisk uImage (type 3, whole by its CRCs, one newc cpio
 #     inside, raw/gzip/xz/zstd: the Neptune 4 Max recovery's uInitrd) is
-#     no kernel: its cpio is unpacked and its files checked like the rest
+#     no kernel: its cpio is unpacked and its files checked like the rest.
+#     A U-Boot script uImage (type 6, boot.scr) is no kernel either. The
+#     FLSun printers' own kernel modules pass too: lib/modules/*-kiln-*/
+#     (the T1's 6.1 kernel) and usr/lib/kiln/aic8800/ (built from source)
 #   - any file of 64 bytes or more whose sha256 equals a file of the stock
 #     firmware (when a reference tree is there); for non-ELF files that
 #     stock itself took unchanged from open-source upstreams (UPSTREAM below:
-#     Python, Klipper, nginx, iproute2 data...) such a match is only counted
+#     Python, Klipper, nginx, iproute2 data...) such a match is only counted,
+#     as it is for our files that come from the same upstream as stock's
+#     (OWN_UPSTREAM below: the T1's AIC8800 Wi-Fi firmware)
 # Exit status: 0 clean, 1 vendor files found, 2 usage or unpack error.
 # Last line: "check_vendor_free: CLEAN ..." or "check_vendor_free: FOUND n ...".
 set -uo pipefail
@@ -40,7 +45,24 @@ import hashlib, io, os, shutil, stat, subprocess, sys, tarfile, tempfile, zipfil
 REPO = os.environ["AD5X_REPO"]
 UNSQ = os.environ.get("AD5X_UNSQUASHFS") or ""
 USAGE = "usage: tools/check_vendor_free.sh [-s STOCKDIR]... [--no-stock] [-q] TARGET..."
-OWN_KERNEL_DIR = ("usr/lib/ad5x/kernel66/", "usr/lib/ad5x/kernel-mainline/")
+OWN_KERNEL_DIR = ("usr/lib/ad5x/kernel66/", "usr/lib/ad5x/kernel-mainline/",
+                  # the FLSUN T1's AIC8800 driver (package/aic8800-sdio)
+                  "usr/lib/kiln/aic8800/")
+
+
+def own_modules(rel):
+    """Modules of a kernel Kiln builds itself, which carries "-kiln-" in
+    its release (the FLSUN T1's 6.1: lib/modules/6.1.172-kiln-t1/)."""
+    parts = rel.split("/")
+    return (len(parts) > 3 and parts[0] == "lib" and parts[1] == "modules"
+            and "-kiln-" in parts[2])
+
+
+# Files of ours, by our path, that the build takes from the same upstream
+# as the stock firmware did: an identical stock file is only counted.
+# package/aic8800-sdio installs radxa-pkg/aic8800's firmware, the AIC SDK
+# release FLSun's own T1 firmware has the same 13 files from.
+OWN_UPSTREAM = ("lib/firmware/aic8800D80/",)
 # Kiln's own boot loader in the recovery OS (buildroot/package/ad5x-bootloader,
 # built from u-boot/): its U-Boot uImage, named "Kiln U-Boot ...", is ours
 OWN_BOOTLOADER_DIR = "usr/share/ad5x/bootloader/"
@@ -126,6 +148,12 @@ def is_elf(path):
 
 def is_uimage(path):
     return head(path, 4) == bytes.fromhex("27051956")
+
+
+def uimage_script(path):
+    """A U-Boot script uImage (ih_type 6: boot.scr made by mkimage -T
+    script), not a kernel."""
+    return head(path, 31)[30:31] == b"\x06"
 
 
 def newc_end(data):
@@ -331,7 +359,7 @@ def scan_tree(root, label):
             # source in kernel-ingenic66/ and kernel-mainline/): no
             # kernel-type flags there; the hash
             # comparison with stock files below still applies.
-            if rel.startswith(OWN_KERNEL_DIR):
+            if rel.startswith(OWN_KERNEL_DIR) or own_modules(rel):
                 pass
             elif fn.endswith(".ko"):
                 flag(where, "kernel module (.ko)")
@@ -345,7 +373,8 @@ def scan_tree(root, label):
                 flag(where, "kernel image name")
             ramdisk = None
             if is_uimage(p) and not rel.startswith(OWN_KERNEL_DIR) and not (
-                    rel.startswith(OWN_BOOTLOADER_DIR) and head(p, 44)[32:44] == b"Kiln U-Boot "):
+                    rel.startswith(OWN_BOOTLOADER_DIR) and head(p, 44)[32:44] == b"Kiln U-Boot "
+                    ) and not uimage_script(p):
                 ramdisk = uimage_ramdisk(p)
                 if ramdisk is None:
                     flag(where, "kernel image (uImage header)")
@@ -354,7 +383,8 @@ def scan_tree(root, label):
                 if s in stock_hashes:
                     sps = sorted(stock_hashes[s])
                     sp = sps[0]
-                    if not elf and any(x.startswith(UPSTREAM) for x in sps):
+                    if not elf and (any(x.startswith(UPSTREAM) for x in sps)
+                                    or rel.startswith(OWN_UPSTREAM)):
                         upstream_same[0] += 1
                     else:
                         flag(where, "identical to stock file %s" % sp)

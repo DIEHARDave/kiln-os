@@ -997,6 +997,13 @@ bounding box; else at the box.
 | `RESUME_INTERRUPTED` | `CONFIRM=1` | Continue the print a power cut ended (refused while `printer.ifs.tube_blocked`, 1.9); 1.19: arms the nozzle-guard plugin after the file continues (`NOZZLE_GUARD ARM=1`) when it is on | 1.2 |
 | `CLEAR_INTERRUPTED` | | Forget it | 1.2 |
 
+On a delta (`[printer] kinematics: delta`, the FLSun printers) the resume
+homes all towers (`home_all`, default on there) after warming the nozzle
+to `soften` (140 C), instead of setting Z where it stopped. The saved
+state also keeps the slicer's layer count (`SET_PRINT_STATS_INFO`), which
+the resume sends again after reopening the file; a state saved without it
+resumes as before.
+
 ### Setup wizard and plugins
 
 | Command | Parameters | What | Since |

@@ -1,0 +1,108 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSun printers on a microSD card (FLSUN T1, V400): start-up has reached
+# the end of the start scripts. The slot state is the board's
+# (flsun-board.sh: a sector of the T1's misc partition, kiln-slot.txt on
+# the V400's KILNBOOT).
+#
+# start: when U-Boot is trying this slot after an update (kiln_try in the
+#   slot state, flsun-board.sh), the start counts as working by device.toml's
+#   [boot] confirm (/etc/kiln/health.conf CONFIRM; docs/boot-slots.md,
+#   "Boot confirmation"):
+#     printer-stack: /usr/libexec/kiln/printer-health try, in the
+#       background, confirms (the "confirm" action) once Moonraker and
+#       klippy answer, and klippy is ready if it was with the same config
+#       before; else it reboots and U-Boot counts a failed try. Without a
+#       working Python it never confirms: the trial's watchdog guard
+#       (S00kiln-boot-wdt) resets the printer.
+#     ssh (or no health.conf): confirmed here, as soon as start-up gets
+#       here.
+#   Any other start is confirmed here at once; with printer-stack,
+#   printer-health watch then notes whether klippy gets ready with this
+#   config (the record a later trial compares with).
+#   A slot that U-Boot gave up on (kiln_failed) is reported here, and a
+#   card's boot.scr older than this release's. Then the board's own step
+#   (board_start: on the V400 the kernel choice, kiln-kernel.txt).
+# confirm: this start works: a slot on trial becomes the slot that starts
+#   from now on, and start-up is marked done for this boot
+#   (/run/kiln-booted), which kiln-flsun-update and os-update wait for and
+#   which ends S00kiln-boot-wdt's guard.
+# failed MESSAGE: printer-health's check failed (its FAIL_CMD, just before
+#   its reboot): MESSAGE kept in /data/ad5x/health/log and on KILNLOG
+#   (/kiln/health.log, readable from a computer).
+umask 022
+. /usr/lib/kiln/flsun-board.sh
+HEALTH=/usr/libexec/kiln/printer-health
+HEALTH_CONF=/etc/kiln/health.conf
+
+confirm_mode() {
+	sed -n 's/^CONFIRM=//p' "$HEALTH_CONF" 2>/dev/null | head -n 1
+}
+
+# confirm: the trial slot (if this is one) starts from now on; start-up done
+do_confirm() {
+	cur=$(slot_running)
+	try=$(slot_state kiln_try)
+	if [ -n "$try" ] && [ "$try" = "$cur" ]; then
+		if slot_write "$cur" ""; then
+			echo "kiln-slot: slot $cur started after the update: it starts from now on"
+		else
+			echo "kiln-slot: could not write the slot state: the old slot starts next time"
+		fi
+	fi
+	touch /run/kiln-booted
+}
+
+do_failed() {
+	line="$(date -u +%Y-%m-%dT%H:%M:%SZ) slot $(slot_running) $(sed -n 's/^VERSION=//p' /etc/kiln-version 2>/dev/null): $*"
+	mkdir -p /data/ad5x/health
+	echo "$line" >> /data/ad5x/health/log
+	tail -n 100 /data/ad5x/health/log > /data/ad5x/health/log.tmp &&
+		mv -f /data/ad5x/health/log.tmp /data/ad5x/health/log
+	mountpoint -q /kiln && echo "$line" >> /kiln/health.log
+	echo "kiln-slot: $*" > /dev/kmsg 2>/dev/null
+	sync
+}
+
+do_start() {
+	cur=$(slot_running)
+	try=$(slot_state kiln_try)
+	failed=$(slot_state kiln_failed)
+	slot=$(slot_state kiln_slot)
+	mode=$(confirm_mode)
+	if [ -n "$try" ] && [ "$try" = "$cur" ]; then
+		if [ "$mode" = printer-stack ] && [ -x "$HEALTH" ]; then
+			echo "kiln-slot: slot $cur on trial after the update: printer-health checks it"
+			setsid "$HEALTH" try </dev/null >/dev/null 2>&1 &
+		else
+			do_confirm
+		fi
+	else
+		if [ -n "$try" ]; then
+			echo "kiln-slot: slot $try is on trial but slot $cur runs (its start failed)"
+		elif [ -n "$failed" ]; then
+			echo "kiln-slot: the update in slot $failed did not start; running slot $cur"
+		elif [ -n "$slot" ] && [ "$slot" != "$cur" ]; then
+			echo "kiln-slot: running slot $cur, the slot state says $slot"
+		fi
+		do_confirm
+		if [ "$mode" = printer-stack ] && [ -x "$HEALTH" ]; then
+			setsid "$HEALTH" watch </dev/null >/dev/null 2>&1 &
+		fi
+	fi
+	board_start
+	# the card's boot.scr and this release's
+	bs_card=$(card_bootscript_version)
+	bs_new=$(bootscript_version "$KILN_BOOTSCRIPT")
+	if [ -n "$bs_new" ] && [ "${bs_card:-0}" -lt "$bs_new" ]; then
+		echo "kiln-slot: the card's boot.scr is version ${bs_card:-none}, this release brings $bs_new$KILN_BOOTSCRIPT_HINT"
+	fi
+}
+
+case "$1" in
+start) do_start ;;
+confirm) do_confirm ;;
+failed) shift; do_failed "$@" ;;
+*) exit 0 ;;
+esac
+exit 0

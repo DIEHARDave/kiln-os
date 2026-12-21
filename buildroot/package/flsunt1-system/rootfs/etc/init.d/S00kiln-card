@@ -1,0 +1,64 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# First start of a card written from the image (Raspberry Pi Imager,
+# balenaEtcher, dd).
+#
+# The image ends with slot A: its partition table describes slot B (p6)
+# and a 256 MiB data partition (p7) past the image's end, and has no
+# backup table at the card's end. The image's KILNLOG partition (p4) holds
+# the flag file kiln-card-fit: while it is there, this fits the table to
+# the card (card-gpt.py: the data partition grows to the card's end),
+# clears the start of the data partition (S04kiln-data then makes KILNDATA
+# on it) and restarts once, so the kernel reads the new table. On a card
+# whose table fits already the flag is just removed.
+umask 022
+case "$1" in
+start) ;;
+*) exit 0 ;;
+esac
+. /usr/lib/kiln/t1-slot.sh
+dev=/dev/$KILN_CARD
+m=/run/kiln-card
+mkdir -p "$m"
+mount -t vfat "${dev}p4" "$m" 2>/dev/null || exit 0
+if [ ! -f "$m/kiln-card-fit" ]; then
+	umount "$m"
+	exit 0
+fi
+total=$(cat "/sys/block/$KILN_CARD/size")
+t=/tmp/kiln-card
+mkdir -p "$t"
+dd if="$dev" of="$t/head.bin" bs=1048576 count=1 2>/dev/null
+cp "$t/head.bin" "$t/head.orig"
+if ! out=$(python3 /usr/lib/kiln/card-gpt.py "$t/head.bin" "$total" "$t/backup.bin"); then
+	echo "kiln-card: could not fit the partition table to the card"
+	rm -f "$m/kiln-card-fit"
+	umount "$m"
+	exit 0
+fi
+set -- $out
+first=$1 secs=$3
+if cmp -s "$t/head.bin" "$t/head.orig" &&
+	dd if="$dev" bs=512 skip=$((total - 33)) count=33 2>/dev/null | cmp -s - "$t/backup.bin"; then
+	echo "kiln-card: the partition table already fits the card"
+	rm -f "$m/kiln-card-fit"
+	umount "$m"
+	rm -rf "$t"
+	exit 0
+fi
+echo "kiln-card: fitting the partition table to the card ($((total / 2048)) MiB), data partition from sector $first"
+# The table (MBR, header, entries), then the backup table on the last 33
+# sectors. The boot loader at 32 KiB stays as written.
+dd if="$t/head.bin" of="$dev" bs=512 count="$secs" conv=fsync 2>/dev/null &&
+	dd if="$t/backup.bin" of="$dev" bs=512 seek=$((total - 33)) conv=fsync 2>/dev/null &&
+	dd if=/dev/zero of="$dev" bs=512 seek="$first" count=2048 conv=fsync 2>/dev/null ||
+	echo "kiln-card: writing the partition table failed"
+rm -f "$m/kiln-card-fit"
+sync
+umount "$m"
+rm -rf "$t"
+echo "kiln-card: restarting to read the new partition table"
+# init is still running rcS, so a plain reboot request may wait for it:
+# nothing else is running yet, so make the root read-only and restart now
+mount -o remount,ro / 2>/dev/null
+reboot -f

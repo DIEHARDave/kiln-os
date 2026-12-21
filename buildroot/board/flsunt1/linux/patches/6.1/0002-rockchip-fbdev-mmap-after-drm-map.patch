@@ -1,0 +1,23 @@
+diff --git a/drivers/gpu/drm/rockchip/rockchip_drm_fbdev.c b/drivers/gpu/drm/rockchip/rockchip_drm_fbdev.c
+index 6f5aca5f0..e22bea2fe 100644
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_fbdev.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_fbdev.c
+@@ -21,8 +21,16 @@ static int rockchip_fbdev_mmap(struct fb_info *info,
+ {
+ 	struct drm_fb_helper *helper = info->par;
+ 	struct rockchip_drm_private *private = helper->dev->dev_private;
+-
+-	return drm_gem_mmap_obj(private->fbdev_bo, private->fbdev_bo->size, vma);
++	struct drm_gem_object *obj = private->fbdev_bo;
++
++	/*
++	 * rockchip_drm_gem_object_mmap() takes the DRM fake offset off
++	 * vm_pgoff. An fbdev mmap has none: once the buffer has an offset (a
++	 * DRM client mapped it: MODE_GETFB2 + MAP_DUMB) vm_pgoff would wrap
++	 * and every later /dev/fb0 mmap fail with ENXIO. Add it first.
++	 */
++	vma->vm_pgoff += drm_vma_node_start(&obj->vma_node);
++	return drm_gem_mmap_obj(obj, obj->size, vma);
+ }
+ 
+ static const struct fb_ops rockchip_drm_fbdev_ops = {

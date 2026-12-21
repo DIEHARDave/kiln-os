@@ -322,18 +322,28 @@ matches, and an Eddy not flashed yet (or an Eddy over CAN) doesn't. It is
 found at start only (no udev rule), so an Eddy plugged in later counts
 after the next start.
 
+The FLSUN T1's probe (`board/flsunt1/probe-features`, run by
+`S60t1-features` and the same udev rule) answers `camera` with the
+Neptune's test, and `motion.accelerometer`: the T1 Pro's ADXL345 works
+only with Kiln's mainboard firmware, so it is true when kiln-flsun-mcu
+linked `/run/kiln/t1-mcu.cfg` to `t1-mcu-kiln.cfg` at this start (flashing
+takes a power cycle, so nothing changes it in between).
+
 ## Platforms
 
 A platform is a CPU family: what every image for a printer with that chip
 has and nothing else. Each has a folder `buildroot/platform/<platform>/`
 (lower case letters and digits) with `platform.defconfig`: the CPU and its
 ABI, the toolchain's C library and kernel headers, and the family's own
-kernel and test packages. Today there are two: `x2600` (the Ingenic X2600
+kernel and test packages. Today there are three: `x2600` (the Ingenic X2600
 of the AD5X and the Creator 5): MIPS32r5 with FP64 and NaN2008, glibc, 5.10
 headers, `ad5x-kernel66` and `ad5x-memtest`; and `rk3328` (the Rockchip
 RK3328 of the Elegoo Neptune 4 Max, experimental, `docs/neptune4max/`):
 aarch64 Cortex-A53, glibc, 6.18 headers, the device's own mainline kernel
-in its fragment. Another CPU family gets its own folder; nothing in
+in its fragment; and `rv1126` (the Rockchip RV1109/RV1126 of the FLSUN T1,
+experimental, `docs/flsunt1/`): armv7 Cortex-A7 with NEON-VFPv4, hard
+float, glibc, 6.1 headers, Rockchip's 6.1 kernel in the device's fragment.
+Another CPU family gets its own folder; nothing in
 another platform's folder or in the common base changes for it.
 
 A device's defconfig is three parts, put together as plain text by

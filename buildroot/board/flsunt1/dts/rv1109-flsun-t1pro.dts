@@ -1,0 +1,752 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * FLSUN T1 / T1 Pro Linux board (Rockchip RV1109, 1 GB DDR3), for Kiln OS.
+ *
+ * The chip is an RV1109, the dual-core RV1126: its OTP chip id reads
+ * "RV" 0x1109 (rockchip-otp0 bytes 0..3 = 52 56 11 09). FLSun sells it as
+ * an RV1126 and its DTS lists four CPUs, so CPU2/3 failed to boot (-95).
+ * rv1109.dtsi drops them, along with the NPU speeds the RV1109 lacks.
+ *
+ * Written for the Rockchip BSP kernel (rockchip-linux/kernel develop-6.1)
+ * from Rockchip's public rv1109.dtsi (rv1126.dtsi with two cores) and
+ * rv1126-evb-v1x.dtsi. Board facts
+ * (pins, regulator values, panel timing, bus limits) were read from the
+ * board's own running device tree and its boot log; no vendor file is copied.
+ *
+ * The stock board reads SARADC channel 4 = 1022. FLSun's U-Boot picks the
+ * DTB from the boot partition's resource image (see T1_Kiln_Port/kernel/README.md).
+ *
+ * IMPORTANT: Rockchip's U-Boot uses this DTB as its own live device tree
+ * after it loads it (PMIC, regulators, display). Keep the PMIC values
+ * equal to the stock ones.
+ */
+
+/dts-v1/;
+#include "rv1109.dtsi"
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/display/media-bus-format.h>
+
+/ {
+	model = "FLSUN T1 Pro (RV1109, Kiln OS)";
+	/*
+	 * "rockchip,rv1126-evb-ddr3-v13" and "rockchip,rv1126-flsun" are the
+	 * stock board's own, kept so tools that match the stock compatible
+	 * keep working. The chip entry is "rockchip,rv1109", as in Rockchip's
+	 * rv1109.dtsi; the BSP code that checks the chip (OPP leakage, IOMMU)
+	 * accepts rv1109 and rv1126 alike, and U-Boot never reads this property.
+	 */
+	compatible = "flsun,t1-pro", "rockchip,rv1126-evb-ddr3-v13",
+		     "rockchip,rv1126-flsun", "rockchip,rv1109";
+
+	aliases {
+		/*
+		 * Same numbering as the stock kernel: the microSD card is
+		 * mmcblk2, the SDIO Wi-Fi is mmc1.
+		 */
+		mmc0 = &emmc;
+		mmc1 = &sdio;
+		mmc2 = &sdmmc;
+	};
+
+	chosen {
+		/*
+		 * U-Boot adds "storagemedia=sd androidboot.* ..." to this.
+		 * The root is the Kiln SD card's partition 5 (genimage.cfg).
+		 * build.sh replaces the root= value when ROOT is set.
+		 * No console=tty0: the LCD shows the Kiln logo from U-Boot to
+		 * HelixScreen (as Kiln OS on the AD5X), not the kernel log;
+		 * vt.global_cursor_default=0 keeps fbcon's cursor off it.
+		 * The log is on ttyS2, UART2 (same pads and rate as U-Boot's
+		 * console), and in /kiln.
+		 * panic=10: reboot 10 s after a panic (the ramoops log
+		 * survives a warm reboot; see README).
+		 */
+		bootargs = "earlycon=uart8250,mmio32,0xff570000 console=ttyS2,1500000n8 vt.global_cursor_default=0 root=PARTUUID=4b494c4e-0005-4b49-8000-4b494c4e0005 rootfstype=ext4 rootwait rw panic=10";
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm0 0 25000 0>;
+		brightness-levels = <
+			  0   1   2   3   4   5   6   7
+			  8   9  10  11  12  13  14  15
+			 16  17  18  19  20  21  22  23
+			 24  25  26  27  28  29  30  31
+			 32  33  34  35  36  37  38  39
+			 40  41  42  43  44  45  46  47
+			 48  49  50  51  52  53  54  55
+			 56  57  58  59  60  61  62  63
+			 64  65  66  67  68  69  70  71
+			 72  73  74  75  76  77  78  79
+			 80  81  82  83  84  85  86  87
+			 88  89  90  91  92  93  94  95
+			 96  97  98  99 100 101 102 103
+			104 105 106 107 108 109 110 111
+			112 113 114 115 116 117 118 119
+			120 121 122 123 124 125 126 127
+			128 129 130 131 132 133 134 135
+			136 137 138 139 140 141 142 143
+			144 145 146 147 148 149 150 151
+			152 153 154 155 156 157 158 159
+			160 161 162 163 164 165 166 167
+			168 169 170 171 172 173 174 175
+			176 177 178 179 180 181 182 183
+			184 185 186 187 188 189 190 191
+			192 193 194 195 196 197 198 199
+			200 201 202 203 204 205 206 207
+			208 209 210 211 212 213 214 215
+			216 217 218 219 220 221 222 223
+			224 225 226 227 228 229 230 231
+			232 233 234 235 236 237 238 239
+			240 241 242 243 244 245 246 247
+			248 249 250 251 252 253 254 255>;
+		/* At 255 this panel turns blue; stock uses 100. */
+		/*
+		 * The panel turns blue above about 100/255 PWM duty (stock's
+		 * /etc/bl sets 100). kiln,duty-scale (patches/0001) divides by
+		 * 650 instead of 255, so level 255 = 39% duty = stock's 100 and
+		 * no level reaches the blue range.
+		 */
+		kiln,duty-scale = <650>;
+		default-brightness-level = <255>;
+	};
+
+	panel: panel {
+		compatible = "simple-panel";
+		/*
+		 * The stock DTB says 0x100e (MEDIA_BUS_FMT_RBG888_1X24). The
+		 * Rockchip RGB/VOP drivers treat it like RGB888_1X24 (parallel
+		 * P888, no swap). Kept as stock so U-Boot and the kernel do
+		 * exactly what they do on the stock system.
+		 */
+		bus-format = <MEDIA_BUS_FMT_RBG888_1X24>;
+		backlight = <&backlight>;
+		/*
+		 * GPIO2_D4 is the LCDC DEN pin. Stock muxes it as a GPIO (the
+		 * panel enable, active low) when the driver asks for it, so the
+		 * panel runs without DE. Our lcdc pin group leaves D4 out, so
+		 * the GPIO request needs no mux switch (no WARN in this kernel).
+		 */
+		enable-gpios = <&gpio2 RK_PD4 GPIO_ACTIVE_LOW>;
+		width-mm = <95>;
+		height-mm = <54>;
+		status = "okay";
+
+		display-timings {
+			native-mode = <&t1_lcd_timing>;
+
+			/* 480x272p57: H 480 488 492 535, V 272 280 284 296, 9 MHz */
+			t1_lcd_timing: timing0 {
+				clock-frequency = <9000000>;
+				hactive = <480>;
+				vactive = <272>;
+				hfront-porch = <8>;
+				hsync-len = <4>;
+				hback-porch = <43>;
+				vfront-porch = <8>;
+				vsync-len = <4>;
+				vback-porch = <12>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				de-active = <1>;
+				pixelclk-active = <1>;
+			};
+		};
+
+		port {
+			panel_in_rgb: endpoint {
+				remote-endpoint = <&rgb_out_panel>;
+			};
+		};
+	};
+
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		/* 32.768 kHz LPO for the AP6212 from the RK809 CLKOUT2 */
+		clocks = <&rk809 1>;
+		clock-names = "ext_clock";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_enable_h>;
+		/* WL_REG_ON */
+		reset-gpios = <&gpio0 RK_PA6 GPIO_ACTIVE_LOW>;
+	};
+
+	vcc5v0_sys: vccsys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+	};
+
+	vdd_logic: vdd-logic {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_logic";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <810000>;
+		regulator-max-microvolt = <810000>;
+	};
+
+	/*
+	 * Not claimed here on purpose:
+	 * - GPIO3_B4 (Linux GPIO 108): the stock DTB calls it "sys-led", but on
+	 *   the T1 it is the chamber light, driven from userspace through
+	 *   sysfs. Claiming it would block that.
+	 * - Bluetooth (AP6212 BT on UART0, BT_REG_ON GPIO0_A7, host wake
+	 *   GPIO0_A5): left to userspace for now (no serdev node).
+	 */
+};
+
+&cpu0 {
+	cpu-supply = <&vdd_arm>;
+};
+
+&cpu_tsadc {
+	status = "okay";
+};
+
+&display_subsystem {
+	status = "okay";
+};
+
+&route_rgb {
+	status = "okay";
+};
+
+&vop {
+	status = "okay";
+};
+
+&vop_mmu {
+	status = "okay";
+};
+
+&rgb {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&lcdc_ctl_t1>;
+
+	ports {
+		rgb_out: port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rgb_out_panel: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&panel_in_rgb>;
+			};
+		};
+	};
+};
+
+&rgb_in_vop {
+	status = "okay";
+};
+
+&emmc {
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	non-removable;
+	mmc-hs200-1_8v;
+	/* stock limit */
+	max-frequency = <50000000>;
+	rockchip,default-sample-phase = <90>;
+	supports-emmc;
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	status = "okay";
+};
+
+&sdmmc {
+	bus-width = <4>;
+	cap-mmc-highspeed;
+	cap-sd-highspeed;
+	card-detect-delay = <200>;
+	/* stock limit: SDR104 signalling at 50 MHz */
+	max-frequency = <50000000>;
+	rockchip,default-sample-phase = <90>;
+	supports-sd;
+	no-sdio;
+	no-mmc;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr104;
+	vqmmc-supply = <&vccio_sd>;
+	/* vcc3v3_sd (LDO9) is always on, as on stock: no vmmc-supply */
+	status = "okay";
+};
+
+&sdio {
+	/* stock limit */
+	max-frequency = <100000000>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	non-removable;
+	rockchip,default-sample-phase = <90>;
+	sd-uhs-sdr104;
+	supports-sdio;
+	no-sd;
+	no-mmc;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	/* AP6212(A): BCM43430A1, mainline brcmfmac */
+	wifi: wifi@1 {
+		compatible = "brcm,bcm4329-fmac";
+		reg = <1>;
+		/*
+		 * Out-of-band host wake is GPIO0_B0 (active high). Not wired
+		 * up yet: in-band SDIO interrupts are used.
+		 */
+	};
+};
+
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	rk809: pmic@20 {
+		compatible = "rockchip,rk809";
+		reg = <0x20>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PB1 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default", "pmic-sleep",
+				"pmic-power-off", "pmic-reset";
+		pinctrl-0 = <&pmic_int>;
+		/*
+		 * As Rockchip's 6.1 EVB DTS. Stock also points these states at
+		 * the PMIC's own pin controller; this kernel cannot resolve
+		 * that from the PMIC node itself, so it is left out.
+		 */
+		pinctrl-1 = <&soc_slppin_gpio>;
+		pinctrl-2 = <&soc_slppin_gpio>;
+		pinctrl-3 = <&soc_slppin_slp>;
+		rockchip,system-power-controller;
+		wakeup-source;
+		#clock-cells = <1>;
+		clock-output-names = "rk808-clkout1", "rk808-clkout2";
+		/* 0: rst the pmic, 1: rst regs (default in codes) */
+		pmic-reset-func = <0>;
+
+		vcc1-supply = <&vcc5v0_sys>;
+		vcc2-supply = <&vcc5v0_sys>;
+		vcc3-supply = <&vcc5v0_sys>;
+		vcc4-supply = <&vcc5v0_sys>;
+		vcc5-supply = <&vcc_buck5>;
+		vcc6-supply = <&vcc_buck5>;
+		vcc7-supply = <&vcc5v0_sys>;
+		vcc8-supply = <&vcc3v3_sys>;
+		vcc9-supply = <&vcc5v0_sys>;
+
+		pwrkey {
+			status = "disabled";
+		};
+
+		/* Values as on the stock board. */
+		regulators {
+			vdd_npu_vepu: DCDC_REG1 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <650000>;
+				regulator-max-microvolt = <950000>;
+				regulator-ramp-delay = <6001>;
+				regulator-initial-mode = <0x2>;
+				regulator-name = "vdd_npu_vepu";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vdd_arm: DCDC_REG2 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <725000>;
+				regulator-max-microvolt = <1350000>;
+				regulator-ramp-delay = <6001>;
+				regulator-initial-mode = <0x2>;
+				regulator-name = "vdd_arm";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vcc_ddr: DCDC_REG3 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-initial-mode = <0x2>;
+				regulator-name = "vcc_ddr";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vcc3v3_sys: DCDC_REG4 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-initial-mode = <0x2>;
+				regulator-name = "vcc3v3_sys";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+					regulator-suspend-microvolt = <3300000>;
+				};
+			};
+
+			vcc_buck5: DCDC_REG5 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <2200000>;
+				regulator-max-microvolt = <2200000>;
+				regulator-name = "vcc_buck5";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+					regulator-suspend-microvolt = <2200000>;
+				};
+			};
+
+			vcc_0v8: LDO_REG1 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <800000>;
+				regulator-name = "vcc_0v8";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vcc1v8_pmu: LDO_REG2 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-name = "vcc1v8_pmu";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+					regulator-suspend-microvolt = <1800000>;
+				};
+			};
+
+			vdd0v8_pmu: LDO_REG3 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <800000>;
+				regulator-name = "vcc0v8_pmu";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+					regulator-suspend-microvolt = <800000>;
+				};
+			};
+
+			vcc_1v8: LDO_REG4 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-name = "vcc_1v8";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+					regulator-suspend-microvolt = <1800000>;
+				};
+			};
+
+			/* LDO_REG5 (camera DOVDD on the EVB) is not described on stock. */
+
+			vcc_dvdd: LDO_REG6 {
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-name = "vcc_dvdd";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vcc_avdd: LDO_REG7 {
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-name = "vcc_avdd";
+				regulator-state-mem {
+					regulator-off-in-suspend;
+				};
+			};
+
+			vccio_sd: LDO_REG8 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vccio_sd";
+				regulator-state-mem {
+					regulator-off-in-suspend;
+				};
+			};
+
+			vcc3v3_sd: LDO_REG9 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-name = "vcc3v3_sd";
+				regulator-state-mem {
+					regulator-on-in-suspend;
+				};
+			};
+
+			vcc5v0_host: SWITCH_REG1 {
+				regulator-name = "vcc5v0_host";
+			};
+
+			vcc_3v3: SWITCH_REG2 {
+				regulator-always-on;
+				regulator-boot-on;
+				regulator-name = "vcc_3v3";
+			};
+		};
+	};
+};
+
+&i2c2 {
+	status = "okay";
+	clock-frequency = <400000>;
+	/*
+	 * The board has no external pull-ups on this bus: stock enables the
+	 * SoC's internal ones (pcfg-pull-up-drv-level-1). Without them the
+	 * touch controller never ACKs.
+	 */
+	pinctrl-0 = <&i2c2_xfer_pu>;
+
+	/*
+	 * Touch: Chipsemi/TLSC tlsc6x (stock: "tlsc6x,tlsc6x_ts", FLSun's
+	 * out-of-tree driver). Its touch report is the FocalTech FT5x06
+	 * layout (points in reg 2, 6 bytes a point from reg 3), so mainline
+	 * edt-ft5x06 drives it as a generic FT5x06 with 2 points.
+	 * IRQ GPIO3_C3 (active low), reset GPIO3_C2 (low = reset).
+	 */
+	touchscreen@2e {
+		compatible = "focaltech,ft6236";
+		reg = <0x2e>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PC3 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&gpio3 RK_PC2 GPIO_ACTIVE_LOW>;
+		/*
+		 * The panel is mounted turned: raw X runs 0..271 bottom to top,
+		 * raw Y runs 0..479 left to right (tapped on hardware
+		 * 2026-12-13). Sizes are the raw axes; the kernel inverts, then
+		 * swaps, giving 480x272 with 0,0 top left.
+		 */
+		touchscreen-size-x = <272>;
+		touchscreen-size-y = <480>;
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+		status = "okay";
+	};
+};
+
+&optee {
+	status = "okay";
+};
+
+&otp {
+	status = "okay";
+};
+
+&pinctrl {
+	i2c2 {
+		/* i2c2_xfer with the pull-ups stock uses */
+		i2c2_xfer_pu: i2c2-xfer-pu {
+			rockchip,pins =
+				/* i2c2_scl */
+				<0 RK_PC2 1 &pcfg_pull_up_drv_level_1>,
+				/* i2c2_sda */
+				<0 RK_PC3 1 &pcfg_pull_up_drv_level_1>;
+		};
+	};
+
+	lcdc {
+		/* lcdc_ctl from rv1126-pinctrl.dtsi without GPIO2_D4 (DEN) */
+		lcdc_ctl_t1: lcdc-ctl-t1 {
+			rockchip,pins =
+				/* lcdc_clk */
+				<2 RK_PD7 1 &pcfg_pull_none_drv_level_8>,
+				/* lcdc_d0..d23 */
+				<2 RK_PA4 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PA5 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PA6 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PA7 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB0 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB1 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB2 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB3 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB4 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB5 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB6 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PB7 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC0 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC1 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC2 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC3 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC4 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC5 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC6 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PC7 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PD0 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PD1 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PD2 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PD3 1 &pcfg_pull_none_drv_level_2>,
+				/* lcdc_hsync, lcdc_vsync */
+				<2 RK_PD5 1 &pcfg_pull_none_drv_level_2>,
+				<2 RK_PD6 1 &pcfg_pull_none_drv_level_2>;
+		};
+	};
+
+	pmic {
+		pmic_int: pmic_int {
+			rockchip,pins = <0 RK_PB1 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		soc_slppin_gpio: soc_slppin_gpio {
+			rockchip,pins = <0 RK_PB2 RK_FUNC_GPIO &pcfg_output_low>;
+		};
+
+		soc_slppin_slp: soc_slppin_slp {
+			rockchip,pins = <0 RK_PB2 1 &pcfg_pull_none>;
+		};
+
+		soc_slppin_rst: soc_slppin_rst {
+			rockchip,pins = <0 RK_PB2 2 &pcfg_pull_none>;
+		};
+	};
+
+	sdio-pwrseq {
+		wifi_enable_h: wifi-enable-h {
+			rockchip,pins = <0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&pmu_io_domains {
+	status = "okay";
+	pmuio0-supply = <&vcc1v8_pmu>;
+	pmuio1-supply = <&vcc3v3_sys>;
+	vccio2-supply = <&vccio_sd>;
+	vccio3-supply = <&vcc_1v8>;
+	vccio4-supply = <&vcc_1v8>;
+	vccio5-supply = <&vcc_3v3>;
+	vccio6-supply = <&vcc_1v8>;
+	vccio7-supply = <&vcc_1v8>;
+};
+
+&pwm0 {
+	status = "okay";
+};
+
+&ramoops {
+	/*
+	 * Same place and layout as the stock kernel's, so a log written by
+	 * this kernel can be read after a warm reboot into either kernel.
+	 */
+	status = "okay";
+};
+
+&isp_reserved {
+	/* No camera/ISP on this board: give the 256 MiB back. */
+	status = "disabled";
+};
+
+&rng {
+	status = "okay";
+};
+
+&saradc {
+	status = "okay";
+	vref-supply = <&vcc_1v8>;
+};
+
+&spi0 {
+	status = "okay";
+	pinctrl-names = "default", "high_speed";
+	pinctrl-0 = <&spi0m1_cs0 &spi0m1_cs1 &spi0m1_pins>;
+	pinctrl-1 = <&spi0m1_cs0 &spi0m1_cs1 &spi0m1_pins_hs>;
+	max-freq = <50000000>;
+
+	/* Nothing known on it yet: expose CS0 to userspace. */
+	spidev@0 {
+		compatible = "rockchip,spidev";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+	};
+};
+
+/* Debug console: UART2 M1 (GPIO3_A2/A3), 1500000 8N1, as U-Boot uses. */
+&uart2 {
+	status = "okay";
+};
+
+/* AP6212 Bluetooth (stock: uart0 with CTS, RTS as GPIO for the BT driver) */
+&uart0 {
+	status = "okay";
+};
+
+/* Enabled on stock (ttyS4), user unknown */
+&uart4 {
+	status = "okay";
+};
+
+&u2phy0 {
+	status = "okay";
+	vup-gpios = <&gpio0 RK_PC1 GPIO_ACTIVE_LOW>;
+
+	u2phy_otg: otg-port {
+		rockchip,vbus-always-on;
+		status = "okay";
+	};
+};
+
+&u2phy1 {
+	status = "okay";
+
+	u2phy_host: host-port {
+		phy-supply = <&vcc5v0_host>;
+		status = "okay";
+	};
+};
+
+/* OTG controller in host mode: the MCU's CH340 sits here (stock bus 1) */
+&usbdrd {
+	status = "okay";
+};
+
+&wdt {
+	/*
+	 * The SoC watchdog (DW, pclk_wdt 99 MHz, at most ~21.7 s). Nothing
+	 * starts it on a normal start. When a rootfs slot is on trial after
+	 * an update, the slot's kiln-boot.scr arms it before the kernel and
+	 * S00kiln-boot-wdt keeps it alive until start-up has finished. The
+	 * driver must hold its clock: with the node disabled the kernel gates
+	 * pclk_wdt and an armed watchdog would stop counting.
+	 */
+	status = "okay";
+};
+
+&usbdrd_dwc3 {
+	dr_mode = "host";
+	status = "okay";
+};
+
+/* EHCI/OHCI: USB2.0 hub with the AX88179B Ethernet adapter (stock bus 3) */
+&usb_host0_ehci {
+	status = "okay";
+};
+
+&usb_host0_ohci {
+	status = "okay";
+};

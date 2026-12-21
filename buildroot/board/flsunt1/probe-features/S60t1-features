@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN T1 image only (board/flsunt1/post-build.sh installs it): the
+# device's "runtime" features (device.toml: camera, motion.accelerometer)
+# found at this start, /run/kiln/device-features.json from
+# /usr/lib/kiln/device/probe-features (docs/devices.md, "Features found at
+# start"). After S60kiln-flsun-mcu (it links /run/kiln/t1-mcu.cfg for the
+# mainboard's firmware), before Klipper (S61: its plugin manager reads the
+# file) and Moonraker (S62: kiln_os). udev runs the probe again when a
+# camera comes or goes (63-kiln-camera-feature.rules).
+
+umask 022
+case "$1" in
+start | restart)
+	[ -x /usr/lib/kiln/device/probe-features ] &&
+		/usr/lib/kiln/device/probe-features
+	;;
+stop) ;;
+esac
+exit 0

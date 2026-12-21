@@ -1,0 +1,19 @@
+config BR2_PACKAGE_FLSUNT1_SYSTEM
+	bool "flsunt1-system"
+	depends on BR2_arm
+	depends on BR2_INIT_BUSYBOX
+	depends on BR2_PACKAGE_PYTHON3 # flsun-system
+	select BR2_PACKAGE_FLSUN_SYSTEM
+	select BR2_PACKAGE_E2FSPROGS
+	select BR2_PACKAGE_DOSFSTOOLS
+	select BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT
+	help
+	  The FLSUN T1 / T1 Pro's own half of the FLSun boot layer
+	  (the shared half is flsun-system), on a microSD card in the
+	  Linux board's slot: the first start's fit of the partition
+	  table to the card (S00kiln-card), the A/B slot state in the
+	  card's misc partition shared with U-Boot (t1-slot.sh, the
+	  shared scripts' flsun-board.sh), the watchdog that guards a
+	  slot's trial start (S00kiln-boot-wdt), the KILNLOG partition
+	  (S01kilnlog), the splash (S05splash) and the Wi-Fi driver for
+	  the board's chip (S36wifi: AP6212 or AIC8800).

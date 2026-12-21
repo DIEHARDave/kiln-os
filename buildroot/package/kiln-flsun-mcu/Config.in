@@ -1,0 +1,11 @@
+config BR2_PACKAGE_KILN_FLSUN_MCU
+	bool "kiln-flsun-mcu"
+	depends on BR2_PACKAGE_KLIPPER
+	depends on BR2_PACKAGE_PYTHON3
+	help
+	  The FLSun mainboard's Klipper firmware (FLSUN T1 / T1 Pro,
+	  V400): checked at boot (S60kiln-flsun-mcu,
+	  /data/ad5x/t1-mcu.conf AUTOFLASH=ask|yes|no), flashed with
+	  kiln-flsun-mcu flash, FLSun's stock firmware put back with
+	  kiln-flsun-mcu flash-stock, also from the eMMC system.
+	  kiln-t1-mcu, its earlier name, stays as a link.

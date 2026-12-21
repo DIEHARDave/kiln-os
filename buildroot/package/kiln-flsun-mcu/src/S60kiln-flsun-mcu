@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The mainboard's Klipper firmware, before Klipper starts (kiln-flsun-mcu boot):
+# AUTOFLASH in /data/ad5x/t1-mcu.conf, default ask (check and report only).
+umask 022
+
+CONF=/data/ad5x/t1-mcu.conf
+
+case "$1" in
+start)
+	# Kept on the data partition. Builds before Kiln OS 1.3 kept the
+	# settings and the state in /etc/kiln, bound from /data/kiln/etc: moved
+	# here once
+	for f in t1-mcu.conf t1-mcu.json; do
+		[ -f /data/ad5x/$f ] || [ ! -f /data/kiln/etc/$f ] ||
+			install -D -m 0644 /data/kiln/etc/$f /data/ad5x/$f
+	done
+	[ -f "$CONF" ] || install -D -m 0644 /usr/share/kiln/t1-mcu.conf "$CONF"
+	/usr/bin/kiln-flsun-mcu boot </dev/null 2>&1 | logger -t kiln-flsun-mcu
+	;;
+stop|restart|reload)
+	;;
+*)
+	echo "Usage: $0 {start|stop}"
+	exit 1
+	;;
+esac
+exit 0

@@ -34,6 +34,14 @@
 #   moved above the resume point and lowered; the file continues from the
 #   saved position (moves of up to `interval` + WRITE_DELAY seconds are
 #   printed again).
+# On a delta (home_all, the default with kinematics: delta) the carriages
+# don't hold their place without power, and homing goes up, away from the
+# print: the resume warms the nozzle to `soften` first (anything stuck to
+# the print comes loose instead of tearing it off), homes all three towers
+# (G28), waits for the bed, then goes down over the middle of the bed to
+# just above the print, across to the resume point and down onto it.
+# The slicer's layer count (SET_PRINT_STATS_INFO), when it sent one, is
+# restored with the file.
 # CLEAR_INTERRUPTED forgets it.
 #
 # [ad5x_resume]
@@ -41,6 +49,8 @@
 # interval: 10          # seconds between saves while printing
 # lift: 5               # mm Z lift before homing X and Y
 # prime: 3              # mm extruded before continuing
+# home_all: False       # G28 of every axis (True by default on a delta)
+# soften: 140           # with home_all: nozzle C before homing (0: off)
 #
 # Written for Kiln OS (AD5X). This file may be distributed under the terms
 # of the GNU GPLv3 license.
@@ -269,6 +279,11 @@ def check_state(st):
     if ifs is not None and not (isinstance(ifs, dict) and isinstance(
             ifs.get('channel'), int) and not isinstance(ifs['channel'], bool)):
         return "bad IFS state"
+    lay = st.get('layer')
+    if lay is not None and not (isinstance(lay, list) and len(lay) == 2 and all(
+            isinstance(n, int) and not isinstance(n, bool) and n >= 0
+            for n in lay)):
+        return "bad layer"
     return None
 
 
@@ -292,6 +307,10 @@ class Ad5xResume:
         self.interval = config.getfloat('interval', 10., minval=1.)
         self.lift = config.getfloat('lift', 5., minval=0.)
         self.prime = config.getfloat('prime', 3., minval=0.)
+        kin = config.getsection('printer').get('kinematics', '')
+        self.home_all = config.getboolean(
+            'home_all', kin in ('delta', 'rotary_delta'))
+        self.soften = config.getfloat('soften', 140., minval=0.)
         self.saved = None          # state of an interrupted print
         self.last_pos = None       # file position of the last save
         self.last_state = None     # print_stats state seen last
@@ -449,6 +468,12 @@ class Ad5xResume:
                     # A copy: the writer's thread reads it later
                     "resume", 'params': dict(zm.get_mesh_params()),
                     'points': zm.get_probed_matrix()}
+        layer = None
+        ps = lookup('print_stats', None)
+        if ps is not None:
+            info = ps.get_status(eventtime).get('info') or {}
+            if info.get('total_layer'):
+                layer = [info['total_layer'], info.get('current_layer') or 0]
         ifs = lookup('ifs', None)
         ifs_st = None
         if ifs is not None:
@@ -479,6 +504,7 @@ class Ad5xResume:
             'fan': fan.get_status(eventtime)['speed'] if fan else 0.,
             'mesh': mesh,
             'ifs': ifs_st,
+            'layer': layer,
         }
 
     def get_status(self, eventtime):
@@ -509,14 +535,30 @@ class Ad5xResume:
         bed = st['heaters'].get('heater_bed', 0.)
         nozzle = st['heaters'].get('extruder', 0.)
         out = []
-        if bed:
-            out.append("M190 S%s" % f(bed))
-        # Z where the print stopped (bed mesh included), X/Y as they were
-        out.append("SET_KINEMATIC_POSITION X=%s Y=%s Z=%s" % (
-            f(tx), f(ty), f(tz)))
-        out += ["G90", "G1 Z%s F600" % f(tz + lift)]
-        # Back off a pressed Y endstop here (_HOME_ZXY would set Z to 0)
-        out += ["QUERY_ENDSTOPS", "_KILN_RESUME_Y_BACKOFF", "G28 X", "G28 Y"]
+        if self.home_all:
+            # A delta: the towers home up, away from the print. The bed
+            # warms meanwhile (the print stays stuck); the nozzle softens
+            # first, so what it touches comes loose instead of tearing
+            soft = min(self.soften, nozzle)
+            if bed:
+                out.append("M140 S%s" % f(bed))
+            if soft > 0.:
+                out += ["M104 S%s" % f(soft),
+                        "TEMPERATURE_WAIT SENSOR=extruder MINIMUM=%s" % f(
+                            soft - 5.)]
+            out.append("G28")
+            if bed:
+                out.append("M190 S%s" % f(bed))
+        else:
+            if bed:
+                out.append("M190 S%s" % f(bed))
+            # Z where the print stopped (bed mesh included), X/Y as they were
+            out.append("SET_KINEMATIC_POSITION X=%s Y=%s Z=%s" % (
+                f(tx), f(ty), f(tz)))
+            out += ["G90", "G1 Z%s F600" % f(tz + lift)]
+            # Back off a pressed Y endstop here (_HOME_ZXY would set Z to 0)
+            out += ["QUERY_ENDSTOPS", "_KILN_RESUME_Y_BACKOFF", "G28 X",
+                    "G28 Y"]
         mesh = st.get('mesh')
         if mesh:
             out.append("_KILN_RESUME_MESH")
@@ -543,6 +585,11 @@ class Ad5xResume:
             out.append("IFS_SET_CHANNEL CHANNEL=%d" % (ifs['channel'],))
         if nozzle:
             out.append("M109 S%s" % f(nozzle))
+        if self.home_all:
+            # From the top: down over the middle of the bed to just above
+            # the print (nothing printed is higher than the resume point)
+            out += ["G90", "G1 X%s Y%s Z%s F3000" % (
+                f(0. - ox), f(0. - oy), f(gz + max(self.lift, 1.)))]
         # Above the resume point, prime, then down onto it
         out += ["G90", "G1 X%s Y%s F6000" % (f(gx), f(gy)),
                 "M83", "G1 E%s F300" % f(self.prime),
@@ -559,8 +606,13 @@ class Ad5xResume:
                 "G1 F%s" % f(st['speed'] * 60.)]
         rel = os.path.relpath(st['file'], sd_path)
         # (M23 only finds files at the top of the gcodes folder)
-        out += ["_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,),
-                "M26 S%d" % (st['position'],), "M24"]
+        out.append("_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,))
+        lay = st.get('layer')
+        if lay:
+            # Opening the file cleared print_stats' layer count
+            out.append("SET_PRINT_STATS_INFO TOTAL_LAYER=%d CURRENT_LAYER=%d"
+                       % (lay[0], lay[1]))
+        out += ["M26 S%d" % (st['position'],), "M24"]
         # The nozzle-hit guard plugin watches the rest of the print as it
         # did before the power cut (PRINT_START armed it, and isn't run
         # again): armed once M24 has the file running (plugin API 1.19)
@@ -592,12 +644,17 @@ class Ad5xResume:
             raise gcmd.error("RESUME_INTERRUPTED: %s is gone or changed"
                              % (st['file'],))
         if not gcmd.get_int('CONFIRM', 0):
+            if self.home_all:
+                need = ("The print must still be stuck to the bed; the "
+                        "printer homes first.")
+            else:
+                need = ("The bed must not have moved and the nozzle must "
+                        "still be over the print.")
             gcmd.respond_info(
-                "RESUME_INTERRUPTED: %s at Z %.2f, byte %d. The bed must not "
-                "have moved and the nozzle must still be over the print. "
+                "RESUME_INTERRUPTED: %s at Z %.2f, byte %d. %s "
                 "RESUME_INTERRUPTED CONFIRM=1 to continue." % (
                     os.path.basename(st['file']), st['gcode_position'][2],
-                    st['position']))
+                    st['position'], need))
             return
         vsd = self.printer.lookup_object('virtual_sdcard')
         self.pending = st

@@ -1,0 +1,92 @@
+# Kiln OS for the FLSUN T1 / T1 Pro (RV1109, microSD card): EXPERIMENTAL.
+#
+# Kiln's main image on the RV1126 platform, booted from a microSD card in
+# the Linux board's slot (the eMMC, FLSun's system, is never written):
+# Rockchip's 6.1 kernel with the T1's device tree, the card's A/B slots,
+# the trial watchdog and the update into the other slot (package
+# flsunt1-system), the mainboard firmware tool (kiln-flsun-mcu), the AIC8800
+# Wi-Fi of some boards (aic8800-sdio), HelixScreen on the 480x272 panel.
+# Not for a printer you rely on (docs/devices.md, "Status";
+# docs/flsunt1/README.md).
+# Build everything (main image, U-Boot, the card image):
+#   buildroot/board/flsunt1/build.sh
+# or the main image alone: make -C buildroot/src
+#   O=$PWD/buildroot/output-flsunt1 BR2_EXTERNAL=$PWD/buildroot
+#   flsunt1_defconfig all
+# platform: rv1126
+# base: common
+
+# Only what is the T1's (tools/make_defconfig.py): the RV1126's lines come
+# from platform/rv1126/platform.defconfig, every printer's from
+# board/common/common.defconfig.
+
+BR2_KILN_PRINTER_FLSUNT1=y
+# Patches to the packages, patches/<folder>/<package>: the shared ones
+# (every printer; the T1 has none of its own yet)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared"
+BR2_REPRODUCIBLE=y
+
+BR2_TARGET_GENERIC_HOSTNAME="flsunt1"
+# The board's BusyBox applets (devmem for the boot checks)
+BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/common/busybox.fragment $(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/busybox.fragment"
+# The kernel's console: UART2 at 1500000 (pads on the Linux board)
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS2"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_KEEP=y
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/post-image.sh"
+
+# No kiln-host, kiln-metadata or kiln-agent: Kiln's Rust programs aren't
+# built for armv7 yet (docs/devices.md, "Platforms"); klippy is the host
+# ([klipper] host in device.toml)
+# BR2_PACKAGE_KILN_HOST is not set
+# BR2_PACKAGE_KILN_METADATA is not set
+# BR2_PACKAGE_KILN_AGENT is not set
+
+# The board's boot layer (card fit, A/B slots, trial watchdog, update into
+# the other slot, Wi-Fi chip, splash), the mainboard firmware tool and the
+# AIC8800 Wi-Fi driver
+BR2_PACKAGE_FLSUNT1_SYSTEM=y
+BR2_PACKAGE_KILN_FLSUN_MCU=y
+BR2_PACKAGE_AIC8800_SDIO=y
+BR2_PACKAGE_HELIXSCREEN=y
+BR2_PACKAGE_DOSFSTOOLS=y
+BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y
+BR2_PACKAGE_PYTHON3_ZLIB=y
+
+# Root: ext4 in a 1 GiB slot (U-Boot loads /boot/zImage from it,
+# board/flsunt1/kiln-boot.cmd)
+# BR2_TARGET_ROOTFS_SQUASHFS is not set
+# BR2_TARGET_ROOTFS_SQUASHFS4_LZO is not set
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="KILNROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="512M"
+BR2_PACKAGE_HOST_E2FSPROGS=y
+# The card image (image/assemble.sh): genimage, its FAT partition
+BR2_PACKAGE_HOST_GENIMAGE=y
+BR2_PACKAGE_HOST_DOSFSTOOLS=y
+BR2_PACKAGE_HOST_MTOOLS=y
+
+# Kernel: Rockchip's BSP 6.1 (develop-6.1) at a fixed commit, its
+# rv1126_defconfig with the T1's fragment, the T1's device tree and three
+# patches (backlight levels, fbdev mmap after a DRM grab, the RK809 clock
+# output Wi-Fi needs). Wi-Fi drivers as modules (brcmfmac).
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_GIT=y
+BR2_LINUX_KERNEL_CUSTOM_REPO_URL="https://github.com/rockchip-linux/kernel.git"
+BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION="77168c8d5ab82399f65a80e9f807b50ba37cf483"
+BR2_LINUX_KERNEL_PATCH="$(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/linux/patches/6.1"
+BR2_LINUX_KERNEL_USE_DEFCONFIG=y
+BR2_LINUX_KERNEL_DEFCONFIG="rv1126"
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/linux/flsunt1.config"
+BR2_LINUX_KERNEL_ZIMAGE=y
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_CUSTOM_DTS_PATH="$(BR2_EXTERNAL_AD5X_PATH)/board/flsunt1/dts/rv1109-flsun-t1pro.dts"
+BR2_LINUX_KERNEL_INSTALL_TARGET=y
+BR2_LINUX_KERNEL_NEEDS_HOST_OPENSSL=y
+
+# Wi-Fi: the AP6212 module's firmware (BCM43430A1) from linux-firmware;
+# post-build.sh keeps only its files
+BR2_PACKAGE_LINUX_FIRMWARE=y
+BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y

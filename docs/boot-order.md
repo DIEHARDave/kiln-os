@@ -208,6 +208,38 @@ recovery OS too.
 The recovery OS has no chrony, no Klipper and no web server other than
 SWUpdate's page on port 8080.
 
+## FLSun printers (FLSUN T1, V400)
+
+The FLSun images boot from a microSD card with their own U-Boot script
+(`board/flsunt1/boot.cmd`, `board/flsunv400/boot.cmd`): it picks the
+rootfs slot (A or B) from the card's slot state and starts it on one
+kernel, so `rcS` runs **once** and the two passes above don't apply
+(no `S00ad5x-kernel`). The A/B slots, the trial start and the way back
+are in [flsun/updates.md](flsun/updates.md). Kiln's scripts in the table
+above run as on the other printers, with the network on the old way
+(`S41ad5x-eth`, `S42ad5x-wifi`) on the V400, whose 4.9 kernel headers
+NetworkManager can't build against. These come from the FLSun boot layer
+(`buildroot/package/flsun-system`, shared, and `flsunt1-system`,
+`flsunv400-system`), `kiln-flsun-mcu` and the boards' `post-build.sh`:
+
+| Script | From | What it does | Reads | Writes |
+|---|---|---|---|---|
+| `S00kiln-boot-wdt` | `flsunt1-system`, `flsunv400-system` | Only on a trial start (`kiln_guard=1` on the kernel command line, set by the slot's `kiln-boot.scr`, which armed the SoC watchdog): keeps the watchdog fed until `/run/kiln-booted`, so a start that hangs resets the board and U-Boot counts the try. | `/proc/cmdline`, `/run/kiln-booted` | `/dev/watchdog` (T1), the watchdog's registers (V400) |
+| `S00kiln-card` | `flsunt1-system`, `flsunv400-system` | First start of a card written from the image: fits the partition table to the card (`card-gpt.py`: the data partition to the card's end, the backup table) and reboots once. Only while `kiln-card-fit` is on the card's FAT partition. | the card's partition table | the card's partition table, `kiln-card-fit` removed |
+| `S01kilnlog` | `flsunt1-system`, `flsunv400-system` | Mounts the card's FAT partition `KILNLOG` at `/kiln`: `wifi.conf` (T1) or the saved Wi-Fi (V400), boot reports, the mainboard's firmware backups, Klipper's and Moonraker's logs (V400). | | `/kiln` |
+| `S02kiln-flsun` | `flsunv400-system` | Copies FLSun's Wi-Fi firmware, which the installer took from the pad's eMMC onto the card, into `/lib/firmware`, once per new rootfs. | `KILNBOOT` `flsun/` | `/lib/firmware` |
+| `S04kiln-data` | `flsun-system` | Mounts the card's data partition (`KILNDATA`) at `/data` before `S05ad5x-data`, which then leaves the mount alone; makes it at the first start. The V400: the saved Wi-Fi from `/kiln` once. | the card | `/data`, `/data/ad5x/wpa_supplicant.conf` (V400, once) |
+| `S05kiln-display` | `flsunv400-system` | Starts the display engine when nothing before the kernel did (a boot chain other than FLSun's U-Boot), then the boot logo. | | the display engine, `/dev/fb0` |
+| `S05splash` | `flsunt1-system` | The Kiln logo on the 480x272 panel until HelixScreen takes it. | | `/dev/fb0` |
+| `S36wifi` | `flsunt1-system` | The Wi-Fi driver for the board's chip (AP6212 or AIC8800), by the SDIO vendor ID. | `/sys/bus/sdio` | kernel modules |
+| `S39kiln-wifi` | `flsunt1-system` | A network from `/kiln/wifi.conf` into Kiln's saved networks ([flsun/wifi.md](flsun/wifi.md)). | `/kiln/wifi.conf` | `/data/ad5x/wpa_supplicant.conf` |
+| `S41kiln-usb-net` | `flsunv400-system` | DHCP on every wired interface but the one `S41ad5x-eth` serves (USB Ethernet adapters); adapters plugged in later get it from udev (`64-kiln-net.rules`, `kiln-net-hotplug`). | `/sys/class/net` | `/run/kiln-net/`, `/var/run/udhcpc.IFACE.pid` |
+| `S60kiln-flsun-mcu` | `kiln-flsun-mcu` | `kiln-flsun-mcu boot`: checks the mainboard's firmware against the one the image ships, links the config for it, flashes it with `AUTOFLASH=yes`; with `ask` Klipper's `[kiln_flsun_mcu]` asks on screen. | `/data/ad5x/t1-mcu.conf`, the mainboard | `/data/ad5x/t1-mcu.json`, `/run/kiln/t1-mcu.cfg` (T1) |
+| `S60t1-features` | `board/flsunt1/post-build.sh` | The T1's runtime features (camera, accelerometer) for Klipper's plugin manager and Moonraker. | `/run/kiln/t1-mcu.cfg`, USB | `/run/kiln/device-features.json` |
+| `S60t1-light` | `board/flsunt1/post-build.sh` | Exports the chamber light's GPIO (on, as FLSun leaves it) for user `klipper`. | | `/sys/class/gpio/gpio108` |
+| `S69kiln-hide-disp` | `flsunv400-system` | Moves `/dev/disp` away before HelixScreen starts: its backlight control there turns FLSun's 4.9 kernel's panel off. | | `/dev/.disp-hidden-for-helixscreen` |
+| `S99kiln-slot` | `flsun-system` | The end of start-up: on a trial start the slot counts as working by device.toml's `[boot] confirm` (`printer-health` once Klipper and Moonraker answer, or at once), and becomes the slot that starts; any other start writes `/run/kiln-booted` at once. Reports the slots. | the slot state (`flsun-board.sh`), `/etc/kiln/health.conf` | the slot state, `/run/kiln-booted` |
+
 ## When you add or change a script
 
 - Pick the number by what it needs: after `S05` for `/data`, after `S41`/`S42`

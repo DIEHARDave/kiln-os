@@ -1,0 +1,279 @@
+{
+  "active_printer_id": "default",
+  "config_version": 37,
+  "display": {
+    "bed_mesh_render_mode": 0,
+    "dim_brightness": 30,
+    "dim_sec": 600,
+    "drm_device": "",
+    "gcode_render_mode": 0,
+    "gpu_3d_blocked": false,
+    "gpu_blur_blocked": false,
+    "page_scroll_buttons": true,
+    "rotate": 0,
+    "rotation_probed": true,
+    "sleep_sec": 3600
+  },
+  "input": {
+    "calibration": {
+      "a": 1.0,
+      "b": 0.0,
+      "c": 0.0,
+      "d": 0.0,
+      "e": 1.0,
+      "f": 0.0,
+      "valid": false
+    },
+    "debug_touches": false,
+    "scroll_limit": 10,
+    "scroll_throw": 25,
+    "touch_device": "/dev/input/event1"
+  },
+  "language": "en",
+  "motion": {
+    "jog_mode": 1
+  },
+  "printers": {
+    "default": {
+      "default_macros": {
+        "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0",
+        "load_filament": {
+          "gcode": "LOAD_FILAMENT",
+          "label": "Load"
+        },
+        "unload_filament": {
+          "gcode": "UNLOAD_FILAMENT",
+          "label": "Unload"
+        }
+      },
+      "extra_sensors": {},
+      "fans": {
+        "hotend": "heater_fan heat_sink_fan",
+        "part": "fan"
+      },
+      "filament_sensors": {
+        "master_enabled": true,
+        "sensors": [
+          {
+            "enabled": true,
+            "klipper_name": "filament_switch_sensor filament_sensor",
+            "role": "runout",
+            "type": "switch"
+          }
+        ]
+      },
+      "hardware": {
+        "inventory": {
+          "extruder": "seen",
+          "fan": "seen",
+          "filament_switch_sensor filament_sensor": "seen",
+          "heater_bed": "seen",
+          "heater_fan heat_sink_fan": "seen",
+          "output_pin BOXFAN_pin": "acknowledged",
+          "probe": "seen",
+          "temperature_sensor Armv7 mcu": "acknowledged",
+          "temperature_sensor mcu_temp": "acknowledged",
+          "tmc5160 extruder": "acknowledged",
+          "tmc5160 stepper_a": "acknowledged",
+          "tmc5160 stepper_b": "acknowledged",
+          "tmc5160 stepper_c": "acknowledged"
+        }
+      },
+      "heaters": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "hostname": "kiln-t1",
+      "leds": {
+        "_comment": "The enclosure light is FLSUN's box_light module, not a Klipper LED object: F106 S1 / F106 S0 switch it (box_light.value follows).",
+        "auto_state": {
+          "strips": [
+            "macro:Enclosure Light"
+          ]
+        },
+        "light_button_pending": null,
+        "macro_devices": [
+          {
+            "name": "Enclosure Light",
+            "off_macro": "F106 S0",
+            "on_macro": "F106 S1",
+            "type": "on_off"
+          }
+        ],
+        "selected": [],
+        "selected_strips": [
+          "macro:Enclosure Light"
+        ]
+      },
+      "maintenance": {
+        "meters": {
+          "belt_tension": {
+            "interval_h": 0,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "electronics_fans": {
+            "interval_h": 0,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "extruder": {
+            "interval_h": 300,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "filter": {
+            "interval_h": 200,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "nozzle": {
+            "interval_h": 500,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "rails": {
+            "interval_h": 300,
+            "notified": false,
+            "used_h": 0.0
+          },
+          "z_axis": {
+            "interval_h": 500,
+            "notified": false,
+            "used_h": 0.0
+          }
+        },
+        "total_h": 0.0
+      },
+      "moonraker_api_key": false,
+      "moonraker_host": "127.0.0.1",
+      "moonraker_port": 7125,
+      "panel_widgets": {
+        "home": {
+          "default": {
+            "hash": "1a83b72fa3217442",
+            "signature": "micro|12|8|micro|flsun_t1|ams_is_tool_changer=0,ams_slot_count=0,filament_sensor_count=1,led_controllable=1|table=1"
+          },
+          "grid": "12x8",
+          "main_page_index": 0,
+          "next_page_id": 1,
+          "pages": [
+            {
+              "id": "main",
+              "widgets": [
+                {
+                  "col": 0,
+                  "colspan": 6,
+                  "enabled": true,
+                  "id": "printer_image",
+                  "row": 0,
+                  "rowspan": 4
+                },
+                {
+                  "col": 6,
+                  "colspan": 2,
+                  "enabled": true,
+                  "id": "temperature",
+                  "row": 0,
+                  "rowspan": 2
+                },
+                {
+                  "col": 6,
+                  "colspan": 2,
+                  "enabled": true,
+                  "id": "fan_stack",
+                  "row": 2,
+                  "rowspan": 2
+                },
+                {
+                  "col": 10,
+                  "colspan": 2,
+                  "enabled": true,
+                  "id": "notifications",
+                  "row": 0,
+                  "rowspan": 2
+                },
+                {
+                  "col": 0,
+                  "colspan": 8,
+                  "config": {
+                    "layout_style": "detailed"
+                  },
+                  "enabled": true,
+                  "id": "print_status",
+                  "row": 4,
+                  "rowspan": 4
+                },
+                {
+                  "col": 8,
+                  "colspan": 4,
+                  "enabled": true,
+                  "id": "temp_graph",
+                  "row": 4,
+                  "rowspan": 4
+                },
+                {
+                  "col": 8,
+                  "colspan": 2,
+                  "enabled": true,
+                  "id": "filament",
+                  "row": 2,
+                  "rowspan": 2
+                },
+                {
+                  "col": 10,
+                  "colspan": 2,
+                  "config": {
+                    "led": "macro:Enclosure Light"
+                  },
+                  "enabled": true,
+                  "id": "led",
+                  "row": 2,
+                  "rowspan": 2
+                },
+                {
+                  "col": -1,
+                  "colspan": 8,
+                  "enabled": false,
+                  "id": "tips",
+                  "row": -1,
+                  "rowspan": 4
+                },
+                {
+                  "col": 8,
+                  "colspan": 2,
+                  "enabled": true,
+                  "id": "bed_temperature",
+                  "row": 0,
+                  "rowspan": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "preset": "flsun_t1",
+      "preset_applied": "flsun_t1",
+      "printer_name": "kiln-t1",
+      "temp_sensors": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "type": "FLSUN T1 Pro",
+      "wizard_completed": true
+    },
+    "show_printer_switcher": false
+  },
+  "standard_macros": {
+    "_comment": "Stock FLSUN macros have no clean-nozzle or HELIX_* helpers, so the default quick buttons would run missing macros. Bed Level is FLSUN's delta calibration (BED_LEVEL_1, ends in SAVE_CONFIG). bed_mesh is left to detection: the Bed Mesh panel calibrates named profiles through it, which BED_LEVEL_2 cannot do.",
+    "bed_level": "BED_LEVEL_1",
+    "quick_button_1": "bed_level",
+    "quick_button_2": ""
+  },
+  "telemetry_enabled": false,
+  "tour": {
+    "completed": true,
+    "last_seen_version": 2
+  },
+  "wizard_completed": true
+}

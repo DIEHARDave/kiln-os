@@ -1,0 +1,79 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSun printers on a microSD card (FLSUN T1, V400): mount the card's data
+# partition (ext4 "KILNDATA": the board's KILN_DATA_DEV, flsun-board.sh) at
+# /data before Kiln's S05ad5x-data lays out printer_data on it (S05 leaves
+# a /data that is already mounted alone, as on the Neptune 4 Max, whose
+# preinit mounts it).
+#
+# The partition is the card's, never the eMMC's (FLSun's system there is
+# never written). A card written from the image has the partition in its
+# table only once S00kiln-card has fitted the table to the card (or the
+# V400's USB installer did), with no file system: the first start makes
+# it here.
+#
+# printer_data: /data/printer_data, where the earlier builds kept it;
+# /home/klipper/printer_data (image, rootfs-overlay) and Kiln's
+# /data/ad5x/printer_data link to it.
+#
+# Wi-Fi: the V400's builds before Kiln OS 1.3 saved the network in
+# /kiln/wpa_supplicant.conf (KILNLOG, S01kilnlog); Kiln's S40ad5x-network
+# reads /data/ad5x/wpa_supplicant.conf. Copied once.
+umask 022
+
+case "$1" in
+start) ;;
+stop)
+	sync
+	umount /data 2>/dev/null
+	exit 0
+	;;
+*) exit 0 ;;
+esac
+
+. /usr/lib/kiln/flsun-board.sh
+dev=$KILN_DATA_DEV
+# /data not on the card: printer-health doesn't confirm a trial start with
+# it (health.conf DATA_DEGRADED)
+degraded() {
+	mkdir -p /run/kiln
+	: > /run/kiln/data.degraded
+}
+if ! blkid "$dev" 2>/dev/null | grep -q 'LABEL="KILNDATA"'; then
+	if [ -b "$dev" ] && [ -z "$(blkid -o value -s TYPE "$dev" 2>/dev/null)" ]; then
+		echo "kiln-data: making the data file system on $dev"
+		mkfs.ext4 -F -q -L KILNDATA -m 1 "$dev" || { degraded; exit 0; }
+	else
+		echo "kiln-data: no KILNDATA partition on the card: /data is in RAM (S05ad5x-data)"
+		degraded
+		exit 0
+	fi
+fi
+e2fsck -p "$dev" >/tmp/kilndata-fsck.txt 2>&1
+[ $? -ge 4 ] && echo "kiln-data: e2fsck $dev failed (/tmp/kilndata-fsck.txt)"
+mkdir -p /data
+if ! mount -t ext4 -o noatime "$dev" /data; then
+	echo "kiln-data: mounting $dev failed: /data is in RAM (S05ad5x-data)"
+	degraded
+	exit 0
+fi
+mkdir -p /data/ad5x /data/printer_data
+[ -e /data/ad5x/printer_data ] || [ -L /data/ad5x/printer_data ] ||
+	ln -s ../printer_data /data/ad5x/printer_data
+[ -f /data/ad5x/wpa_supplicant.conf ] || [ ! -f /kiln/wpa_supplicant.conf ] ||
+	install -m 0600 /kiln/wpa_supplicant.conf /data/ad5x/wpa_supplicant.conf
+# HelixScreen's settings and touch calibration: builds before Kiln OS 1.3
+# kept them in /var/lib/kiln/helixscreen, bound from /data/kiln/lib; Kiln's
+# S70helixscreen reads /data/ad5x/helixscreen. Moved once
+[ -d /data/ad5x/helixscreen ] || [ ! -d /data/kiln/lib/helixscreen ] ||
+	mv /data/kiln/lib/helixscreen /data/ad5x/helixscreen
+# HelixScreen counts its restarts after a crash by their times, within
+# 120 s, in .crash_restart_count (a clean shutdown clears it). Until chrony
+# has the time, the clock starts at the saved time (ad5x-clock), which
+# starts after power cuts can share, so several power-offs could look like
+# a crash loop: drop the count then. A crash loop within one start still
+# counts (the clock runs on).
+chronyc -n tracking 2>/dev/null | grep -q '^Leap status *: Normal' ||
+	rm -f /data/ad5x/helixscreen/config/.crash_restart_count
+echo "kiln-data: $dev on /data"
+exit 0

@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# kiln-wifi-report: what a Wi-Fi problem on the T1 needs, in one file that
+# is safe to paste in public (passwords dropped; network names, MAC and IP
+# addresses masked).
+#
+#   kiln-wifi-report            write /kiln/wifi-report.txt (or /tmp/...)
+#                               and print it
+#   kiln-wifi-report -o FILE    write FILE instead
+#
+# POSIX sh and plain tools only, so it also runs on FLSun's stock system
+# (copy it to the printer and run `sh kiln-wifi-report`): that tells us the
+# chip and board ID before anyone boots Kiln.
+out=
+[ "$1" = "-o" ] && out=$2
+if [ -z "$out" ]; then
+	if mountpoint -q /kiln 2>/dev/null && touch /kiln/.w 2>/dev/null; then
+		rm -f /kiln/.w; out=/kiln/wifi-report.txt
+	else
+		out=/tmp/wifi-report.txt
+	fi
+fi
+
+run() {
+	printf '\n== %s\n' "$*"
+	sh -c "$*" 2>&1 | tr -d '\000'
+}
+
+# Masks: keep the first half of MAC addresses (the chip vendor), the first
+# two parts of IPv4 addresses, drop ssid/psk/password values.
+mask() {
+	sed -e 's/\(psk\|password\|wep_key[0-9]\|sae_password\)\([=:]\).*/\1\2<removed>/I' \
+	    -e 's/\(ssid\)\([=: ] *\)[^ ].*/\1\2<masked>/I' \
+	    -e 's/\([0-9a-fA-F]\{2\}:[0-9a-fA-F]\{2\}:[0-9a-fA-F]\{2\}\):[0-9a-fA-F]\{2\}:[0-9a-fA-F]\{2\}:[0-9a-fA-F]\{2\}/\1:xx:xx:xx/g' \
+	    -e 's/\b\([0-9]\{1,3\}\.[0-9]\{1,3\}\)\.[0-9]\{1,3\}\.[0-9]\{1,3\}\b/\1.x.x/g'
+}
+
+report() {
+	echo "== kiln-wifi-report $(date -u '+%Y-%m-%d %H:%M:%S UTC' 2>/dev/null)"
+	run "cat /etc/kiln-version /etc/issue 2>/dev/null | head -3"
+	run "uname -a"
+	run "cat /proc/device-tree/model; echo"
+	run "cat /proc/device-tree/compatible | tr '\\000' ' '; echo"
+	# Board ID: U-Boot picks the DTB by this value (ours ships ch4=1022)
+	run "cat /sys/bus/iio/devices/iio:device0/in_voltage4_raw"
+	echo; echo "== SDIO devices (vendor 0x02d0 = Broadcom/AP6212, 0xc8a1 = AIC)"
+	for d in /sys/bus/sdio/devices/*; do
+		[ -e "$d" ] || { echo "(none)"; break; }
+		echo "${d##*/}: vendor $(cat $d/vendor 2>/dev/null) device $(cat $d/device 2>/dev/null) class $(cat $d/class 2>/dev/null) driver $(basename "$(readlink $d/driver 2>/dev/null)" 2>/dev/null)"
+	done
+	run "ls /sys/bus/mmc/devices/; for f in /sys/bus/mmc/devices/*/type; do echo \"\$f: \$(cat \$f)\"; done"
+	run "lsmod"
+	run "ls -l /usr/lib/kiln/aic8800 /lib/firmware/aic8800D80 2>/dev/null; cat /usr/lib/kiln/aic8800/VERSION /usr/lib/kiln/aic8800/kernel.release 2>/dev/null"
+	run "ls /lib/firmware/brcm 2>/dev/null | grep -i 43430"
+	run "ls /sys/class/net; ip -o link 2>/dev/null || ifconfig -a"
+	run "ip -o addr 2>/dev/null; ip route 2>/dev/null"
+	run "iw dev 2>/dev/null"
+	run "cat /sys/class/net/wlan0/operstate 2>/dev/null"
+	run "wpa_cli -i wlan0 status 2>/dev/null"
+	run "wpa_cli -i wlan0 scan_results 2>/dev/null | head -1; echo \"networks seen: \$(wpa_cli -i wlan0 scan_results 2>/dev/null | tail -n +2 | wc -l)\""
+	run "pidof wpa_supplicant udhcpc"
+	run "cat /tmp/net.log 2>/dev/null | tail -n 30"
+	run "ls /sys/class/rfkill 2>/dev/null && cat /sys/class/rfkill/*/name /sys/class/rfkill/*/state 2>/dev/null"
+	run "dmesg | grep -iE 'aic|rwnx|brcm|sdio|mmc[0-9]|wlan|pwrseq|rk808|rk817|clkout|cfg80211|firmware' | tail -n 120"
+}
+
+report | mask > "$out"
+cat "$out"
+echo
+echo "saved to $out"

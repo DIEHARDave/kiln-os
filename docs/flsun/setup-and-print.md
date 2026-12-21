@@ -1,0 +1,210 @@
+# FLSun deltas (T1, V400): setting up and printing
+
+## The config
+
+The printer's config is in three layers:
+
+- **The factory config**, read only, replaced by each update:
+  - **On the T1:** `/usr/share/kiln/klipper/flsunt1/flsunt1.cfg` (the
+    T1's hardware and macros). It includes
+    `/usr/share/kiln/klipper/flsun/flsun.cfg`, Kiln OS's print behavior
+    shared by the FLSun deltas, and sets the T1's values in
+    `[gcode_macro _FLSUN_MODEL]`. (A `printer.cfg` from before Kiln OS 1.3
+    includes it by its old name, `/usr/share/ad5x/config/kiln-t1.cfg`,
+    which still works.)
+  - **On the V400**: `/usr/share/kiln/klipper/flsunv400/flsunv400.cfg`
+    (the hardware), which includes the same `flsun.cfg` and sets the
+    V400's values in `_FLSUN_MODEL`. (A `printer.cfg` from before Kiln OS
+    1.3 includes it by its old name,
+    `/usr/share/ad5x/config/kiln-v400.cfg`, which still works.)
+- `printer.cfg` (in `printer_data/config`): this printer's values, the
+  ones `SAVE_CONFIG` writes (the probe's Z offset, delta geometry, PID,
+  input shaper, meshes). The values it starts with are the printer's
+  nominal ones (the T1 Pro's on a T1).
+- `local.cfg`: your lasting changes. Updates never touch it.
+
+The printers' own values in `_FLSUN_MODEL`:
+
+| Value | What it is | T1 | V400 |
+|---|---|---|---|
+| `prime_radius` | the prime line's arc, mm from the bed's center | 128 | 145 |
+| `park_x` | print start's park position after homing | -130 | -140 |
+| `probe_radius` | the largest circle print start meshes, mm | 115 | 148 |
+| `load_fast` | `LOAD_FILAMENT`'s fast feed, mm | 70 | 50 |
+
+The editable macros (`macros/*.cfg` in `printer_data/config`, from
+`klipper/flsun/macros`) are shared by both printers too. A setting in
+them left at 0 means the printer's own value from `_FLSUN_MODEL`. Kiln
+copies them when missing; an update with a changed template replaces
+them and keeps an edited copy as `<name>.cfg.bak-<date>`
+([config-layout.md](../config-layout.md)). Changes that must survive
+updates go in `local.cfg`.
+
+## The probe
+
+**On the T1:** the printer probes with a sensor built into the effector
+(Klipper pin `!PA3`), always fitted, so the probe guard (`_KILN_PROBE`,
+below) stays on. The bed's rim gives a little under the probe: Kiln
+takes the median of 3 samples with a 0.15 mm tolerance, and keeps the
+adaptive mesh's circle within 115 mm of the center.
+
+### The V400's probe guard: read this first
+
+The V400 probes with a level switch that clips onto the effector. An open
+or missing switch reads "not triggered", so Klipper would drive the nozzle
+into the bed. If your switch is not fitted or not wired, turn probing off
+in `local.cfg` before anything else:
+
+```ini
+[gcode_macro _KILN_PROBE]
+variable_enabled: False
+```
+
+Then `PROBE`, `PROBE_CALIBRATE`, `PROBE_ACCURACY`, `DELTA_CALIBRATE` and
+`BED_MESH_CALIBRATE` refuse with an error, and prints use the saved mesh
+(`KILN_Z_MODE` shows `none`).
+
+## Before the first print
+
+With the bed empty (and, on the V400, the level switch plugged in):
+
+1. `AUTO_DELTA_CALIBRATE`: delta calibration (bed 60 C, nozzle 140 C
+   unless set), then saved.
+2. `AUTO_FULL_BED_LEVEL`: a full bed mesh, then saved. Make a new mesh
+   after every delta calibration.
+3. `PID_CALIBRATE HEATER=extruder TARGET=220`, then `SAVE_CONFIG`.
+4. `PID_CALIBRATE HEATER=heater_bed TARGET=60`, then `SAVE_CONFIG`.
+5. Set the Z offset with HelixScreen's Z offset page.
+
+*T1: probing and meshes tested on one printer (T1 Pro; adaptive meshes
+before prints). `AUTO_DELTA_CALIBRATE` on Kiln: not tested yet (the
+developer's delta calibration came from DeltaKit).*
+
+*V400: not tested yet on Kiln: the developer's printer has no level
+switch fitted; its delta calibration and mesh came from FLSun's system.*
+
+## Printing
+
+Slicer start G-code: `PRINT_START
+BED=[bed_temperature_initial_layer_single]
+EXTRUDER=[nozzle_temperature_initial_layer]` (Orca's names); end G-code:
+`PRINT_END`.
+
+- `PRINT_START` heats the bed while homing, soaks, makes a mesh of the
+  print area (when `KILN_Z_MODE` is `mesh` and probing is on) and draws a
+  prime line at the edge of the bed. On the T1 it first switches the
+  hotend relay on.
+- `KILN_Z_MODE MODE=mesh|none` chooses what happens to Z before each
+  print: a new mesh of the print area, or the saved mesh and Z offset.
+- `TEMP_MESH_SWEEP` saves a whole-bed mesh for each bed temperature, for
+  `PRINT_START TEMP_MESH=1`.
+- `PAUSE`, `RESUME`, `CANCEL_PRINT` and `M600` (pause for a filament
+  change) are Kiln OS's. On the T1, `PAUSE` parks the head at the left
+  edge (X-110, Y0), clear of the print.
+- `LOAD_FILAMENT` and `UNLOAD_FILAMENT` heat (220 C unless set) and feed
+  or pull the filament (on the T1, 100 mm); not while a print is running.
+- `KILN_POWER_OFF_WHEN_COOL` shuts the printer (on the V400, the pad)
+  down after the print once the nozzle has cooled.
+- On the T1, `PRINT_END` and `CANCEL_PRINT` lift the head and home; they
+  never switch the tower motors off (on a delta the head would slide down
+  onto the print).
+
+*T1: tested on one printer (T1 Pro): whole prints, adaptive meshes,
+`PAUSE`/`RESUME`. `M600`, `LOAD`/`UNLOAD_FILAMENT` and
+`KILN_POWER_OFF_WHEN_COOL`: not tested yet.*
+
+*V400: not tested yet: a whole print, `PAUSE`/`RESUME`, `M600` and
+`LOAD`/`UNLOAD_FILAMENT`. Klipper reaches ready with the stock
+mainboard.*
+
+### Power-loss resume
+
+After a power cut during a print, Kiln offers to continue it, with Kiln's
+own resume (`[kiln_resume]`, as on the AD5X). While printing, the print's
+state is saved every 10 s; nothing to set in the slicer. At the next start
+the console says which print was interrupted and at what height, and
+Mainsail and Fluidd ask: Resume or Discard. `RESUME_INTERRUPTED` shows it
+again, `RESUME_INTERRUPTED CONFIRM=1` continues it, `CLEAR_INTERRUPTED` (or
+FLSun's `PLR_DISCARD`) forgets it.
+
+The carriages of a delta don't hold their place without power, so the
+resume first warms the nozzle to 140 C (anything stuck to the print comes
+loose instead of tearing it off), homes all three towers (up, away from the
+print) and waits for the bed. It then heats the nozzle, comes down over the
+middle of the bed to just above the print, and goes on from the saved
+point; up to about 10 s of the print is printed again. The part must still
+be stuck to the bed. A layer count the slicer sent
+(`SET_PRINT_STATS_INFO`) is restored too.
+
+On the T1 this replaces FLSun's resume, which saved only at the layer
+changes the slicer reported and printed the whole interrupted layer again.
+
+*Not tested yet with a real power cut. On the V400, the interrupted-print
+message and `RESUME_INTERRUPTED` were checked with a saved state (no
+motion).*
+
+## What only the T1 has
+
+- **Hotend relay** (pin PD6): powers the hotend heater. Kiln switches it
+  on before any extruder heating (`M104`, `M109`,
+  `SET_HEATER_TEMPERATURE`, `PID_CALIBRATE`) and at `PRINT_START`;
+  `relay_on` / `relay_off` by hand.
+- **Box fan** (PE2): `boxfan_on` / `boxfan_off`.
+- **Part fan kick-start**: from below 10 %, a speed above 100/255 starts
+  at 60 first and goes up 2 s later (FLSun's fix; the fan doesn't start
+  from a stop at high speed).
+- **Filament runout** (PE7): pauses only when the switch still reads empty
+  a second later. `SET_FILAMENT_SENSOR SENSOR=filament_sensor ENABLE=0`
+  turns it off (put it in `local.cfg` for good) if yours is faulty.
+
+*Relay, box fan and fan kick-start: tested on one printer (T1 Pro).
+Runout: not tested yet on Kiln.*
+
+## Lights
+
+`LED_ON` / `LED_OFF` switch the light on both printers.
+
+- **On the T1:** the chamber light hangs off the **Linux board** (GPIO
+  108, `F106 S1` / `F106 S0`), not the mainboard; there is no lit logo.
+
+  *Tested on one printer (T1 Pro).*
+
+- **On the V400:** `LED_ON` / `LED_OFF` switch the light strip (mainboard
+  pin PE12) and `LOGO_ON` / `LOGO_OFF` the lit logo (PD11), as FLSun's
+  config did.
+
+  *Not tested yet on Kiln.*
+
+## The buzzer
+
+**The T1 has no buzzer:** `BEEP` and the `M300` macro are not in the T1's
+config.
+
+**The V400's pad** has a small buzzer (an active one: it sounds at its own
+pitch for as long as it is on). Kiln drives it from Klipper:
+
+- `BEEP DURATION=200 COUNT=3 PAUSE=150` beeps 3 times, 200 ms each.
+- `M300 P200` beeps for 200 ms (`S`, the pitch, is ignored, except `S0`,
+  a rest), so slicers' and macros' `M300` work.
+- `kiln-v400-beep [MS] [COUNT]` beeps from a shell.
+
+A beep is at most 5 s. FLSun's own system never used the buzzer.
+
+*Tested on one printer (V400: `BEEP`, `M300`); during a print: not tested
+yet.*
+
+## The web interface
+
+Fluidd on port 80. `KILN_WEBUI NAME=mainsail` switches to Mainsail,
+`KILN_WEBUI NAME=fluidd` back.
+
+*Tested on one printer (T1 Pro).*
+
+## Camera
+
+A USB (UVC) camera on the printer's USB port (on the V400, the pad's USB
+ports) appears as `/webcam/` in Fluidd, Mainsail and HelixScreen; its
+settings are in `/data/ad5x/camera.conf` (on the T1, kept on the data
+partition over updates).
+
+*Tested on one printer (T1 Pro); tested on one printer (V400).*

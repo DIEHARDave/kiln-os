@@ -64,6 +64,39 @@ before (`tools/test_data_setup.py`). On a Creator 5:
 - Another printer's image (a codename the script doesn't know) gets the
   shared steps only and no Klipper config.
 
+### On FLSun printers (FLSUN T1, V400)
+
+Kiln OS runs from a microSD card and leaves FLSun's system on the eMMC as
+it is. On the T1 `kiln-flsun-mcu` adds a copy of itself and the mainboard
+backups there (`/opt/kiln-t1-mcu`, `/usr/local/bin/kiln-t1-mcu`) after
+every mainboard backup, so FLSun's firmware can go back without the card;
+the V400's eMMC is never written.
+`/data` is the card's data partition (`KILNDATA`: p7 on the T1, p8 on the
+V400), mounted by `S04kiln-data` before `S05ad5x-data`, grown to the
+card's end at the first start ([boot-order.md](boot-order.md), "FLSun
+printers"). The rest of the card:
+
+| Where | What |
+|---|---|
+| `/kiln` (`KILNLOG`, FAT) | `wifi.conf` (T1: edited on a computer), `wpa_supplicant.conf` (V400: the saved Wi-Fi, outlives a new rootfs), `mcu-backup/` (the mainboard's firmware backups, `kiln-flsun-mcu`), `mcu-flash.out`, the boot reports and logs |
+| The slot state | Which slot starts and which is on trial (`kiln_slot`, `kiln_try`, `kiln_tries`, `kiln_failed`): T1 one sector of the `misc` partition, V400 `kiln-slot.txt` on `KILNBOOT` (`/run/kilnboot` while a script reads or writes it), next to `kiln-kernel.txt` (the V400's kernel choice). Written by U-Boot, `kiln-flsun-update` and `S99kiln-slot` only ([flsun/updates.md](flsun/updates.md)) |
+| `KILNBOOT` `flsun/` (V400) | FLSun's kernel, device tree and Wi-Fi firmware, copied from the pad's eMMC by the installer |
+
+Under `/data/ad5x`:
+
+| File | What | Written by |
+|---|---|---|
+| `t1-mcu.conf` | The mainboard firmware tool's settings: `AUTOFLASH=ask\|yes\|no` (default `ask`); on the V400 also its port and `EMMC=no` (the image's default, `board/flsunv400/t1-mcu.conf`). Yours to edit. | `S60kiln-flsun-mcu` (first start), you |
+| `t1-mcu.json` | The mainboard's firmware version seen at this start, a flash waiting for a power cycle. | `kiln-flsun-mcu` |
+| `wpa_supplicant.conf` | The saved Wi-Fi networks, as on the other printers; the first from `/kiln` (`S39kiln-wifi` on the T1, `S04kiln-data` on the V400). | Kiln's network setup |
+
+In `/run`: `/run/kiln-booted` (start-up finished, `S99kiln-slot`; updates
+wait for it), `/run/kiln/t1-mcu.cfg` (T1: links Klipper to the config for
+the mainboard's firmware, `t1-mcu-kiln.cfg` or `t1-mcu-stock.cfg`),
+`/run/kiln-net/` (V400: the USB Ethernet adapters `kiln-net-hotplug`
+serves), `/run/kiln-t1-mcu-flash.pid` (a flash the root agent runs for
+Klipper).
+
 ## Switches
 
 A switch is a file whose presence (or content) turns something on or off.

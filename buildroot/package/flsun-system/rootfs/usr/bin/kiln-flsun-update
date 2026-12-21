@@ -1,0 +1,152 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSun printers on a microSD card (FLSUN T1, V400): install a new Kiln OS
+# rootfs into the other slot and start it. Also installed as
+# kiln-t1-update and kiln-v400-update, the names earlier builds had.
+#
+#   kiln-flsun-update [--reboot] [--force] FILE|- SHA256
+#
+# FILE: the release's rootfs.ext4, or rootfs.ext4.xz / .gz; - reads it from
+# stdin (uncompressed). SHA256: of the uncompressed rootfs.ext4.
+#
+# The running slot (A = p5, B = p6) is never touched. The new rootfs is
+# written into the other slot and read back; then the slot state (the
+# board's, flsun-board.sh: a sector of the T1's misc partition,
+# kiln-slot.txt on the V400's KILNBOOT) asks U-Boot to try that slot
+# (board/<printer>/boot.cmd). If it starts, S99kiln-slot makes it the slot
+# that starts from now on; if it fails to start twice, U-Boot goes back to
+# this slot by itself. The printer's config, Moonraker's database and
+# gcodes are on the data partition (S04kiln-data) and are not touched.
+#
+# Refused before start-up has finished (/run/kiln-booted, S99kiln-slot) and
+# while Klipper is printing or paused (--force skips that check).
+# --reboot restarts into the new slot when done.
+#
+# Updates go only to the right printer (upstream docs/devices.md): the new
+# rootfs's etc/kiln/device.json must carry this printer's id
+# (/etc/kiln/device.json), read through a read-only mount of the written
+# slot before the slot is asked to start. A rootfs without an id or with
+# another one is refused (--force does not skip that) and the slot is left
+# unstartable. It must also carry its own boot script (boot/kiln-boot.scr)
+# and what the board needs besides (KILN_UPDATE_NEEDS: the T1's kernel and
+# device tree); an older rootfs without them is refused the same way.
+#
+# Exit: 0 written, 1 failed, 2 usage, 3 refused (the last line says why).
+set -e
+. /usr/lib/kiln/flsun-board.sh
+me=${0##*/}
+
+die() { echo "$me: $*" >&2; exit 1; }
+refuse() { echo "$me: $*" >&2; exit 3; }
+usage() { sed -n '3,34p' "$0"; exit 2; }
+# json_id: the top-level "id" of a device.json (kiln_device.py json: two
+# spaces in, one key a line), as upstream's os-update reads it
+json_id() { sed -n 's/^  "id": "\([a-z][a-z0-9]*\)",\{0,1\}$/\1/p' | head -n 1; }
+
+reboot_after= force=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--reboot) reboot_after=1 ;;
+	--force) force=1 ;;
+	-h|--help) usage ;;
+	-*) [ "$1" = - ] && break; usage ;;
+	*) break ;;
+	esac
+	shift
+done
+[ $# -eq 2 ] || usage
+src=$1 want=$2
+case "$want" in
+*[!0-9a-f]*|"") die "SHA256 must be 64 lowercase hex digits" ;;
+esac
+[ ${#want} -eq 64 ] || die "SHA256 must be 64 lowercase hex digits"
+
+[ -f /run/kiln-booted ] || die "start-up has not finished yet; try again in a minute"
+mine=$(json_id < /etc/kiln/device.json 2>/dev/null) || true
+[ -n "$mine" ] || die "no device id in /etc/kiln/device.json"
+if [ -z "$force" ]; then
+	state=$(wget -qO- 'http://127.0.0.1:7125/printer/objects/query?print_stats=state' 2>/dev/null |
+		sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
+	case "$state" in
+	printing|paused) die "the printer is $state: not now (--force to do it anyway)" ;;
+	esac
+fi
+
+cur=$(slot_running)
+new=$(slot_other "$cur")
+[ -n "$new" ] || die "can't tell which slot runs (root= on the command line)"
+dev=$(slot_dev "$new")
+grep -q "^$dev " /proc/mounts && die "$dev is mounted"
+part_bytes=$(( $(cat /sys/class/block/${dev#/dev/}/size) * 512 ))
+
+case "$src" in
+-) dec="cat" ;;
+*.xz) dec="xz -dc" ;;
+*.gz) dec="gunzip -c" ;;
+*) dec="cat" ;;
+esac
+[ "$src" = - ] || [ -f "$src" ] || die "no file $src"
+
+echo "$me: writing slot $new ($dev), running slot $cur"
+# The slot state is only changed after the slot reads back right, so a write
+# cut short (power, error) leaves the running slot as the one that starts
+if [ "$src" = - ]; then
+	$dec | dd of="$dev" bs=1M conv=fsync 2>/tmp/kiln-update-dd.txt
+else
+	$dec "$src" | dd of="$dev" bs=1M conv=fsync 2>/tmp/kiln-update-dd.txt
+fi || die "writing $dev failed: $(tail -n 1 /tmp/kiln-update-dd.txt)"
+sync
+echo 3 > /proc/sys/vm/drop_caches
+# the rootfs's size: busybox dd here prints no byte count, so it comes from
+# the ext4 superblock written (block count x block size); the read-back
+# hash below checks those bytes, superblock included
+sb() { od -An -t"u$2" -j $((1024 + $1)) -N "$2" "$dev" | tr -d ' '; }
+[ "$(sb 56 2)" = 61267 ] || die "slot $new holds no ext4 file system: was the file a rootfs.ext4?"
+bytes=$(( $(sb 4 4) * (1024 << $(sb 24 4)) ))
+[ "$bytes" -gt 0 ] || die "no data written"
+[ "$bytes" -le "$part_bytes" ] || die "the rootfs ($bytes bytes) is larger than slot $new"
+got=$(head -c "$bytes" "$dev" | sha256sum | cut -d' ' -f1)
+if [ "$got" != "$want" ]; then
+	dd if=/dev/zero of="$dev" bs=4096 count=1 conv=fsync 2>/dev/null
+	die "slot $new reads back wrong (sha256 $got): not started"
+fi
+# The device check, before the slot state names the new slot
+unstartable() { dd if=/dev/zero of="$dev" bs=4096 count=1 conv=fsync 2>/dev/null || true; }
+mnt=/run/kiln-update-check
+mkdir -p "$mnt"
+if ! mount -t ext4 -o ro,noload "$dev" "$mnt" 2>/dev/null; then
+	unstartable
+	refuse "slot $new can't be read as a system image: not started"
+fi
+theirs= miss=
+[ -f "$mnt/etc/kiln/device.json" ] && theirs=$(json_id < "$mnt/etc/kiln/device.json")
+# what a whole system image for this printer has (post-build.sh)
+for n in etc/kiln/device.json etc/kiln-version boot/kiln-boot.scr sbin/init \
+	$KILN_UPDATE_NEEDS; do
+	[ -e "$mnt/$n" ] || miss="$miss $n"
+done
+umount "$mnt"
+if [ -z "$theirs" ]; then
+	unstartable
+	refuse "this update is for another printer (no device id in it): not started"
+elif [ "$theirs" != "$mine" ]; then
+	unstartable
+	refuse "this update is for $theirs, this printer is $mine: not started"
+elif [ -n "$miss" ]; then
+	unstartable
+	refuse "this update is not a whole system image (missing:$miss): not started"
+fi
+echo "$me: slot $new written and checked ($bytes bytes)"
+
+slot_write "$cur" "$new" || die "can't write the slot state"
+echo "$me: the next start tries slot $new (back to slot $cur if it fails twice)"
+if [ -n "$reboot_after" ]; then
+	echo "$me: restarting"
+	sync
+	reboot
+	# If the shutdown does not finish (seen on the V400 when XOFF noise on
+	# the serial console blocked every console write), restart without it
+	# after a minute so the new slot is still tried (it is written and
+	# checked). setsid: outlives the SSH session this may run in.
+	setsid sh -c 'sleep 60; sync; reboot -f' </dev/null >/dev/null 2>&1 &
+fi

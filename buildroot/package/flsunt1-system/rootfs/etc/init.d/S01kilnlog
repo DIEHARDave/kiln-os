@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mount the card's FAT partition (label KILNLOG) at /kiln. It holds wifi.conf
+# and the boot reports, so both can be read and edited on a PC.
+umask 022
+case "$1" in
+start)
+	mkdir -p /kiln
+	dev=$(findfs LABEL=KILNLOG 2>/dev/null)
+	# Switching the printer off leaves the FAT dirty (logs are open); the
+	# kernel then finds a wrong free-cluster count on the first write and
+	# remounts it read-only, and Klipper can't open its log. Repair first.
+	if [ -n "$dev" ] && [ -x /sbin/fsck.fat ]; then
+		/sbin/fsck.fat -a -w "$dev" >/tmp/kilnlog-fsck.txt 2>&1
+		[ $? -ge 4 ] && echo "kiln: fsck.fat $dev failed (/tmp/kilnlog-fsck.txt)"
+	fi
+	# Owned by klipper: Klipper and Moonraker run as klipper and write
+	# their logs here (FAT has no owners of its own; root writes anyway)
+	own=
+	u=$(id -u klipper 2>/dev/null) && g=$(id -g klipper 2>/dev/null) &&
+		own=",uid=$u,gid=$g,umask=022"
+	[ -n "$dev" ] && mount -t vfat -o "rw,noatime$own" "$dev" /kiln
+	[ -s /tmp/kilnlog-fsck.txt ] && mountpoint -q /kiln &&
+		cp /tmp/kilnlog-fsck.txt /kiln/fsck.txt
+	mountpoint -q /kiln && echo "kiln: log partition $dev on /kiln" || echo "kiln: no KILNLOG partition"
+	;;
+stop)
+	sync; umount /kiln 2>/dev/null
+	;;
+esac
+exit 0

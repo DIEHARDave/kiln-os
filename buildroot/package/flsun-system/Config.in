@@ -1,0 +1,18 @@
+config BR2_PACKAGE_FLSUN_SYSTEM
+	bool "flsun-system"
+	depends on BR2_arm
+	depends on BR2_INIT_BUSYBOX
+	depends on BR2_PACKAGE_PYTHON3 # card-gpt.py
+	select BR2_PACKAGE_E2FSPROGS
+	select BR2_PACKAGE_XZ # kiln-flsun-update reads rootfs.ext4.xz
+	help
+	  The boot layer FLSun printers on a microSD card share (the
+	  FLSUN T1 / T1 Pro and the V400): the data partition
+	  (S04kiln-data), the start's confirmation and the A/B slot
+	  report (S99kiln-slot, with printer-health), the update into
+	  the other slot (kiln-flsun-update), the partition table fit
+	  (card-gpt.py) and the editable macros' refresh
+	  (printer-data.sh). The board's own half (flsunt1-system,
+	  flsunv400-system) selects it and provides
+	  /usr/lib/kiln/flsun-board.sh: the slot state and the
+	  partitions.

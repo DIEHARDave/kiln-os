@@ -90,6 +90,20 @@ Each printer's hardware and stock behaviour has its own folder.
 - [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
 - [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
 
+### FLSun deltas: FLSUN T1 / T1 Pro, V400 (`flsun/`, `flsunt1/`, `flsunv400/`)
+
+**Experimental.** Kiln OS runs from a microSD card on both; FLSun's own
+system stays on the eMMC.
+
+- [flsun/README.md](flsun/README.md): Kiln OS on FLSun's deltas, what works and what differs between the two.
+- [flsun/install.md](flsun/install.md): writing the card, the first start, the mainboard firmware question.
+- [flsun/setup-and-print.md](flsun/setup-and-print.md): the config layers, the printers' own values, calibration and the first print.
+- [flsun/wifi.md](flsun/wifi.md): Ethernet and Wi-Fi.
+- [flsun/updates.md](flsun/updates.md): the A/B slots on the card, updates, and the way back from a failed one.
+- [flsun/return-to-stock.md](flsun/return-to-stock.md): back to FLSun's system.
+- [flsunt1/README.md](flsunt1/README.md), [flsunt1/hardware.md](flsunt1/hardware.md), [flsunt1/bring-up.md](flsunt1/bring-up.md): the T1's Linux board (Rockchip RV1109), its hardware, and how its image is built.
+- [flsunv400/README.md](flsunv400/README.md), [flsunv400/hardware.md](flsunv400/hardware.md), [flsunv400/bring-up.md](flsunv400/bring-up.md): the V400's Speeder Pad (Allwinner A133), its hardware, and how its image is built.
+
 ## Internal notes
 
 Lab notes from bring-up and research. They record how things were found

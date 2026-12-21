@@ -1,0 +1,28 @@
+diff --git a/drivers/video/backlight/pwm_bl.c b/drivers/video/backlight/pwm_bl.c
+index 837168102..aaf0e2312 100644
+--- a/drivers/video/backlight/pwm_bl.c
++++ b/drivers/video/backlight/pwm_bl.c
+@@ -456,6 +456,7 @@ static int pwm_backlight_initial_power_state(const struct pwm_bl_data *pb)
+ 
+ static int pwm_backlight_probe(struct platform_device *pdev)
+ {
++	u32 duty_scale;
+ 	struct platform_pwm_backlight_data *data = dev_get_platdata(&pdev->dev);
+ 	struct platform_pwm_backlight_data defdata;
+ 	struct backlight_properties props;
+@@ -559,6 +560,15 @@ static int pwm_backlight_probe(struct platform_device *pdev)
+ 			if (data->levels[i] > pb->scale)
+ 				pb->scale = data->levels[i];
+ 
++		/*
++		 * Kiln: optional duty divisor above the top level, so the top
++		 * brightness level drives less than 100% duty (the FLSUN T1
++		 * panel turns blue at full backlight).
++		 */
++		if (!of_property_read_u32(pdev->dev.of_node, "kiln,duty-scale",
++					  &duty_scale) && duty_scale > pb->scale)
++			pb->scale = duty_scale;
++
+ 		if (pwm_backlight_is_linear(data))
+ 			props.scale = BACKLIGHT_SCALE_LINEAR;
+ 		else

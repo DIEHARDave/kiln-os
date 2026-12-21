@@ -1,0 +1,10 @@
+config BR2_PACKAGE_AIC8800_SDIO
+	bool "aic8800-sdio"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Wi-Fi driver and firmware for T1 boards with an AIC8800D80 SDIO
+	  chip instead of the AP6212. AIC's SDK
+	  aic8800d_linux_sdk_V4.0_2024_1119_06da8476 (the release FLSun's
+	  stock modules were built from) as imported by radxa-pkg/aic8800,
+	  built against Buildroot's kernel.
+	  S36wifi loads it only when the SDIO chip is AIC's (vendor 0xc8a1).

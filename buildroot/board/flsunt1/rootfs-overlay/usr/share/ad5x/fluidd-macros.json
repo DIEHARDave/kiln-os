@@ -1,0 +1,141 @@
+{
+  "categories": [
+    {
+      "id": "kiln-filament",
+      "name": "Filament"
+    },
+    {
+      "id": "kiln-calibration",
+      "name": "Calibration"
+    },
+    {
+      "id": "kiln-print",
+      "name": "During print"
+    },
+    {
+      "id": "kiln-chamber",
+      "name": "Chamber"
+    },
+    {
+      "id": "kiln-system",
+      "name": "System"
+    }
+  ],
+  "colors": {
+    "kiln-filament": "#43A047",
+    "kiln-calibration": "#8E24AA",
+    "kiln-print": "#1E88E5",
+    "kiln-chamber": "#FFA000",
+    "kiln-system": "#757575"
+  },
+  "groups": {
+    "kiln-filament": [
+      [
+        "LOAD_FILAMENT",
+        "Load",
+        1
+      ],
+      [
+        "UNLOAD_FILAMENT",
+        "Unload",
+        1
+      ],
+      [
+        "M600",
+        "Change filament (pause)",
+        0
+      ]
+    ],
+    "kiln-calibration": [
+      [
+        "bed_level_1",
+        "Bed level (reset Z offset)",
+        1
+      ],
+      [
+        "bed_level_2",
+        "Bed level",
+        1
+      ],
+      [
+        "BED_MESH_CALIBRATE",
+        "",
+        1
+      ],
+      [
+        "MEASURING_RESONANCES",
+        "Input shaper",
+        1
+      ],
+      [
+        "PID_CALIBRATE",
+        "",
+        1
+      ]
+    ],
+    "kiln-print": [
+      [
+        "ZUP",
+        "Z offset +0.025",
+        0
+      ],
+      [
+        "ZDOWN",
+        "Z offset -0.025",
+        0
+      ]
+    ],
+    "kiln-chamber": [
+      [
+        "boxfan_on",
+        "Chamber fan on",
+        0
+      ],
+      [
+        "boxfan_off",
+        "Chamber fan off",
+        0
+      ]
+    ],
+    "kiln-system": [
+      [
+        "TMC",
+        "Dump TMC registers",
+        1
+      ],
+      [
+        "relay_on",
+        "Hotend power on",
+        1
+      ],
+      [
+        "relay_off",
+        "Hotend power off",
+        1
+      ]
+    ]
+  },
+  "hidden": [
+    "START_PRINT",
+    "END_PRINT",
+    "PRINT_START",
+    "PRINT_END",
+    "CANCEL_PRINT",
+    "M104",
+    "M106",
+    "M107",
+    "M109",
+    "M205",
+    "M900",
+    "SET_GCODE_OFFSET",
+    "SET_HEATER_TEMPERATURE",
+    "SET_VELOCITY_LIMIT",
+    "SET_PRINT_STATS_INFO",
+    "TIMELAPSE_TAKE_FRAME",
+    "SET_ACTIVE_SPOOL",
+    "CLEAR_ACTIVE_SPOOL",
+    "RESTORE_E_CURRENT",
+    "save_time",
+    "set_fan"
+  ]
+}

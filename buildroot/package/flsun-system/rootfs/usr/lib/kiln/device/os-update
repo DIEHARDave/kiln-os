@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS updates on FLSun printers on a microSD card (FLSUN T1, V400): the
+# device's installer that the root agent's device mode runs as root (S68ad5x-update-agent, upstream
+# docs/devices.md "Root agent"), as the Neptune 4 Max's os-update:
+#   os-update install FILE SHA256
+# FILE is the release's rootfs for this printer: rootfs.ext4, or
+# rootfs.ext4.xz / .gz. SHA256 is FILE's (Moonraker checked it against the
+# release's SHA256SUMS; nothing else signs it, as with the AD5X's update
+# zip). Checked here before anything is written:
+#   - this start is confirmed (/run/kiln-booted, S99kiln-slot): never while
+#     a slot is tried after an update (the other slot is the one that works);
+#   - no update waits for a reboot (kiln_try in the slot state,
+#     flsun-board.sh), nor anything else the board names
+#     (board_update_waiting: the V400's kernel change, kiln_ktry);
+#   - the file's sha256 is SHA256.
+# Then kiln-flsun-update writes it into the slot that isn't running and
+# reads it back, refuses it unless it is a whole system image with this
+# printer's id (etc/kiln/device.json, read from the written slot), and
+# sets kiln_try: the next boot tries it at most twice under the watchdog,
+# S99kiln-slot confirms it, else U-Boot goes back to this slot.
+# Exit: 0 written (the agent reboots), 3 refused (the last line says why,
+# for Moonraker's reason), 1 failed, 2 wrong use.
+# KILN_FLSUN_UPDATE and KILN_RUN replace the program and the run folder.
+set -u
+UPDATE=${KILN_FLSUN_UPDATE:-kiln-flsun-update}
+RUN=${KILN_RUN:-/run}
+
+refuse() { echo "os-update: $*"; exit 3; }
+fail() { echo "os-update: $*"; exit 1; }
+
+[ "${1:-}" = install ] && [ $# = 3 ] ||
+	{ echo "usage: os-update install FILE SHA256" >&2; exit 2; }
+f=$2 want=$3
+case $want in ''|*[!0-9a-f]*) fail "not a sha256: $want" ;; esac
+[ ${#want} = 64 ] || fail "not a sha256: $want"
+[ -f "$f" ] && [ ! -L "$f" ] || fail "no file $f"
+
+. /usr/lib/kiln/flsun-board.sh
+
+# The boot state: only from a confirmed start, with nothing waiting
+[ -f "$RUN/kiln-booted" ] ||
+	refuse "start-up has not finished yet (a tried slot is not confirmed yet), try again in a few minutes"
+try=$(slot_state kiln_try)
+[ -z "$try" ] || refuse "an update is waiting for a reboot already (slot $try): reboot the printer first"
+waiting=$(board_update_waiting)
+[ -z "$waiting" ] || refuse "$waiting: reboot the printer first"
+
+have=$(sha256sum < "$f" | cut -d' ' -f1)
+[ "$have" = "$want" ] || fail "sha256 mismatch: $have, expected $want"
+
+# kiln-flsun-update checks the uncompressed rootfs's sha256 as it reads the
+# slot back
+case $f in
+*.xz) raw=$(xz -dc "$f" | sha256sum | cut -d' ' -f1) ;;
+*.gz) raw=$(gunzip -c "$f" | sha256sum | cut -d' ' -f1) ;;
+*) raw=$have ;;
+esac
+[ ${#raw} = 64 ] || fail "can't read $f"
+
+echo "os-update: rootfs $(basename "$f"), sha256 $have"
+# The agent checks for a running print; kiln-flsun-update checks too
+out=$($UPDATE "$f" "$raw" 2>&1)
+rc=$?
+printf '%s\n' "$out"
+case $rc in
+0) exit 0 ;;
+3) refuse "$(printf '%s\n' "$out" | tail -n 1 | sed 's/^kiln-flsun-update: //')" ;;
+*) fail "kiln-flsun-update failed: $(printf '%s\n' "$out" | tail -n 1 | sed 's/^kiln-flsun-update: //')" ;;
+esac

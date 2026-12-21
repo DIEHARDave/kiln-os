@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Keep the SoC watchdog alive while a rootfs slot is on trial.
+#
+# When U-Boot starts a slot after an update, the slot's kiln-boot.scr arms
+# the watchdog (about 21.7 s, whole-system reset) and puts kiln_guard=1 on
+# the kernel command line. The kernel's dw_wdt driver takes it over and
+# keeps it alive until /dev/watchdog is opened; this opens it and pings it
+# every 3 s until start-up has finished (/run/kiln-booted, written by
+# S99kiln-slot, which also confirms the slot). If start-up has not finished
+# after KILN_GUARD_SECONDS (default 600; /etc/default/kiln-boot-wdt may set
+# it), the pings stop with the device still open: the watchdog resets the
+# printer and U-Boot counts a failed start (two, then it goes back to the
+# old slot; boot.cmd). A kernel that hangs before this runs is reset the
+# same way.
+# Once enabled the DW watchdog can't be switched off: after start-up it is
+# closed with the magic V and the kernel keeps it alive from then on (a
+# kernel that hangs later still resets the printer).
+umask 022
+case "$1" in
+start) ;;
+*) exit 0 ;;
+esac
+grep -qw kiln_guard=1 /proc/cmdline || exit 0
+if [ ! -c /dev/watchdog ]; then
+	echo "kiln-boot-wdt: start on trial but no /dev/watchdog: the start-up is not guarded"
+	exit 0
+fi
+KILN_GUARD_SECONDS=600
+[ -f /etc/default/kiln-boot-wdt ] && . /etc/default/kiln-boot-wdt
+up() { cut -d. -f1 /proc/uptime; }
+end=$(( $(up) + KILN_GUARD_SECONDS ))
+(
+	exec 3>/dev/watchdog || exit 0
+	while [ ! -e /run/kiln-booted ]; do
+		if [ "$(up)" -ge "$end" ]; then
+			echo "kiln-boot-wdt: start-up did not finish in ${KILN_GUARD_SECONDS} s: the watchdog resets the printer" >/dev/kmsg
+			sync
+			# keep the device open without pinging until the reset
+			while :; do sleep 60; done
+		fi
+		printf . >&3
+		sleep 3
+	done
+	printf V >&3
+	exec 3>&-
+) </dev/null >/dev/null 2>&1 &
+echo "kiln-boot-wdt: start on trial: watchdog kept alive until start-up finishes (at most ${KILN_GUARD_SECONDS} s)"
+exit 0
