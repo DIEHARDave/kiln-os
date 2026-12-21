@@ -57,6 +57,18 @@
 #include <drm/drm_mode.h>
 #include <jpeglib.h>
 
+// Older kernel headers (the FLSUN V400's 4.9, platform/a133): no GETFB2
+// (5.17; its number and struct are stable ABI) and the input_event time
+// as a struct timeval (input_event_sec/usec came with 4.16, the same
+// fields when time_t is 32-bit)
+#ifndef DRM_IOCTL_MODE_GETFB2
+#define DRM_IOCTL_MODE_GETFB2 DRM_IOWR(0xCE, struct drm_mode_fb_cmd2)
+#endif
+#ifndef input_event_sec
+#define input_event_sec time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
+
 static const char *fbdev = "/dev/fb0";
 static const char *drmdev = "/dev/dri/card0";
 static const char *touchdev;	// found by name when not given
@@ -106,7 +118,7 @@ static uint8_t channel(uint32_t px, const struct fb_bitfield *f)
 // The pixels of one frame and how to read them
 struct frame {
 	const uint8_t *base;
-	unsigned w, h, bpp;	// bpp in bytes: 2 or 4
+	unsigned w, h, bpp;	// bpp in bytes: 2, 3 or 4
 	size_t pitch;
 	struct fb_bitfield red, green, blue;
 };
@@ -143,8 +155,14 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 	for (y = 0; y < f->h; y++) {
 		const uint8_t *src = f->base + (size_t)y * f->pitch;
 		for (x = 0; x < f->w; x++) {
-			uint32_t px = f->bpp == 4 ? ((const uint32_t *)src)[x]
-						  : ((const uint16_t *)src)[x];
+			uint32_t px;
+			if (f->bpp == 4)
+				px = ((const uint32_t *)src)[x];
+			else if (f->bpp == 3)	// packed, little-endian (24bpp fbdev)
+				px = src[x * 3] | src[x * 3 + 1] << 8
+				     | (uint32_t)src[x * 3 + 2] << 16;
+			else
+				px = ((const uint16_t *)src)[x];
 			row[x * 3] = channel(px, &f->red);
 			row[x * 3 + 1] = channel(px, &f->green);
 			row[x * 3 + 2] = channel(px, &f->blue);
@@ -168,7 +186,8 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 	if (fb_fd < 0 || ioctl(fb_fd, FBIOGET_VSCREENINFO, &var) < 0)
 		return -1;
 	f.bpp = var.bits_per_pixel / 8;
-	if (f.bpp != 2 && f.bpp != 4)
+	// 3: the FLSun V400 Speeder Pad's panel (Allwinner fbdev, 24bpp BGR)
+	if (f.bpp != 2 && f.bpp != 3 && f.bpp != 4)
 		return -1;
 	if ((size_t)(var.yoffset + var.yres) * fix.line_length > fb_len)
 		var.yoffset = 0;
@@ -386,8 +405,12 @@ static int find_touch(void)
 		snprintf(path, sizeof(path), "/dev/input/event%d", i);
 		if ((fd = open(path, O_RDWR)) < 0)
 			continue;
+		// "...Touchscreen"/"...TouchScreen" (TSC2007, Goodix), the FLSUN
+		// V400's gt9xx_ts (FLSun's 4.9 kernel) and the T1's FocalTech
+		// panel, "generic ft5x06 (0a)"
 		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0
-		    && strstr(name, "ouch"))
+		    && (strstr(name, "ouch") || strstr(name, "gt9xx")
+			|| strstr(name, "ft5x06")))
 			return fd;
 		close(fd);
 	}
