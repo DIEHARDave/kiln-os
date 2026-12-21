@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Sound the pad's buzzer from a root shell (Klipper uses BEEP / M300,
+# extras/kiln_beeper.py).
+#
+#   kiln-v400-beep [MS] [COUNT]     (default: 100 ms, once)
+#
+# An active buzzer on PL11 (R_PIO at 0x07022000): high sounds it at its own
+# pitch. The pin is made an output for the beep and its configuration put
+# back afterwards, so this works whether or not Klipper holds the line.
+set -e
+ms=${1:-100} count=${2:-1}
+case "$ms$count" in *[!0-9]*|"") echo "usage: kiln-v400-beep [MS] [COUNT]" >&2; exit 2 ;; esac
+[ "$ms" -ge 1 ] && [ "$ms" -le 5000 ] || { echo "kiln-v400-beep: MS is 1 to 5000" >&2; exit 2; }
+CFG=0x07022004 DAT=0x07022010 BIT=0x800 SHIFT=12
+c=$(devmem $CFG)
+devmem $CFG 32 $(( (c & ~(0xf << SHIFT)) | (1 << SHIFT) ))
+s=$(awk "BEGIN { print $ms / 1000 }")
+i=0
+while [ "$i" -lt "$count" ]; do
+	[ "$i" -eq 0 ] || sleep 0.1
+	d=$(devmem $DAT); devmem $DAT 32 $((d | BIT))
+	sleep "$s"
+	d=$(devmem $DAT); devmem $DAT 32 $((d & ~BIT))
+	i=$((i + 1))
+done
+devmem $CFG 32 "$c"

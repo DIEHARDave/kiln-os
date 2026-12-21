@@ -1,0 +1,7 @@
+# The V400's own file: board/common's 61-kiln-serial.rules (the dialout
+# group for serial ports) is copied over the packages' files, so this
+# can't share its name.
+# Under the mainline kernel the USB host is "5200000.usb", under the FLSun
+# 4.9 kernel "5200000.ehci1-controller", so by-path names differ. Printer
+# configs use the 4.9 name: give mainline the same name as an extra link.
+SUBSYSTEM=="tty", ENV{ID_PATH}=="platform-5200000.usb-usb-0:*", PROGRAM="/bin/sh -c 'p=$$ID_PATH; echo $${p#platform-5200000.usb-usb-0:}'", SYMLINK+="serial/by-path/platform-5200000.ehci1-controller-usb-0:%c-port0"

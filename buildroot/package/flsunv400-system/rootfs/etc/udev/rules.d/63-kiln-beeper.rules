@@ -1,0 +1,5 @@
+# The pad's buzzer is on PL11, a line of the R_PIO GPIO chip (gpiochip0
+# under FLSun's kernel). Klipper (user klipper, extras/kiln_beeper.py) takes
+# that line through the GPIO character device. Lines the kernel already uses
+# (Wi-Fi power, Bluetooth reset) stay its own: a second request fails.
+SUBSYSTEM=="gpio", KERNEL=="gpiochip0", GROUP="klipper", MODE="0660"

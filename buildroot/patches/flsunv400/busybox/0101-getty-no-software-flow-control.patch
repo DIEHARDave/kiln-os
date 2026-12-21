@@ -1,0 +1,33 @@
+getty: leave software flow control (IXON/IXOFF) off
+
+getty turns on IXON and IXOFF on its tty. When that tty is also the system
+console (getty on ttyS0 with console=ttyS0), a single XOFF byte (0x13)
+received on the line stops all output to the console until an XON comes.
+Every process that writes to /dev/console then blocks in write(): init's
+own messages, rc scripts, start-stop-daemon. Shutdown hangs, and reboot
+appears to do nothing.
+
+Seen on the FLSUN Speeder Pad, whose serial lead picks up noise: after
+some minutes the shutdown sequence stopped in "S61klipper stop", with
+start-stop-daemon blocked writing to /dev/console. Clearing IXON with
+tcsetattr(TCSANOW) let the shutdown carry on at once.
+
+--- a/loginutils/getty.c
++++ b/loginutils/getty.c
+@@ -330,10 +330,13 @@
+ 
+ static void finalize_tty_attrs(void)
+ {
+-	/* software flow control on output (stop sending if XOFF is recvd);
+-	 * and on input (send XOFF when buffer is full)
++	/* No software flow control (IXON/IXOFF). This tty is often also
++	 * /dev/console: a stray XOFF (0x13) from line noise, a floating RX
++	 * pin or a cable plugged in would stop all output to it, and every
++	 * process writing to the console (init, rc scripts) would then block
++	 * until an XON arrived; shutdown hangs. Logins work without it.
+ 	 */
+-	G.tty_attrs.c_iflag |= IXON | IXOFF;
++	G.tty_attrs.c_iflag &= ~(IXON | IXOFF);
+ 	if (G.eol == '\r') {
+ 		G.tty_attrs.c_iflag |= ICRNL; /* map CR on input to NL */
+ 	}

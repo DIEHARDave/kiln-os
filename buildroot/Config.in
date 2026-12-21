@@ -35,6 +35,10 @@ config BR2_KILN_PRINTER_FLSUNT1
 	bool "FLSUN T1 / T1 Pro"
 	depends on BR2_arm
 
+config BR2_KILN_PRINTER_FLSUNV400
+	bool "FLSUN V400"
+	depends on BR2_arm
+
 endchoice
 
 config BR2_KILN_PRINTER
@@ -43,6 +47,7 @@ config BR2_KILN_PRINTER
 	default "creator5" if BR2_KILN_PRINTER_CREATOR5
 	default "neptune4max" if BR2_KILN_PRINTER_NEPTUNE4MAX
 	default "flsunt1" if BR2_KILN_PRINTER_FLSUNT1
+	default "flsunv400" if BR2_KILN_PRINTER_FLSUNV400
 
 endmenu
 
@@ -78,5 +83,6 @@ source "$BR2_EXTERNAL_AD5X_PATH/package/python-nextion/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/python-serial-asyncio-fast/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/flsun-system/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/flsunt1-system/Config.in"
+source "$BR2_EXTERNAL_AD5X_PATH/package/flsunv400-system/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/kiln-flsun-mcu/Config.in"
 source "$BR2_EXTERNAL_AD5X_PATH/package/aic8800-sdio/Config.in"

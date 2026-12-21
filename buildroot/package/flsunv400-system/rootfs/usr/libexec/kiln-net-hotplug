@@ -1,0 +1,75 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN V400: DHCP for every wired interface (USB Ethernet adapters: the
+# pad has no Ethernet of its own). The 4.9 kernel headers leave
+# NetworkManager out of the image, so Kiln takes its older network path
+# (S40ad5x-network, S41ad5x-eth), which starts DHCP on eth0 only; a second
+# adapter, or one plugged in later, gets it here.
+#   kiln-net-hotplug start         every wired interface present now
+#                                  (S41kiln-usb-net, after S41ad5x-eth)
+#   kiln-net-hotplug add IFACE     link up + udhcpc, once per interface index
+#   kiln-net-hotplug remove IFACE  stop that interface's udhcpc
+# Run by udev (64-kiln-net.rules) for an adapter plugged in later or back
+# after dropping off the bus (a new interface: a new index, the same name;
+# the udhcpc left from before is stopped first). Before start has run (no
+# /run/kiln-net yet) add and remove do nothing.
+
+# udev runs this with no PATH: export one, or setsid can't find udhcpc
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+RUN=/run/kiln-net
+act=$1
+i=$2
+
+log() {
+	logger -t kiln-net "$*"
+}
+
+pidf() {
+	echo "/var/run/udhcpc.$1.pid"
+}
+
+running() {	# IFACE: a udhcpc runs for it (ours or S41ad5x-eth's)
+	pid=$(cat "$(pidf "$1")" 2>/dev/null)
+	[ -n "$pid" ] && [ "$(cat /proc/$pid/comm 2>/dev/null)" = udhcpc ]
+}
+
+stop_dhcp() {
+	if running "$1"; then
+		kill "$(cat "$(pidf "$1")")"
+	fi
+	rm -f "$(pidf "$1")"
+}
+
+add() {
+	idx=$(cat /sys/class/net/$1/ifindex 2>/dev/null) || return 0
+	# One run per interface index (start and udev can both see a new one)
+	mkdir "$RUN/$1.$idx" 2>/dev/null || return 0
+	# At start, an interface S41ad5x-eth already serves is left to it
+	[ "$2" = start ] && running "$1" && return 0
+	stop_dhcp "$1"
+	log "DHCP on $1 (ifindex $idx)"
+	ip link set "$1" up
+	setsid udhcpc -b -i "$1" -p "$(pidf "$1")" -x hostname:"$(hostname)" \
+		</dev/null >/dev/null 2>&1 &
+}
+
+case "$act" in
+start)
+	mkdir -p $RUN
+	for p in /sys/class/net/eth* /sys/class/net/en* /sys/class/net/usb*; do
+		[ -e "$p" ] && add "${p##*/}" start
+	done
+	;;
+add)
+	[ -n "$i" ] && [ -d $RUN ] || exit 0
+	add "$i"
+	;;
+remove)
+	[ -n "$i" ] && [ -d $RUN ] || exit 0
+	log "$i removed"
+	stop_dhcp "$i"
+	rmdir $RUN/$i.* 2>/dev/null
+	;;
+esac
+exit 0

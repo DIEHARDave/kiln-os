@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Vendor files this printer needs from its own stock system (upstream
+# docs/devices.md, "Vendor files"). Nothing listed here is ever put in a
+# repository, an image or a download: the USB installer
+# (installer/flsun-extract.py) or, on a card written on a computer, the
+# first start of boot.scr (boot/boot.cmd) copies each file from the pad's
+# own eMMC into flsun/ on the card's first partition (KILNBOOT). The eMMC
+# is only read.
+#
+# One file per line, three fields separated by blanks:
+#   PATH-ON-THE-STOCK-SYSTEM  SHA256  WHY (the rest of the line)
+# Lines starting with # and empty lines are ignored.
+#
+# Two of the files are not files on the stock system's rootfs; their path
+# names the eMMC area they come from:
+#   emmc:boot#kernel   the kernel in the eMMC partition 'boot' (Android
+#                      boot image, 'ANDROID!' header: kernel one page in)
+#   emmc:toc1#dtb      the 'dtb' item of the boot package (toc1,
+#                      'sunxi-package') at 12 MiB of the eMMC
+#
+# Hashes: FLSun's V400 firmware as on the test pad (2026-12-20). A pad with
+# other FLSun firmware may hold other files; the copy keeps what it finds
+# and the hashes tell which firmware it was.
+emmc:boot#kernel                 a63b84da99be1cf3401fe0af8ac865210f08b81247b492b378c38961b404bcbf  FLSun's Linux 4.9 kernel: the default kernel (flsun/Image)
+emmc:toc1#dtb                    9732df524af206d196688006977e4ea6778bbf54ec36a7cc664118373021c3b7  its device tree (flsun/sun50iw10p1.dtb), patched at boot by boot.cmd
+/lib/firmware/fw_bcm43438a1.bin  ec72513507bc560ad35dc70a92d786d625c45721416142755165da8b21134380  Wi-Fi firmware for the 4.9 kernel's bcmdhd driver
+/lib/firmware/nvram.txt          820fc7fb986a263de3b9049e20576dd96793376bab363d1f96c4496bb1253669  the Wi-Fi module's board settings (4.9 and mainline brcmfmac)

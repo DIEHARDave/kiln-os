@@ -1,0 +1,114 @@
+diff --git a/configs/flsun-speeder-pad_defconfig b/configs/flsun-speeder-pad_defconfig
+new file mode 100644
+index 00000000..44671d6c
+--- /dev/null
++++ b/configs/flsun-speeder-pad_defconfig
+@@ -0,0 +1,39 @@
++CONFIG_ARM=y
++CONFIG_ARCH_SUNXI=y
++CONFIG_DEFAULT_DEVICE_TREE="allwinner/sun50i-a133-flsun-speeder-pad"
++CONFIG_SPL=y
++CONFIG_MACH_SUN50I_A133=y
++CONFIG_DRAM_CLK=792
++CONFIG_SUNXI_DRAM_A133_DDR4=y
++CONFIG_DRAM_SUNXI_DX_ODT=0x03030303
++CONFIG_DRAM_SUNXI_DX_DRI=0x0c0c0c0c
++CONFIG_DRAM_SUNXI_CA_DRI=0x1919
++CONFIG_DRAM_SUNXI_PARA0=0x12131615
++CONFIG_DRAM_SUNXI_MR11=0x0
++CONFIG_DRAM_SUNXI_MR12=0x0
++CONFIG_DRAM_SUNXI_MR13=0x0
++CONFIG_DRAM_SUNXI_MR14=0x0
++CONFIG_DRAM_SUNXI_MR22=0x0
++CONFIG_DRAM_SUNXI_TPR0=0x0
++CONFIG_DRAM_SUNXI_TPR1=0x80000000
++CONFIG_DRAM_SUNXI_TPR2=0x0
++CONFIG_DRAM_SUNXI_TPR3=0x0
++CONFIG_DRAM_SUNXI_TPR6=0x3380a080
++CONFIG_DRAM_SUNXI_TPR10=0x2f7777
++CONFIG_DRAM_SUNXI_TPR11=0x0f101511
++CONFIG_DRAM_SUNXI_TPR12=0x0f0f1512
++CONFIG_DRAM_SUNXI_TPR13=0x6001
++CONFIG_DRAM_SUNXI_TPR14=0x19191c1c
++CONFIG_MMC_SUNXI_SLOT_EXTRA=2
++CONFIG_R_I2C_ENABLE=y
++CONFIG_SPL_I2C=y
++CONFIG_SPL_SYS_I2C_LEGACY=y
++CONFIG_SYS_I2C_MVTWSI=y
++CONFIG_SYS_I2C_SLAVE=0x7f
++CONFIG_SYS_I2C_SPEED=400000
++CONFIG_AXP305_POWER=y
++CONFIG_SUPPORT_EMMC_BOOT=y
++CONFIG_USB_EHCI_HCD=y
++CONFIG_USB_OHCI_HCD=y
++CONFIG_AXP_DCDC4_VOLT=1200
++CONFIG_SYS_CLK_FREQ=816000000
+diff --git a/drivers/power/Kconfig b/drivers/power/Kconfig
+index b3fd0232..6afe590f 100644
+--- a/drivers/power/Kconfig
++++ b/drivers/power/Kconfig
+@@ -95,7 +95,7 @@ config AXP221_POWER
+ 
+ config AXP305_POWER
+ 	bool "axp305 pmic support"
+-	depends on MACH_SUN50I_H616
++	depends on MACH_SUN50I_H616 || MACH_SUN50I_A133
+ 	select AXP_PMIC_BUS
+ 	select CMD_POWEROFF
+ 	help
+diff --git a/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts b/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts
+new file mode 100644
+index 00000000..6002370c
+--- /dev/null
++++ b/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -0,0 +1,50 @@
++// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
++/*
++ * FLSUN Speeder Pad (V400 touch screen): Allwinner A133, AXP806 PMIC,
++ * DDR4, 16 GB eMMC, microSD. Boot-only description for now.
++ */
++
++/dts-v1/;
++
++#include "sun50i-a100.dtsi"
++
++#include <dt-bindings/gpio/gpio.h>
++
++/ {
++	model = "FLSUN Speeder Pad";
++	compatible = "flsun,speeder-pad", "allwinner,sun50i-a100";
++
++	aliases {
++		serial0 = &uart0;
++		mmc0 = &mmc0;
++		mmc1 = &mmc2;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++};
++
++&mmc0 {
++	cd-gpios = <&pio 5 6 GPIO_ACTIVE_LOW>; /* PF6 */
++	bus-width = <4>;
++	max-frequency = <50000000>;
++	status = "okay";
++};
++
++&mmc2 {
++	non-removable;
++	cap-mmc-hw-reset;
++	bus-width = <8>;
++	status = "okay";
++};
++
++&r_i2c0 {
++	status = "okay";
++};
++
++&uart0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart0_pb_pins>;
++	status = "okay";
++};

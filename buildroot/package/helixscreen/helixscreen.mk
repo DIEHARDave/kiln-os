@@ -139,6 +139,9 @@ HELIXSCREEN_UNIT_IMAGES = none
 else ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),flsunt1)
 HELIXSCREEN_PRINTER_IMAGES = flsun-t1*
 HELIXSCREEN_UNIT_IMAGES = none
+else ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),flsunv400)
+HELIXSCREEN_PRINTER_IMAGES = flsun-delta*
+HELIXSCREEN_UNIT_IMAGES = none
 else
 HELIXSCREEN_PRINTER_IMAGES = flashforge-adventurer-5x*
 HELIXSCREEN_UNIT_IMAGES = ad5x_ifs

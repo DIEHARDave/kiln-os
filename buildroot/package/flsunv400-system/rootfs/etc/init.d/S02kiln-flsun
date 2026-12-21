@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The FLSun Wi-Fi firmware is not in the Kiln image: the installer copies it
+# from the pad's own eMMC into flsun/ on the card's first partition
+# (KILNBOOT), next to the FLSun kernel and device tree. The stock kernel's
+# built-in bcmdhd loads it from /lib/firmware when wlan0 comes up (wpa_supplicant, S40ad5x-network),
+# so copy it there, once per new rootfs.
+umask 022
+case "$1" in
+start) ;;
+*) exit 0 ;;
+esac
+m=/run/kilnboot
+mkdir -p "$m" /lib/firmware
+if ! mount -t vfat -o ro /dev/mmcblk0p1 "$m" 2>/dev/null; then
+	echo "kiln-flsun: no boot partition, no Wi-Fi firmware"
+	exit 0
+fi
+for f in fw_bcm43438a1.bin nvram.txt; do
+	if [ ! -f "$m/flsun/$f" ]; then
+		echo "kiln-flsun: flsun/$f missing on the card: no Wi-Fi"
+	elif ! cmp -s "$m/flsun/$f" "/lib/firmware/$f"; then
+		cp "$m/flsun/$f" "/lib/firmware/$f.new" && mv "/lib/firmware/$f.new" "/lib/firmware/$f"
+		echo "kiln-flsun: /lib/firmware/$f from the card"
+	fi
+done
+# The FLSun files against vendor-files.txt: a warning only (the card was
+# installed with them; the USB installer refuses other files unless asked)
+if [ -d "$m/flsun" ] && ! d=$(sh /usr/lib/kiln/vendor-check.sh /usr/share/kiln/vendor-files.txt "$m/flsun"); then
+	printf '%s\n' "$d" | while read -r l; do
+		echo "kiln-flsun: not as in vendor-files.txt: $l"
+		echo "kiln-flsun: not as in vendor-files.txt: $l" > /dev/kmsg
+	done
+fi
+umount "$m"
+exit 0

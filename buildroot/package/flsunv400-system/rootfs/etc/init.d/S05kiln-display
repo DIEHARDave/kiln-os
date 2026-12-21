@@ -1,0 +1,53 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Start the display engine when nothing before the kernel did.
+#
+# FLSun's U-Boot brings the panel up and hands a running display engine to
+# the kernel. Our own boot chain (mainline TF-A + U-Boot, V400_Kiln_Port/boot)
+# does not, and then the FLSun 4.9 kernel's cold-start display path resets
+# the display engine and writes its top registers (clock gate 0x06000000,
+# bus gate 0x06000004, reset 0x06000008) while its clock is still off. The
+# writes are lost, the mixer stays in reset, every frame underflows and the
+# screen stays black with the backlight on.
+#
+# Setting the three registers and blanking/unblanking fb0 (which makes the
+# kernel write the mixer setup again) fixes it. Under FLSun's U-Boot the
+# registers are already 1 and this script does nothing.
+#
+# The reset does not always come before this script: after a warm restart
+# from the stock system the registers still read 1 here and drop to 0 later
+# in boot. So watch them for the first two minutes instead of checking once.
+umask 022
+
+#
+# It also draws the Kiln boot logo into fb0 (bootlogo.py), which stays on
+# the screen until HelixScreen draws: nothing before Linux can show one.
+
+case "$1" in
+	start) ;;
+	*) exit 0 ;;
+esac
+
+logo=/usr/share/kiln/bootlogo.rgb.gz
+if [ -f "$logo" ] && [ -c /dev/fb0 ] &&
+	[ "$(cat /sys/class/graphics/fb0/pan 2>/dev/null)" = "0,0" ]; then
+	gunzip -c "$logo" > /dev/fb0 2>/dev/null
+fi
+
+fix() {
+	echo "kiln-display: starting the display engine"
+	for reg in 0x06000000 0x06000004 0x06000008; do
+		busybox devmem "$reg" 32 1
+	done
+	echo 1 > /sys/class/graphics/fb0/blank
+	echo 0 > /sys/class/graphics/fb0/blank
+}
+
+(
+	i=0
+	while [ $i -lt 60 ]; do
+		[ "$(busybox devmem 0x06000000 32)" = "0x00000000" ] && fix
+		sleep 2
+		i=$((i + 1))
+	done
+) </dev/null >/dev/console 2>&1 &

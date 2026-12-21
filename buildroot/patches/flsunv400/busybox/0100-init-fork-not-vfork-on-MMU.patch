@@ -1,0 +1,33 @@
+init: start children with fork(), not vfork(), on MMU systems
+
+run() starts every inittab action with vfork() (fork() only for askfirst).
+The child then does much more than exec while it shares init's memory:
+setsid(), opening the tty, ioctls, and on errors message() (syslog). POSIX
+leaves all of that undefined after vfork(). A child that dies or is
+signalled while it holds a libc lock leaves the lock held inside init.
+
+Hardening. On the FLSUN Speeder Pad (glibc, 32-bit userland on an arm64
+kernel, a getty respawning several times a minute on a noisy serial
+console) PID 1 was once found waiting for good with a SIGTERM pending, so
+reboot did nothing. That hang was later traced to XOFF stopping console
+output (0101-getty-no-software-flow-control.patch), but a vfork() child
+blocked before exec keeps init suspended in the same way. On an MMU system
+fork() costs little here and keeps the child's state its own.
+
+--- a/init/init.c
++++ b/init/init.c
+@@ -480,7 +480,13 @@
+ {
+ 	pid_t pid;
+
+-	if (BB_MMU && (a->action_type & ASKFIRST))
++	/* fork, not vfork, where there is an MMU: the child below does far more
++	 * than exec (setsid, opening the tty, ioctls, and on errors syslog)
++	 * while it shares init's memory, so a child that dies or is signalled
++	 * holding a libc lock (syslog, stdio, malloc) would leave it held in
++	 * init, and PID 1 could then wait on that futex forever and ignore
++	 * reboot. */
++	if (BB_MMU)
+ 		pid = fork();
+ 	else
+ 		pid = vfork();

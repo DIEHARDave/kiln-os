@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Choose the kernel the pad starts.
+#
+#   kiln-v400-kernel                 show the kernel state
+#   kiln-v400-kernel mainline|flsun  try that kernel from the next start
+#
+# flsun: the FLSun 4.9 kernel (flsun/ on the boot partition). mainline: the
+# Image and device tree in the running slot's /boot, with their modules in
+# the same rootfs. A new kernel is tried at most twice (boot.cmd); when
+# start-up finishes on it, S99kiln-slot makes it the kernel that starts.
+# If it never gets there, U-Boot goes back to the old one by itself.
+set -e
+. /usr/lib/kiln/v400-slot.sh
+
+die() { echo "kiln-v400-kernel: $*" >&2; exit 1; }
+
+boot_mount ro || die "can't mount the boot partition"
+cur=$(kernel_state kiln_kernel)
+try=$(kernel_state kiln_ktry)
+failed=$(kernel_state kiln_kfailed)
+bs=$(bootscript_version "$KILN_BOOT_MNT/boot.scr")
+boot_umount
+[ -n "$cur" ] || cur=flsun
+
+case "$1" in
+"")
+	echo "running:  $(kernel_running) ($(uname -r))"
+	echo "starts:   $cur"
+	[ -z "$try" ] || echo "trying:   $try"
+	[ -z "$failed" ] || echo "failed:   $failed (tried twice, never finished starting)"
+	exit 0
+	;;
+mainline)
+	[ -f /boot/Image ] && [ -f /boot/sun50i-a133-flsun-speeder-pad.dtb ] ||
+		die "this slot has no mainline kernel (/boot/Image)"
+	[ -d "/lib/modules/$(cat /boot/kernel.release 2>/dev/null)" ] ||
+		die "this slot has no modules for its mainline kernel"
+	# boot.scr before v18 has no kernel choice (kiln-kernel.txt)
+	[ "${bs:-0}" -ge 1 ] ||
+		die "the card's boot.scr can't start the mainline kernel: kiln-v400-bootscript install"
+	;;
+flsun) ;;
+*) sed -n '2,11p' "$0"; exit 2 ;;
+esac
+
+# Choosing the kernel that already starts clears a try or a failure note
+if [ "$1" = "$cur" ] && [ -z "$try" ] && [ -z "$failed" ]; then
+	echo "kiln-v400-kernel: the $cur kernel already starts"
+	exit 0
+fi
+boot_mount rw || die "can't mount the boot partition"
+if [ "$1" = "$cur" ]; then
+	kernel_write "$cur" "" || { boot_umount; die "can't write kiln-kernel.txt"; }
+	boot_umount
+	echo "kiln-v400-kernel: the $cur kernel starts (no try)"
+else
+	kernel_write "$cur" "$1" || { boot_umount; die "can't write kiln-kernel.txt"; }
+	boot_umount
+	echo "kiln-v400-kernel: the next start tries the $1 kernel (back to $cur if it fails twice)"
+fi

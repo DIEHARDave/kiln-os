@@ -1,0 +1,24 @@
+config BR2_PACKAGE_FLSUNV400_SYSTEM
+	bool "flsunv400-system"
+	depends on BR2_arm
+	depends on BR2_INIT_BUSYBOX
+	depends on BR2_PACKAGE_PYTHON3 # flsun-system
+	select BR2_PACKAGE_FLSUN_SYSTEM
+	select BR2_PACKAGE_E2FSPROGS
+	select BR2_PACKAGE_DOSFSTOOLS
+	select BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT
+	help
+	  The FLSUN V400 Speeder Pad's own half of the FLSun boot layer
+	  (the shared half is flsun-system), on a microSD card in the
+	  pad's slot (the eMMC, FLSun's system, is never written): the
+	  first start's fit of the partition table to the card
+	  (S00kiln-card), the A/B slot state and the kernel choice in
+	  kiln-slot.txt and kiln-kernel.txt on the card's KILNBOOT
+	  partition, shared with U-Boot (v400-slot.sh, the shared
+	  scripts' flsun-board.sh), the boot script and kernel tools
+	  (kiln-v400-bootscript, kiln-v400-kernel), the watchdog that
+	  guards a trial start (S00kiln-boot-wdt), the KILNLOG
+	  partition (S01kilnlog), the FLSun Wi-Fi firmware from the
+	  card (S02kiln-flsun), DHCP on USB Ethernet adapters
+	  (S41kiln-usb-net), the display engine fix and boot logo
+	  (S05kiln-display) and the beeper (kiln-v400-beep).
