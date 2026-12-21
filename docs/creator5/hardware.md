@@ -141,7 +141,7 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PB5 | Chamber light |
 | PD14 | Main board fan |
 | PE14 | Heater controller fan |
-| PE11, PD12, PB10, PE5 | Chamber fans: circulation, heater, loop, cooling |
+| PE11, PD12, PB10, PE5 | Chamber fans: exhaust, heater, loop, cooling |
 | PE0 | Front door switch |
 
 The serial link to the X2600 uses PA9 and PA10.
