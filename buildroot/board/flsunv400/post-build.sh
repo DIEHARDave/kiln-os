@@ -97,5 +97,9 @@ install -D -m 0644 "$KCFG/flsun/flsun.cfg" "$TARGET/usr/share/kiln/klipper/flsun
 install -d -m 0755 "$TARGET/usr/share/ad5x/config"
 ln -sfn ../../kiln/klipper/flsunv400/flsunv400.cfg "$TARGET/usr/share/ad5x/config/kiln-v400.cfg"
 
-# /kiln is the KILNLOG partition's mount point (S01kilnlog)
-mkdir -p "$TARGET/kiln"
+# /kiln is the KILNLOG partition's mount point (S01kilnlog); /data the
+# KILNDATA partition's (S04kiln-data). Both must be in the image: the
+# optional mainline kernel mounts the root read-only, so S04kiln-data
+# can't create /data at start-up (FLSun's 4.9 kernel mounts it
+# read-write, which hid this until a slot first started on mainline).
+mkdir -p "$TARGET/kiln" "$TARGET/data"
