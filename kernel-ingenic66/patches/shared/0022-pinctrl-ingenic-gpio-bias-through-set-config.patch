@@ -1,0 +1,85 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: [PATCH] pinctrl: ingenic: pass a GPIO line's bias to the pull registers
+
+The GPIO chips have no set_config, so gpiolib drops a bias a consumer
+asks for (GPIO_V2_LINE_FLAG_BIAS_PULL_UP, _PULL_DOWN or _DISABLE through
+the GPIO character device, a GPIO_PULL_* lookup flag) and the pin keeps
+the bias it had. The driver can already set it: ingenic_gpio_set_pull()
+writes the pull-up and pull-down registers, as the device tree's third
+GPIO cell does through of_xlate.
+
+Add a set_config that hands PIN_CONFIG_BIAS_PULL_UP, _PULL_DOWN and
+_DISABLE to ingenic_gpio_set_pull() (pull-up, pull-down, neither on the
+X2600 and other SoCs with pull_tristate; on the older ones, whose pull
+direction is fixed per pin, only BIAS_DISABLE). Everything else is
+-ENOTSUPP, which gpiolib takes as optional for bias and drive and
+answers with software debouncing for debounce. That is why this doesn't
+go through ingenic_pinconf_set(): its INPUT_DEBOUNCE succeeds without
+doing anything (ingenic_gpio_set_filter() is empty), which would turn
+off gpio-keys' and the character device's software debounce, and its
+BIAS_DISABLE wants a pin in ingenic,pull-bitmap.
+
+A line requested without a bias flag is not touched, so nothing changes
+for the existing users; a bias stays set after the line is released.
+
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+
+--- a/module_drivers/drivers/pinctrl/pinctrl-ingenic.c
++++ b/module_drivers/drivers/pinctrl/pinctrl-ingenic.c
+@@ -686,6 +686,48 @@ static void ingenic_gpio_free(struct gpio_chip *chip, unsigned offset)
+ 	jzgc->used_pins_bitmap &= ~(1 << offset);
+ }
+ 
++/*
++ * Bias asked for through gpiolib (the GPIO character device's
++ * GPIO_V2_LINE_FLAG_BIAS_*, or a consumer's GPIO_PULL_* lookup flags).
++ * Only bias: debounce and the rest stay -ENOTSUPP, so that gpiolib keeps
++ * its own fallbacks (software debounce, emulated open drain) instead of
++ * ingenic_pinconf_set(), whose filter setter does nothing.
++ */
++static int ingenic_gpio_set_config(struct gpio_chip *chip, unsigned offset,
++                                   unsigned long config)
++{
++	struct ingenic_gpio_chip *jzgc = gc_to_ingenic_gc(chip);
++	bool tristate = jzgc->pctl->priv->pull_tristate;
++	unsigned int state;
++
++	if (offset >= chip->ngpio) {
++		return -EINVAL;
++	}
++
++	switch (pinconf_to_config_param(config)) {
++		case PIN_CONFIG_BIAS_PULL_UP:
++			if (!tristate) {
++				return -ENOTSUPP;
++			}
++			state = INGENIC_GPIO_PULLUP;
++			break;
++		case PIN_CONFIG_BIAS_PULL_DOWN:
++			if (!tristate) {
++				return -ENOTSUPP;
++			}
++			state = INGENIC_GPIO_PULLDOWN;
++			break;
++		case PIN_CONFIG_BIAS_DISABLE:
++			state = tristate ? INGENIC_GPIO_HIZ : !INGENIC_GPIO_PULLEN;
++			break;
++		default:
++			return -ENOTSUPP;
++	}
++
++	ingenic_gpio_set_pull(jzgc, BIT(offset), state);
++	return 0;
++}
++
+ static const struct gpio_chip ingenic_gpiolib_chip = {
+ 	.owner = THIS_MODULE,
+ 	.set = ingenic_gpio_set,
+@@ -695,6 +737,7 @@ static const struct gpio_chip ingenic_gpiolib_chip = {
+ 	.to_irq = ingenic_gpio_to_irq,
+ 	.request = ingenic_gpio_request,
+ 	.free = ingenic_gpio_free,
++	.set_config = ingenic_gpio_set_config,
+ };
+ 
+ static int ingenic_of_gpio_xlate(struct gpio_chip *gc,

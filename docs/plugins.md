@@ -309,7 +309,7 @@ touched; delete it and reboot to get the default again.
 | Plugin | Default | What |
 |---|---|---|
 | `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, ... (`docs/zmod-compat.md`) |
-| `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and `PRINT_START` skips its purge at the box |
+| `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and in mode 0 `PRINT_START`'s first-colour change only primes at the box (mode 2: full purge, no tower) |
 | `bambufy-compat` | off (on when migrating from a zMod with Bambufy) | Bambufy profiles: `_NOPOOP`, `_M106`; needs `zmod-compat` |
 | `recommend` | off (also after zMod; probe speed moves the Z offset) | zMod's recommended probing, mesh and corner values |
 | `nozzle-guard` | off | Pauses the print when the nozzle hits the print or the bed: the bed weighing board is read during the print and a push over the limit (300 g by default) pauses it, with the reason on the screen. Settings > Safety & Alerts on the touch screen, or `NOZZLE_GUARD` (`docs/nozzle-guard.md`) |

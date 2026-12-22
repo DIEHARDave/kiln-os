@@ -13,9 +13,12 @@
 # made inside a macro, a Python extra or a print file, homing and probing
 # keep the config limits, so the cut, the purge box, the Z check, the
 # setup wizard and Z_OFFSET_ESTIMATE work as before. Such a move must:
-#   - end inside the box x_min..x_max, y_min..y_max (0..220), or, when it
-#     starts outside it, come closer to the box without going further out
-#     on any axis (from the purge box Y- is allowed, an X sweep is not);
+#   - on each of X and Y that it changes, end inside x_min..x_max,
+#     y_min..y_max (0..220), or closer to it than it started; an axis it
+#     doesn't change is not checked, so a Y jog works with X a little past
+#     220 after homing (issue #132). In the purge box column (Y more than
+#     1 mm past y_max) a move that changes X must bring Y closer too: from
+#     the box Y- is allowed, an X sweep is not;
 #   - not go down to below the Z floor: the lowest Z where the probe has
 #     fired on this printer (the bed centre saved with the default mesh,
 #     the default mesh's points, the last PROBE since Klipper started)
@@ -74,6 +77,10 @@ CONFINED = ('G0', 'G1', 'G2', 'G3', 'TESTZ')
 # Klipper's G-code word split (gcode.py GCodeDispatch.args_r)
 ARGS_R = re.compile('([A-Z_]+|[A-Z*])')
 EPS = 1e-6
+# mm behind y_max where the purge box column starts for xy_allowed: more
+# than homing's overshoot past the endstop (about 0.1 mm), well short of
+# the box (Y 229)
+BOX_COLUMN_SLACK = 1.0
 
 
 def command_name(line, args_r=ARGS_R):
@@ -100,14 +107,22 @@ def out_of(v, lo, hi):
 
 def xy_allowed(start, end, box):
     """A hand move from start to end (x, y) against box ((x_lo, x_hi),
-    (y_lo, y_hi)): inside, or no axis further out and one axis closer."""
+    (y_lo, y_hi)). Only the axes the move changes are checked: each ends
+    inside, or closer than it started. An axis it leaves alone may stay
+    outside (issue #132: homing leaves X or Y up to 0.1 mm past 220, and a
+    jog of the other axis was refused). Except in the purge box column
+    (Y more than BOX_COLUMN_SLACK behind y_max): there a move that changes
+    X must bring Y closer too, so an X sweep along the box (the chute
+    lever, Discord report #7) stays refused."""
     before = [out_of(start[i], box[i][0], box[i][1]) for i in (0, 1)]
     after = [out_of(end[i], box[i][0], box[i][1]) for i in (0, 1)]
-    if max(after) <= EPS:
-        return True
-    grows = any(a > b + EPS for a, b in zip(after, before))
-    shrinks = any(a < b - EPS for a, b in zip(after, before))
-    return shrinks and not grows
+    moved = [abs(end[i] - start[i]) > EPS for i in (0, 1)]
+    for i in (0, 1):
+        if moved[i] and after[i] > EPS and not after[i] < before[i] - EPS:
+            return False
+    if moved[0] and start[1] > box[1][1] + BOX_COLUMN_SLACK:
+        return moved[1] and after[1] < before[1] - EPS
+    return True
 
 
 def usable_z(v, zmin, zmax):

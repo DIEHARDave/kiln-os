@@ -15,7 +15,10 @@ purge_box object. Its page shows the spot, the X and Y offsets (a keypad
 each), 1 mm steps (Left, Right, Front, Back), Move There and Factory.
 Every change is saved; with X and Y homed it also moves the nozzle
 there (MOVE=1). Refused while a print runs; the buttons wait for the
-command in flight.
+command in flight. The steps, Move There and Factory carry
+moves_machine (grey while a job holds the machine), and the page has its
+row in the toolhead-safety census (test_job_holds_machine.cpp). The
+row's subject is left alone until Settings > Printing sets it up.
 
 purge_box.cpp holds the status parse and the command line, without
 LVGL, with a unit test (test_purge_box.cpp).
@@ -328,7 +331,7 @@ new file mode 100644
 index 0000000000..d7b33d96cf
 --- /dev/null
 +++ b/src/ui/settings/ui_settings_purge_box.cpp
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,238 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_purge_box.h"
@@ -371,6 +374,11 @@ index 0000000000..d7b33d96cf
 +}
 +
 +void refresh_purge_box_row() {
++    // Not set up yet (a page built without PrintingSettingsOverlay::init_subjects(), as in
++    // the unit tests): nothing to refresh
++    if (!s_show_row_subject.is_live()) {
++        return;
++    }
 +    lv_subject_set_int(&s_show_row_subject,
 +                       purge_box::available(get_printer_state().get_discovery()) ? 1 : 0);
 +}
@@ -562,6 +570,19 @@ index 0000000000..d7b33d96cf
 +
 +} // namespace settings
 +} // namespace helix
+diff --git a/tests/unit/test_job_holds_machine.cpp b/tests/unit/test_job_holds_machine.cpp
+--- a/tests/unit/test_job_holds_machine.cpp
++++ b/tests/unit/test_job_holds_machine.cpp
+@@ -422,6 +422,9 @@ constexpr GuardedFile kGuardedFiles[] = {
+     // Klipper
+     {"ui_xml/components/ad5x_catalog_row.xml", 1},
+     {"ui_xml/components/ad5x_plugin_row.xml", 3},
++    // Kiln OS: Purge Location's steps, Move There and Factory move the nozzle
++    // with X and Y homed
++    {"ui_xml/purge_box_overlay.xml", 6},
+ };
+ 
+ /// Control-bearing files that command nothing on the printer. A guard appearing
 diff --git a/tests/unit/test_purge_box.cpp b/tests/unit/test_purge_box.cpp
 new file mode 100644
 index 0000000000..b0a9d7bf9c
@@ -663,19 +684,19 @@ index 0000000000..63d1abebd9
 +      <lv_obj name="purge_box_steps"
 +              width="100%" height="content" style_pad_hor="#space_md" style_pad_ver="#space_sm" style_pad_gap="#space_sm"
 +              style_bg_opa="0" style_border_width="0" flex_flow="row" scrollable="false">
-+        <ui_button name="btn_purge_box_left" flex_grow="1" height="#button_height" text="Left">
++        <ui_button name="btn_purge_box_left" flex_grow="1" height="#button_height" text="Left" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="x:-1"/>
 +        </ui_button>
-+        <ui_button name="btn_purge_box_right" flex_grow="1" height="#button_height" text="Right">
++        <ui_button name="btn_purge_box_right" flex_grow="1" height="#button_height" text="Right" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="x:1"/>
 +        </ui_button>
-+        <ui_button name="btn_purge_box_front" flex_grow="1" height="#button_height" text="Front">
++        <ui_button name="btn_purge_box_front" flex_grow="1" height="#button_height" text="Front" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="y:-1"/>
 +        </ui_button>
-+        <ui_button name="btn_purge_box_back" flex_grow="1" height="#button_height" text="Back">
++        <ui_button name="btn_purge_box_back" flex_grow="1" height="#button_height" text="Back" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_step" user_data="y:1"/>
 +        </ui_button>
@@ -683,12 +704,12 @@ index 0000000000..63d1abebd9
 +      <lv_obj name="purge_box_actions"
 +              width="100%" height="content" style_pad_hor="#space_md" style_pad_ver="#space_sm" style_pad_gap="#space_sm"
 +              style_bg_opa="0" style_border_width="0" flex_flow="row" scrollable="false">
-+        <ui_button name="btn_purge_box_go" flex_grow="1" height="#button_height" text="Move There">
++        <ui_button name="btn_purge_box_go" flex_grow="1" height="#button_height" text="Move There" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <bind_state_if_eq subject="purge_box_homed" state="disabled" ref_value="0"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_go"/>
 +        </ui_button>
-+        <ui_button name="btn_purge_box_reset" flex_grow="1" height="#button_height" text="Factory" variant="ghost">
++        <ui_button name="btn_purge_box_reset" flex_grow="1" height="#button_height" text="Factory" variant="ghost" moves_machine="true">
 +          <bind_state_if_eq subject="purge_box_busy" state="disabled" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_purge_box_reset"/>
 +        </ui_button>

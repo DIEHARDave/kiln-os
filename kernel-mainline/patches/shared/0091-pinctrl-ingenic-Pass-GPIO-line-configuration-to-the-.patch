@@ -1,0 +1,39 @@
+From 9470ec5f35b91d9e1639e0dfba73543945432216 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 20:39:20 -0500
+Subject: [PATCH] pinctrl: ingenic: Pass GPIO line configuration to the pin
+ controller
+
+The Ingenic GPIO chips have no .set_config, so gpiolib drops a bias
+that a consumer asks for, for example GPIO_V2_LINE_FLAG_BIAS_PULL_UP
+through the GPIO character device or GPIO_PULL_UP in a device tree
+"gpios" property, and the pin keeps the bias it had. The pin controller
+already sets pull-up, pull-down and no pull for every pin, through
+ingenic_pinconf_set().
+
+Use gpiochip_generic_config(), as other pinctrl-backed GPIO drivers
+do, so that gpiolib's configuration reaches ingenic_pinconf_set()
+through the chip's gpio-ranges. It refuses what it doesn't support
+with -ENOTSUPP, which gpiolib treats as optional for bias and drive
+and answers with software debouncing for debounce, as before.
+
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ drivers/pinctrl/pinctrl-ingenic.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/pinctrl/pinctrl-ingenic.c b/drivers/pinctrl/pinctrl-ingenic.c
+index 9994ff7f9..5342e92c4 100644
+--- a/drivers/pinctrl/pinctrl-ingenic.c
++++ b/drivers/pinctrl/pinctrl-ingenic.c
+@@ -4754,6 +4754,7 @@ static int __init ingenic_gpio_probe(struct ingenic_pinctrl *jzpc,
+ 	jzgc->gc.get_direction = ingenic_gpio_get_direction;
+ 	jzgc->gc.request = gpiochip_generic_request;
+ 	jzgc->gc.free = gpiochip_generic_free;
++	jzgc->gc.set_config = gpiochip_generic_config;
+ 
+ 	err = fwnode_irq_get(fwnode, 0);
+ 	if (err < 0)
+-- 
+2.56.1
+

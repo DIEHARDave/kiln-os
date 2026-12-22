@@ -72,6 +72,29 @@ calibrated per printer (OpenCreator's nominal ones are 1-2 mm off on this unit:
 [../borrowed.md](../borrowed.md), "Facts"). The same file holds `x/y/z_station_pos` (28.067,
 213.872, -1.808 on this unit) and the tools' `t0`-`t3_offset_x/y/z`.
 
+**The dock wall** (photos of the unit, empty docks and T3 docked, 2026-12-19). The four docks
+are identical and evenly spaced: per dock two angled locating pins with a magnet between them, a
+round opening below, and at the bottom a hook and a black flag (the dock switch's). A tool's back
+has two holes and a magnet to match: it slides onto the pins (about 20 mm, where the dock switch
+opens) and the magnet holds it, its coupling face (three rollers and a center socket) toward -X,
+where the carriage meets it head-on; its nozzle hangs below. A latch lever sticks out on the
+tool's +Y side only. Past each end dock the wall steps forward
+toward -X, about flush with a docked tool's coupling face and a few mm from its side (seen at T3;
+the wall is symmetric, so the same at T0). What this gives Kiln, in the carriage's X/Y:
+
+- A docked tool reaches about 43 mm behind its dock's Y (+Y): measured at T3 (the head a few mm
+  from it at Y 250, near X 263-276, 2026-12-19), the latch lever included. Toward the front
+  (-Y) it reaches less, with no lever on that side: Kiln takes 43 mm there too (T0: to about
+  Y 13) as an upper bound. With docks 50 mm apart, past X 256 the carriage is clear of the docked
+  tools only at a dock's own Y.
+- Deeper than the point where the dock switch opens (about X 277), the carriage is among the
+  pins and the wall: only in line with a dock. Stock's purge spot (X 273-275, Y 246-255) shows
+  the corner in front of the back step clear up to there.
+- `[creator5_dock_zone]` covers X 256 and beyond from Y -10 (past Y's minimum, -5) to Y 250,
+  and X 276 and beyond from Y 240 to 270: behind the purge spot the back step reaches a held
+  tool past about X 276. kiln-sim models the same bodies and reports a move into them as a
+  collision.
+
 **How stock calibrates the docks.** Sources: its Klipper log of the factory calibration on our
 unit (`/usr/data/logs/printer.log.2` on the eMMC's `userdata` partition, read read-only), its
 `hd_home.py`, and its app (`firmwareExe`, which keeps its symbols): the order of the G-code each

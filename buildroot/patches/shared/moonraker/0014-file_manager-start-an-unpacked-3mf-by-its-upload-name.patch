@@ -1,0 +1,256 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Subject: [PATCH] file_manager: start an unpacked .3mf by its upload name
+
+OrcaSlicer's "Send and Print" through its printer agent, with "Use 3MF
+instead of G-code" on, uploads x.gcode.3mf without print=true and then
+starts the print by that name (/printer/print/start). 0003 had unpacked
+the upload to x.gcode and not kept the .3mf, so Klipper answered
+"Unable to open file" and the print didn't start (issue #35's fix only
+covered print=true on the upload).
+
+The file manager now keeps the last 64 .3mf uploads it unpacked (upload
+name -> G-code names, in memory). An SDCARD_PRINT_FILE of a .3mf that
+isn't in gcodes/, sent through /printer/print/start or
+/printer/gcode/script (both pass klippy_connection's gcode/script
+request), starts the G-code that upload was unpacked to, and
+moonraker.log says so. Not recorded (Moonraker restarted since): the
+<name>.gcode the same name rule gives, if it is there. Several plates:
+nothing is guessed, the start is refused (400, "[bad_3mf] x.gcode.3mf
+had several sliced plates, saved as x_plate1.gcode, x_plate2.gcode:
+start one of them"). A .3mf that exists, and any other file name, start
+as before. The script is changed in Moonraker, so the Python klippy and
+kiln-host get the G-code's name and need no change.
+
+Upstream: not submitted (AD5X open OS)
+---
+ .../components/file_manager/file_manager.py   |  33 ++++++
+ moonraker/components/file_manager/kiln_3mf.py | 112 +++++++++++++++++-
+ moonraker/components/klippy_connection.py     |   9 ++
+ 3 files changed, 153 insertions(+), 1 deletion(-)
+
+diff --git a/moonraker/components/file_manager/file_manager.py b/moonraker/components/file_manager/file_manager.py
+--- a/moonraker/components/file_manager/file_manager.py
++++ b/moonraker/components/file_manager/file_manager.py
+@@ -117,6 +117,9 @@ class FileManager:
+         self.scheduled_notifications: Dict[str, asyncio.TimerHandle] = {}
+         self.fixed_path_args: Dict[str, Any] = {}
+         self.queue_gcodes: bool = config.getboolean('queue_gcode_uploads', False)
++        # Kiln OS: .3mf uploads unpacked lately, for a print started by the
++        # .3mf's name (kiln_3mf.Unpacked, kiln_3mf_print_script)
++        self.kiln_unpacked_3mf = kiln_3mf.Unpacked()
+         self.check_klipper_path = config.getboolean("check_klipper_config_path", True)
+ 
+         # Register file management endpoints
+@@ -405,6 +408,28 @@ class FileManager:
+             raise self.server.error(f"Unknown root {root}")
+         return pathlib.Path(root_dir).joinpath(relative_path)
+ 
++    def kiln_3mf_print_script(self, script: str) -> Optional[str]:
++        """Kiln OS: @script with SDCARD_PRINT_FILE of a .3mf that was
++        unpacked on upload changed to the G-code it was unpacked to, or
++        None to send @script as it is (kiln_3mf.Unpacked.print_name).
++        Several plates: a ServerError (400) that says which to start."""
++        gc_path = self.file_paths.get("gcodes")
++        if not gc_path:
++            return None
++
++        def resolve(name: str) -> Optional[str]:
++            try:
++                new = self.kiln_unpacked_3mf.print_name(gc_path, name)
++            except kiln_3mf.ThreeMFError as e:
++                logging.info(f"Print of {name} not started: {e}")
++                raise self.server.error(f"[{e.reason}] {e}", e.status)
++            if new is not None:
++                logging.info(
++                    f"Print of {name}: the .3mf was unpacked on upload, "
++                    f"starting {new}")
++            return new
++        return kiln_3mf.print_script(script, resolve)
++
+     def get_metadata_storage(self) -> MetadataStorage:
+         return self.gcode_metadata
+ 
+@@ -937,6 +962,7 @@ class FileManager:
+         # field picks the plate of a .3mf with several.
+         unzip_3mf: Optional[List[Tuple[int, str]]] = None
+         single_3mf = True
++        upload_3mf = filename
+         if root == "gcodes" and kiln_3mf.is_3mf(dest_path):
+             plate_arg = str(upload_args.get("plate", "")).strip()
+             if plate_arg and not plate_arg.isdigit():
+@@ -970,6 +996,7 @@ class FileManager:
+             'unzip_ufp': unzip_ufp,
+             'unzip_3mf': unzip_3mf,
+             'single_3mf': single_3mf,
++            'upload_3mf': upload_3mf,
+             'ext': f_ext,
+             "is_link": os.path.islink(dest_path),
+             "user": upload_args.get("current_user")
+@@ -988,6 +1015,12 @@ class FileManager:
+                 raise self.server.error(
+                     "File is loaded, upload not permitted", 403)
+         finfo = await self._process_uploaded_file(upload_info)
++        if upload_info['unzip_3mf']:
++            # Kiln OS: a print started later by the .3mf's name starts its
++            # G-code (OrcaSlicer's "Send and Print")
++            self.kiln_unpacked_3mf.record(
++                upload_info['upload_3mf'],
++                [name for _, name in upload_info['unzip_3mf']])
+         await self.gcode_metadata.parse_metadata(
+             upload_info['filename'], finfo).wait()
+         started: bool = False
+diff --git a/moonraker/components/file_manager/kiln_3mf.py b/moonraker/components/file_manager/kiln_3mf.py
+--- a/moonraker/components/file_manager/kiln_3mf.py
++++ b/moonraker/components/file_manager/kiln_3mf.py
+@@ -23,12 +23,14 @@ import json
+ import logging
+ import os
+ import re
++import shlex
+ import shutil
+ import subprocess
+ import tempfile
+ import zipfile
+ import xml.etree.ElementTree as ET
+-from typing import List, Optional, Tuple
++from collections import OrderedDict
++from typing import Callable, List, Optional, Tuple
+ 
+ PLATE_RE = re.compile(r"^Metadata/plate_(\d+)\.gcode$")
+ SLICE_INFO = "Metadata/slice_info.config"
+@@ -256,3 +258,111 @@ def _extract(path: str, plate: int, dest: str) -> None:
+         out.close()
+         if os.path.exists(tmp):
+             os.remove(tmp)
++
++
++# Kiln OS: a print started by the name of a .3mf that was unpacked on upload.
++# OrcaSlicer's "Send and Print" (its printer agent) uploads x.gcode.3mf
++# without print=true, then starts the print by that name: the upload was
++# unpacked to x.gcode and the .3mf was never kept, so Klipper answered
++# "Unable to open file". Unpacked keeps the last uploads it unpacked
++# (upload name -> the G-code written), and print_name() gives the G-code
++# to start instead.
++UNPACKED_MAX = 64
++SDCARD_PRINT_RE = re.compile(
++    r"^(?P<head>\s*(?:N\d+\s*)?SDCARD_PRINT_FILE\s(?:.*?\s)?FILENAME=)"
++    r"""(?P<val>"(?:[^"\\]|\\.)*"|'[^']*'|[^\s;#*]+)""",
++    re.IGNORECASE)
++
++
++def several_plates_message(name: str, gcodes: List[str]) -> str:
++    return (f"{name} had several sliced plates, saved as "
++            f"{', '.join(gcodes)}: start one of them")
++
++
++def _plate_files(gc_path: str, name: str) -> List[str]:
++    """<stem>_plate<N>.gcode files next to where @name would be"""
++    rel_dir, base = os.path.split(stem(name))
++    folder = os.path.join(gc_path, rel_dir)
++    pat = re.compile(re.escape(base) + r"_plate(\d+)\.gcode$")
++    try:
++        found = [(int(m.group(1)), f) for f in os.listdir(folder)
++                 for m in [pat.match(f)] if m and
++                 os.path.isfile(os.path.join(folder, f))]
++    except OSError:
++        return []
++    return [os.path.join(rel_dir, f) for _, f in sorted(found)]
++
++
++class Unpacked:
++    """The .3mf uploads unpacked lately: upload name (relative to gcodes)
++    -> the G-code names written, newest last, at most UNPACKED_MAX."""
++
++    def __init__(self, limit: int = UNPACKED_MAX) -> None:
++        self.limit = limit
++        self.items: OrderedDict[str, List[str]] = OrderedDict()
++
++    def record(self, name: str, gcodes: List[str]) -> None:
++        self.items.pop(name, None)
++        self.items[name] = list(gcodes)
++        while len(self.items) > self.limit:
++            self.items.popitem(last=False)
++
++    def print_name(self, gc_path: str, name: str) -> Optional[str]:
++        """The G-code to start for a print of @name, or None to start @name
++        itself (anything that isn't a missing .3mf under @gc_path).
++
++        A .3mf unpacked to one G-code: that G-code, if it is still there.
++        Not recorded (Moonraker restarted since): <stem>.gcode if it
++        exists. Several plates: ThreeMFError, none is guessed.
++        """
++        rel = name[1:] if name.startswith("/") else name
++        if not is_3mf(rel) or os.path.isabs(rel):
++            return None
++        norm = os.path.normpath(rel)
++        if norm == ".." or norm.startswith("../"):
++            return None
++        if os.path.exists(os.path.join(gc_path, rel)):
++            return None
++        gcodes = self.items.get(rel)
++        if gcodes is None:
++            derived = out_name(rel, 1, False)
++            if os.path.isfile(os.path.join(gc_path, derived)):
++                return derived
++            gcodes = _plate_files(gc_path, rel)
++            if len(gcodes) < 2:
++                return None
++        if len(gcodes) > 1:
++            raise ThreeMFError(several_plates_message(rel, gcodes))
++        if os.path.isfile(os.path.join(gc_path, gcodes[0])):
++            return gcodes[0]
++        return None
++
++
++def print_script(script: str,
++                 resolve: Callable[[str], Optional[str]]) -> Optional[str]:
++    """@script with each SDCARD_PRINT_FILE FILENAME=<name> that @resolve
++    maps to another name changed to it, quoted as Moonraker's
++    /printer/print/start quotes it; None when nothing changed. @resolve
++    may raise (several plates)."""
++    if "SDCARD_PRINT_FILE" not in script.upper():
++        return None
++    lines = script.split("\n")
++    changed = False
++    for i, line in enumerate(lines):
++        m = SDCARD_PRINT_RE.match(line)
++        if m is None:
++            continue
++        try:
++            words = shlex.split(m.group("val"))
++        except ValueError:
++            continue
++        if len(words) != 1 or not words[0]:
++            continue
++        new = resolve(words[0])
++        if new is None:
++            continue
++        quoted = new.replace('"', '\\"')
++        lines[i] = (line[:m.start("val")] + f'"{quoted}"' +
++                    line[m.end("val"):])
++        changed = True
++    return "\n".join(lines) if changed else None
+diff --git a/moonraker/components/klippy_connection.py b/moonraker/components/klippy_connection.py
+--- a/moonraker/components/klippy_connection.py
++++ b/moonraker/components/klippy_connection.py
+@@ -611,6 +611,15 @@ class KlippyConnection:
+         else:
+             if rpc_method == "gcode/script":
+                 script = web_request.get_str('script', "")
++                # Kiln OS: SDCARD_PRINT_FILE of a .3mf that was unpacked
++                # on upload starts its G-code (/printer/print/start and
++                # /printer/gcode/script alike)
++                fm = self.server.lookup_component("file_manager", None)
++                if script and fm is not None:
++                    new_script = fm.kiln_3mf_print_script(script)
++                    if new_script is not None:
++                        web_request.get_args()["script"] = new_script
++                        script = new_script
+                 if script:
+                     self.server.send_event(
+                         "klippy_connection:gcode_received", script)
+-- 
+2.56.1
+

@@ -331,6 +331,43 @@ Notes:
   how one unit got a 32 GB `alternate_lba` on an 8 GB part (issue #29).
   Stock 5.10 tolerated it; mainline's `efi.c` didn't. Fix the GPT after
   such a clone.
+- **Some boards come with a GPT made for a larger eMMC (issue #68).** An
+  AD5X with a 7.1 GiB ST74IH eMMC (manfid 0xd5, 14942208 sectors, last
+  LBA 14942207; SPL of Nov 2025) has a primary header with
+  `last_usable_lba` and `alternate_lba` 15065087, both past the chip's
+  end. Every partition is on the chip (`userdata` 2543616-14479359), and
+  there is no backup GPT at the chip's end. Stock 5.10 only logs the
+  `last_usable_lba` check (its `is_gpt_valid()` goes on after the debug
+  message) and says "Alternate GPT is invalid, using primary GPT". Kiln's
+  6.6 and 7.3 rejected the header, found no partitions and panicked
+  mounting `root=/dev/mmcblk0p4`, so the start was recorded as "failed:
+  before userspace" and the printer stayed on 5.10 (the ~2.7 s in that
+  record is 5.10's uptime at the jump). Both kernels now accept a primary
+  header like that when every used entry starts at or after
+  `first_usable_lba` and ends by the last LBA. They log one warning
+  (`mmcblk0: GPT header written for a larger disk (last_usable_lba ...,
+  alternate_lba ..., last LBA ...); all partitions fit, using it`) and
+  limit `last_usable_lba` to the last LBA in memory only (6.6 patch 0023,
+  7.3 patch 0092). An entry past the end, a bad CRC or a wrong `my_lba`
+  are still refused. Nothing is written to the eMMC, and Kiln OS needs no
+  GPT repair for it. The SPL uses its built-in table, not the GPT. Kiln's
+  U-Boot does read the GPT: before its patch 0062 `disk/part_efi.c`
+  refused the same header and found no partitions (no start records, no
+  `/data`, no 7.3); 0062 gives it the kernels' rule.
+  `ad5x-bootloader-install` notes such a board when the U-Boot it
+  installs carries 0062 (its warning text in `u-boot-emmc.img`) and
+  refuses it otherwise ("this U-Boot would find no partitions on it").
+  Destro706's board (SPL `362547dc0e539e01`, DDR `33004220362c326c`) is
+  still not on the boot loader allowlist: it goes on only after his board
+  boots Kiln's kernel and Kiln's SPL has run on it over USB.
+  On Flashforge's boot loader, `S00ad5x-kernel` reads the header on every
+  stock pass (`gpt_beyond` in `lib/slot.sh`; read only). It logs the
+  line to the boot trace (`/run/ad5x-boot.log`) and the console, and adds
+  it to the reason of a start that failed before userspace in
+  `/data/ad5x/kernel/history` and `failed`. It never stops the chainload.
+  A board that failed before the fix keeps its `failed` record (the
+  release string doesn't change between builds): `ad5x-kernel retry`
+  after the update tries Kiln's kernel again.
 - **No jumper was needed:** with the SPL gone, USBCloner found the X2600
   as soon as the cable was on J28. Closing the pad pair **K4** made no
   visible difference on that unit, most likely because its ROM went to

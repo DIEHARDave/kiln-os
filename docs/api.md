@@ -110,7 +110,7 @@ inside Moonraker's `result`; their replies keep that inner `result`
 | Reason | Status | When | Endpoints |
 |---|---|---|---|
 | `bad_parameter` | 400 | A parameter is missing, unknown or out of range | `channel`, `memory`, `ifs_firmware`, `webui`, `kiln_host`, service actions, `ad5x_setup/control`, upload `plate` |
-| `bad_3mf` | 400 | The uploaded `.3mf` can't be printed (no sliced plate, not a zip, encrypted, damaged, too large) | upload |
+| `bad_3mf` | 400 | The uploaded `.3mf` can't be printed (no sliced plate, not a zip, encrypted, damaged, too large); a print started by the name of a `.3mf` that was unpacked to several plates | upload, print start (`/printer/print/start`, `SDCARD_PRINT_FILE` through `/printer/gcode/script`) |
 | `printing` | 409 | A print is running or paused | `kernel_retry`, `boot_recovery`, `ifs_firmware`, `kiln_host`, service actions, reboot and shutdown, Kiln OS and package updates, `ad5x_setup/control` |
 | `print_state_unknown` | 409 | The agent couldn't tell whether a print is running (Klipper or Moonraker didn't say); try again | as `printing`, not `ad5x_setup/control` |
 | `starting_up` | 409 | Start-up hasn't finished (the boot flag still points elsewhere, or `S99ad5x-booted` hasn't marked this boot's start-up finished; on the Neptune 4 Max, `S98printer-health` hasn't confirmed this start); try again in a minute | `kernel_retry`, `boot_recovery`, Kiln OS update, reboot and shutdown (only in the first 10 minutes after boot) |
@@ -190,8 +190,9 @@ manager's `Kiln OS` entry (`version`) there.
 A feature is listed when Moonraker's side of it is there and the printer
 has what it needs. Which printer the image is for, and its hardware, is
 `/etc/kiln/device.json` (made by the build from the printer's
-`device.toml`, [devices.md](devices.md); the `device` field below): `ifs`,
-`ifs_firmware` and `lane_data` need its `filament.ifs` feature,
+`device.toml`, [devices.md](devices.md); the `device` field below): `ifs`
+and `ifs_firmware` need its `filament.ifs` feature, `lane_data` its
+`filament.lanes` (the AD5X's IFS slots, the Creator 5's tools),
 `boot_recovery` and `return_stock` its `os.boot_recovery` and
 `os.return_stock`, `memory_mode` its `os.extended_memory`; `soak`, `setup_wizard`, `kernel_retry` and `updates`
 are the AD5X's only. On an image without `device.json` (older than it,
@@ -986,6 +987,25 @@ HTTP reason phrase, not only in Moonraker's log.
 
 Since v0.0.45.
 
+### POST /printer/print/start, SDCARD_PRINT_FILE by a `.3mf` name
+
+A print started by the name of a `.3mf` that was unpacked on upload
+(OrcaSlicer's "Send and Print" uploads without `print=true`, then calls
+`/printer/print/start` with the `.gcode.3mf` name) starts the G-code it
+was unpacked to. This applies to `/printer/print/start` and to
+`SDCARD_PRINT_FILE FILENAME=...` sent through `/printer/gcode/script`
+(Moonraker patch 0014), when the named `.3mf` is not in `gcodes`:
+
+| Upload | Print start by the `.3mf` name |
+|---|---|
+| One plate (or one picked with `plate`) | Starts `<name>.gcode`; moonraker.log: `Print of <name>.gcode.3mf: the .3mf was unpacked on upload, starting <name>.gcode` |
+| Several plates | 400, `[bad_3mf] <name>.gcode.3mf had several sliced plates, saved as <name>_plate1.gcode, <name>_plate2.gcode: start one of them` |
+
+Moonraker keeps the last 64 unpacked uploads in memory. After a
+Moonraker restart, `<name>.gcode` is started if it is there (and
+`<name>_plate<N>.gcode` files refuse the start as above). A `.3mf` that is
+in `gcodes`, and any other file name, start as upstream's.
+
 ### GET /server/files/list (`root=config`)
 
 The flat list of the config root leaves out the files of the `plugins`
@@ -1239,8 +1259,17 @@ Moonraker's database namespace `lane_data` holds the IFS slots in the
 shape AFC uses, for OrcaSlicer's Moonraker printer agent (filament list
 from what is loaded, `docs/orcaslicer.md`). Kiln writes it from
 `printer.ifs_materials` and `printer.ifs.loaded_channels` whenever they
-change, only the records that differ from what it writes; it isn't
-written when Klipper has no `ifs` object. Kiln is the only writer of
+change, only the records that differ from what it writes. It isn't
+written while an enabled plugin provides the lanes (`plugin.json`
+`"provides": ["lanes"]`, plugin API 1.29): Kiln then deletes the
+`lane1`..`lane4` records it wrote, at each Klipper start, and leaves the
+namespace to the plugin. A plugin that drives the IFS without saying so
+(Happy Hare) keeps Kiln's records, empty ones when Klipper has no slots
+to read. On a tool changer (the Creator
+5, no IFS) the records come from `printer.kiln_materials` the same way:
+tool n is `lane<n+1>` (`"lane": "<n>"`), and a tool whose filament switch
+reads empty (`present`) is an empty lane; set a tool with
+`KILN_SET_MATERIAL T=<n>`. Kiln is the only writer of
 `lane1`..`lane4` (since v1.2.0, API 1.14, issue #101): each write replaces the whole
 record, so a key Kiln doesn't write, or a record another program wrote
 under those keys, is gone at Kiln's next write (at each Klipper start and
@@ -1410,6 +1439,7 @@ The IFS (4-slot filament unit). Absent when a plugin drives the IFS
 | `refill_pending` | object or null | An armed auto-refill: `slot` (ran out at the IFS) and `backup` (takes over when the filament end reaches the toolhead sensor); null none. Since v1.2.2 |
 | `map_mode` | string | `fixed` (T0-T3 → slots 1-4) or `loaded` (tools use the slots with filament). Since v0.0.23 |
 | `tool_map` | object | `"0"`-`"3"` → slot for each slicer tool |
+| `file_first_tool` | int | The printing file's first tool change, from the last `IFS_FILE_FIRST_TOOL`; -1 none (no file, no `T<n>` near the top, a tool the printer doesn't have), and again when the print ends. Since v1.3.1 |
 | `find_result` | string | The last `IFS_FIND_HEAD_SLOT`: `found`, `pick` (the extruder alone clears the sensor: name the slot), `tube` (a strand stayed in the tube above the sensor: `tube_blocked`), `none` (no slot cleared the sensor), `error`; "" none yet, or refused before anything moved. Each find starts it again. Since v1.0.0 |
 | `head_found` | int | Its slot, 0 none. Since v1.0.0 |
 | `tube_blocked` | bool | A strand of an unknown slot sits in the tube above the toolhead sensor (the find's `tube` result, a find that failed or was stopped after the strand had left the sensor, or an unload (`IFS_UNLOAD`, a swap's first half) that failed or was stopped after the strand had left the sensor: nothing is recorded as loaded then, and the error names the slot; saved, kept across restarts): loads, unloads (`IFS_UNLOAD`), `IFS_SET_CHANNEL CHANNEL=n`, tuning and pre-feeds are refused until `IFS_FIND_HEAD_SLOT SLOT=n` pulls lane n back out of the tube or `IFS_SET_CHANNEL CHANNEL=0` says it was pulled out by hand. Since v1.0.0 |
@@ -1545,6 +1575,7 @@ are not API and may change in any release. Commands from plugins
 | `IFS_SET_CHANNEL` | `CHANNEL=` (0 none) | Tell Kiln which slot is loaded; while `tube_blocked` only `CHANNEL=0` (the strand pulled out by hand), which lifts it | v0.0.1 |
 | `IFS_MAP_TOOL` | `TOOL=` `SLOT=` or `RESET=1` | Tool map for this print | v0.0.1 |
 | `IFS_MAP_MODE` | `[MODE=fixed\|loaded]` `[ZMOD=1]` | Tool map mode | v0.0.23 |
+| `IFS_FILE_FIRST_TOOL` | | The printing file's first `T<n>` (first 3000 G-code lines) into `file_first_tool`; zmod-compat's `START_PRINT` without `TOOL=` uses it | v1.3.1 |
 | `IFS_AUTO_REFILL` | `[ENABLE=0\|1] [MATCH=exact\|similar\|any]` | Auto-refill | v0.0.5 |
 | `IFS_RUNOUT` | | The toolhead sensor's runout (its `runout_gcode`, after the pause): an armed auto-refill loads the backup slot and resumes; nothing armed: the print stays paused | v1.2.2 |
 | `IFS_LED` | `[ENABLE=0\|1] [SLEEP=0\|1]` | The IFS's status light on Klipper firmware: `ENABLE` (kept), `SLEEP` (the screen sleeps: off while idle and no print runs; not kept); shows both without parameters (`docs/ad5x/mcu-flashing.md`, "Status light") | v1.0.2 |

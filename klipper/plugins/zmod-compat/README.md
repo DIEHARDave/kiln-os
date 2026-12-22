@@ -1,11 +1,14 @@
 # zmod-compat
 
 Lets G-code and slicer profiles made for zMod print on this system. zMod's
-macro names and parameters, mapped onto this system's own macros:
+macro names and parameters, mapped onto this system's own macros. On the
+AD5X (the part `ad5x.cfg`), all of the table below; on the Creator 5 (the
+part `creator5.cfg`), `START_PRINT` and `END_PRINT` only, run as its
+`PRINT_START` and `PRINT_END` (docs/zmod-compat.md, "The Creator 5"):
 
 | zMod | Here |
 |---|---|
-| `START_PRINT EXTRUDER_TEMP= BED_TEMP=` (`FORCE_LEVELING`, `FORCE_KAMP`, `TOOL=`) | `PRINT_START` (which draws the prime line; Z as `KILN_Z_MODE` says, `MESH_TEST=` / `PRINT_LEVELING=` here only get a line, as zMod's `START_PRINT` ignores them); `LINE_PURGE` after it only when that line is off (`variable_prime_line: 0`); a missing temperature: the one the file already set, else 245 / 80; one that is not a number (an unexpanded placeholder), a nozzle outside 170-350 C or a bed above 130 C stops the start with an error (bed 0 = off is accepted) |
+| `START_PRINT EXTRUDER_TEMP= BED_TEMP=` (`FORCE_LEVELING`, `FORCE_KAMP`, `TOOL=`) | `PRINT_START` (which draws the prime line; Z as `KILN_Z_MODE` says, `MESH_TEST=` / `PRINT_LEVELING=` here only get a line, as zMod's `START_PRINT` ignores them); `LINE_PURGE` after it only when that line is off (`variable_prime_line: 0`); without `TOOL=` (zMod's profiles) and with the IFS, the file's first `T<n>` (`IFS_FILE_FIRST_TOOL`, as zMod's `find_t_code`) is the tool, so the first colour is loaded before the prime line (1.7.0; none in a file without `T<n>`); a missing temperature: the one the file already set, else 245 / 80; one that is not a number (an unexpanded placeholder), a nozzle outside 170-350 C or a bed above 130 C stops the start with an error (bed 0 = off is accepted) |
 | `END_PRINT` | `PRINT_END` (optional IFS unload first, `unload_filament: 1`: the bed goes off before it; a failed unload still switches the heaters and part fan off) |
 | `SAVE_ZMOD_DATA USE_TRASH_ON_PRINT=0|1|2` | the purge mode (`use_trash_on_print`, read by the `nopoop` plugin); other zMod settings: a line says where they are here, nothing saved |
 | `SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=0|1` | the tool map at `START_PRINT` (saved as `auto_assign_colors`): 1 or not set (default) matches the file's tools to the loaded slots for the print, as zMod; 0 keeps the printer's map mode and tool map (fixed, or `IFS_MAP_TOOL` / the screen's choice) |
@@ -47,5 +50,5 @@ for this project.
 Not here any more (1.6.0): `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER`
 and the `SET_PRINT_STATS_INFO` that checks them. Pause at a layer is
 Mainsail's and Fluidd's, not zMod's own, and Kiln OS has it on every
-printer now, with this plugin on or off (plugin API 1.24, which this
-plugin asks for).
+printer now, with this plugin on or off (plugin API 1.24). 1.7.0 asks for
+plugin API 1.29: `IFS_FILE_FIRST_TOOL`.

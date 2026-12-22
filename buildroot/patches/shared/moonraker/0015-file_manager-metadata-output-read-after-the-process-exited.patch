@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 12:00:00 +0000
+Subject: [PATCH] file_manager: metadata output read after the process has
+ exited
+
+On Python 3.12 and newer, asyncio's Process.wait() returns as soon as
+the process exits (gh-119710), which can be before its output has been
+read. The metadata extractor writes one JSON line with no newline, which
+ShellCommandProtocol passes on only when the pipe closes, so a fast
+extractor (kiln-metadata on a small file, OrcaSlicer's verify_job.gcode)
+was read as empty: "Error running extract_metadata.py" with a
+JSONDecodeError traceback after "successfully finished", and a retry.
+
+After either extractor exits, its output is now waited for (up to 1 s).
+kiln-metadata gets its own buffer, and when it exits 0 with no JSON,
+metadata.py runs (one info line in the log, no traceback).
+
+Upstream: not submitted (AD5X open OS)
+---
+ .../components/file_manager/file_manager.py   | 41 +++++++++++++++----
+ 1 file changed, 34 insertions(+), 7 deletions(-)
+
+diff --git a/moonraker/components/file_manager/file_manager.py b/moonraker/components/file_manager/file_manager.py
+--- a/moonraker/components/file_manager/file_manager.py
++++ b/moonraker/components/file_manager/file_manager.py
+@@ -2774,17 +2774,29 @@ class MetadataStorage:
+                 # Kiln OS: kiln-metadata first, metadata.py after any
+                 # non-zero exit (3: a case kiln-metadata leaves to it)
+                 kcmd = " ".join([KILN_METADATA, "-c", shlex.quote(md_cfg)])
++                # its own buffer: output read late can't mix with
++                # metadata.py's
++                kresult = bytearray()
+                 kscmd = sc.build_shell_command(
+-                    kcmd, callback=result.extend, log_stderr=True
++                    kcmd, callback=kresult.extend, log_stderr=True
+                 )
+-                if await kscmd.run(timeout=timeout):
+-                    cmd = ""
+-                else:
++                kiln_ok = await kscmd.run(timeout=timeout)
++                if kiln_ok and not await self._kiln_metadata_output(kresult):
++                    # exit 0 and no JSON: metadata.py, no error
+                     logging.info(
+-                        f"kiln-metadata did not finish '{filename}' (exit "
+-                        f"{kscmd.get_return_code()}), running metadata.py"
++                        f"kiln-metadata gave no metadata for '{filename}', "
++                        "running metadata.py"
+                     )
+-                    result.clear()
++                    kiln_ok = False
++                if kiln_ok:
++                    result[:] = kresult
++                    cmd = ""
++                else:
++                    if kscmd.get_return_code() != 0:
++                        logging.info(
++                            f"kiln-metadata did not finish '{filename}' (exit "
++                            f"{kscmd.get_return_code()}), running metadata.py"
++                        )
+                     if (
+                         ufp_path is not None and not os.path.exists(ufp_path)
+                         and os.path.isfile(os.path.join(self.gc_path, filename))
+@@ -2799,6 +2811,7 @@ class MetadataStorage:
+                 )
+                 if not await scmd.run(timeout=timeout):
+                     raise self.server.error("Extract Metadata returned with error")
++                await self._kiln_metadata_output(result)
+         finally:
+             def _rm_md_config():
+                 with contextlib.suppress(OSError):
+@@ -2825,6 +2838,20 @@ class MetadataStorage:
+             f.write(jsonw.dumps(config))
+             return f.name
+ 
++    async def _kiln_metadata_output(self, result: bytearray) -> bool:
++        """Kiln OS: the extractor's JSON in @result, waiting for it if
++        needed; False when there is none. On Python 3.12 and newer a
++        process's wait() can return before its last output (one JSON line
++        with no newline, passed on when the pipe closes) has been read."""
++        for _ in range(100):
++            if result.strip():
++                break
++            await asyncio.sleep(.01)
++        try:
++            return isinstance(jsonw.loads(result.strip()), dict)
++        except Exception:
++            return False
++
+     def _write_metadata_cfg(self, path: str, config: Dict[str, Any]) -> None:
+         with open(path, "wb") as f:
+             f.write(jsonw.dumps(config))
+-- 
+2.56.1
+

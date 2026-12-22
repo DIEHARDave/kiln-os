@@ -84,14 +84,14 @@ runs the same service as Neptune OS for it: OpenNeptune3D's
 
 | | |
 |---|---|
-| Package | `buildroot/package/display-connector`: upstream commit `beff19fb` (main of 2026-11-19, github OpenNeptune3D/display_connector, sha256 in its `.hash`; Neptune OS runs `a9c7a63f` of 2026-06-09), Kiln's two patches in `buildroot/patches/neptune4max/display-connector` (unchanged screen fields not rewritten, ~7% of a core less at idle, from Neptune OS; the screen's Wi-Fi page says where Wi-Fi is set, "Wi-Fi on the screen" below). Installed in `/usr/lib/display_connector`, bytecode compiled in the image |
+| Package | `buildroot/package/display-connector`: upstream commit `beff19fb` (main of 2026-11-19, github OpenNeptune3D/display_connector, sha256 in its `.hash`; Neptune OS runs `a9c7a63f` of 2026-06-09), Kiln's four patches in `buildroot/patches/neptune4max/display-connector` (unchanged screen fields not rewritten, ~7% of a core less at idle, from Neptune OS; the screen's Wi-Fi page says where Wi-Fi is set, "Wi-Fi on the screen" below; while no screen answers it tries again less often and logs the failure once, "No screen" below; its own log is capped at 256 KB with one old copy). Installed in `/usr/lib/display_connector`, bytecode compiled in the image |
 | Python libraries | `python-nextion` 2.0.0 and `python-serial-asyncio-fast` 0.14 (packages from Neptune OS, PyPI sha256); pyserial, pillow, numpy, watchdog, aiohttp from Buildroot |
 | Licences | display_connector GPL-3.0; nextion LGPL-3.0; pyserial-asyncio-fast BSD-3-Clause |
-| Start | `/etc/init.d/S71neptune-display` (package `neptune4max-system`, from Neptune OS's `S70display`): only with `/usr/lib/kiln/device/tjc-display` (made by `board/neptune4max/post-build.sh`, so no other printer starts it); as user `klipper` (in group `dialout`, which udev's `61-kiln-serial.rules` gives `ttyS1`; the script sets it too), `HOME=/home/klipper`, nice 19, off klippy's CPU, OOM score 300, restarted when it exits |
+| Start | `/etc/init.d/S71neptune-display` (package `neptune4max-system`, from Neptune OS's `S70display`): only with `/usr/lib/kiln/device/tjc-display` (made by `board/neptune4max/post-build.sh`, so no other printer starts it); as user `klipper` (in group `dialout`, which udev's `61-kiln-serial.rules` gives `ttyS1`; the script sets it too), `HOME=/home/klipper`, nice 19, off klippy's CPU, OOM score 300, restarted when it exits (it doesn't exit when no screen answers: it tries again itself) |
 | Moonraker | its Unix socket `~/printer_data/comms/moonraker.sock` (`/data/printer_data/comms`, Kiln's S62moonraker with `-d` printer_data); it waits for the socket itself |
 | Settings | `printer_data/config/display_connector.cfg`. A printer without one gets the image's default (`/usr/share/neptune/defaults/display_connector.cfg`: `printer_model = N4Max`, `display_type = elegoo`); an existing file (one from Neptune OS) is kept as it is. The service writes the file itself when the screen's temperature presets are saved |
 | Off | `DISPLAY=no` in `/data/neptune/printer.conf` (as on Neptune OS) |
-| Logs | `printer_data/logs/display_connector.log` (errors; made at the first one), `display-stdout.log` (output, tracebacks, restarts) |
+| Logs | `printer_data/logs/display_connector.log` (errors; made at the first one; 256 KB at most, the older part in `display_connector.log.1`), `display-stdout.log` (output, tracebacks, restarts; kept under 256 KB with one old copy, `.1`, checked every minute while the service runs). Fluidd and Mainsail list the `.1` files with the others |
 | Screen firmware | `printer_data/logs/screen-firmware.txt`: the model and UI version the screen reported, and whether Kiln was tested with it ("Screen firmware versions" below) |
 | In the browser | `SCREEN_MIRROR=yes` in `/data/neptune/printer.conf`: a view-only copy of the screen as Fluidd's "screen" tile ("Screen in the browser" below); off by default |
 | Service buttons | `neptune-service` and the supervisorctl shim know `display`, so Fluidd's restart button for it works with a Neptune OS `moonraker.conf` |
@@ -103,6 +103,21 @@ Creator 5's images don't have the package or the marker (their defconfigs
 are unchanged).
 
 A Kiln-styled screen (own HMI) is planned: [screen-plan.md](screen-plan.md).
+
+### No screen
+
+With the screen unplugged, switched off or broken, display_connector
+keeps running and tries the screen again by itself (its supervisor
+restarts it only if it exits). Kiln's patch 0003: after the first failed
+try the wait doubles from 2 s up to a minute, so a screen that comes up
+later is found within about a minute, and once it answers the wait is
+2 s again. The first failure goes to `display_connector.log` and
+`display-stdout.log` with its traceback; after that `display-stdout.log`
+gets one `WARNING` line starting `Kiln: no answer from the screen` each
+time the wait grows (the last says "then once a minute"), and
+`Kiln: the screen answered after N failed tries` when it comes back.
+Upstream tried every 3 s or so and logged a traceback each time, tens of
+MB a day.
 
 ### Screen firmware versions
 
@@ -123,7 +138,7 @@ list it with the logs). Nothing is blocked; the file's `state` line says:
 | `tested` | a version Kiln was tested with | |
 | `untested` | not tested with Kiln, but on display_connector's list: the screen should work | a `WARNING` line starting `Kiln: screen` in `display-stdout.log` |
 | `unsupported` | on neither list: pages can be missing or wrong, buttons can do nothing. When the version belongs to the other `display_type`, the file says which to set | an `ERROR` line in `display_connector.log`; display_connector itself draws "WARNING: Unsupported Display Firmware Version" on the screen |
-| `not read` | the screen gave no UI version (a firmware without that field, or no answer); display_connector then keeps reconnecting and the screen can stay on its start picture | the error in the file and in `display_connector.log` |
+| `not read` | the screen gave no UI version (a firmware without that field, or no answer); display_connector then keeps reconnecting (as with no screen, below) and the screen can stay on its start picture | the error in the file and once in `display_connector.log` |
 
 The printer is not affected by any of these: Fluidd and Mainsail work
 without the screen. When reporting a screen problem, attach

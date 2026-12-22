@@ -152,10 +152,17 @@ def _display_type(communicator, openneptune_class):
     return "elegoo"
 
 
+# The last line record() logged: while the screen answers but its version
+# can't be read, display_connector tries again and again (at most once a
+# minute, Kiln's 0003 patch); the same line goes to its log once a run
+_last_logged = None
+
+
 def record(communicator, lists, error=None, path=None):
     """Judge COMMUNICATOR's screen, write the status file, log a warning
     for anything but a tested version. LISTS: {display_type: versions}
     from display_connector's classes. Returns the state."""
+    global _last_logged
     dtype = _display_type(communicator, lists.get("_openneptune_class"))
     version = getattr(communicator, "_firmware_version", None)
     version = version.strip() if isinstance(version, str) else ""
@@ -171,10 +178,15 @@ def record(communicator, lists, error=None, path=None):
     except OSError as e:  # the log line below still says it
         _once("status file", e)
     logger = getattr(communicator, "logger", None)
+    line = None
     if logger is not None and state != TESTED_OK:
         line = "Kiln: screen %s, UI %s (%s): %s" % (
             comok.get("model") or "model not reported",
             version or "not reported", dtype, message)
+    if line == _last_logged:
+        return state
+    _last_logged = line
+    if line is not None:
         # display_connector's log file keeps errors only: a firmware it
         # doesn't know goes there, an untested one to its output
         if state == UNTESTED:

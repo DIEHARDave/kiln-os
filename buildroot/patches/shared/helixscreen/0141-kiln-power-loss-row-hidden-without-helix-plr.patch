@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:30:00 -0500
+Subject: [PATCH] settings: no "Requires the HelixPrint plugin" power-loss row
+ on Kiln OS
+
+Settings > Printing has a Power-loss recovery row for HelixPrint's plr
+feature. plr has no fallback in the app, so without the plugin, or with
+one too old, the row shows greyed with "Requires the HelixPrint plugin"
+and Install. Kiln OS has its own power-loss recovery (Kiln's resume), and
+its helix_print plugin keeps plr off unless the owner turns it on, so
+that row offered something the printer already does. Patch 0107 keeps
+the row outside Advanced settings, so everyone saw it.
+
+kiln_helix_print::switch_mode() (patch 0139's file) hides the plr row on
+a Kiln plugin host (managed(): a HELIX_KILN build with Kiln's plugin
+object) unless HelixPrint reports plr available, where it stays the
+working switch. Other features and other printers are as upstream has
+them. No new strings.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/kiln_helix_print.h                  |   10 ++++++++++
+ src/printer/printer_plugin_status_state.cpp |    6 +++++-
+ src/ui/plugin/kiln_helix_print.cpp          |    8 ++++++++
+ tests/unit/test_kiln_helix_print.cpp        |   21 +++++++++++++++++++++
+ 4 files changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/include/kiln_helix_print.h b/include/kiln_helix_print.h
+--- a/include/kiln_helix_print.h
++++ b/include/kiln_helix_print.h
+@@ -21,10 +21,12 @@
+  * else upstream's install.sh path runs unchanged.
+  */
+ 
++#include "helix_plugin_features.h"
+ #include "hv/json.hpp"
+ 
+ #include <functional>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ namespace helix::kiln_helix_print {
+@@ -41,6 +43,14 @@
+ /// "INSTALL_PLUGIN NAME=helix_print ENABLE=1".
+ std::string install_gcode(const nlohmann::json& status);
+ 
++/// The settings row mode of plugin feature @p feature on a Kiln plugin host
++/// (@p kiln_host: managed()). Kiln OS has its own power-loss recovery, so the
++/// Power-loss recovery row (plr) shows only as a working switch, while
++/// HelixPrint reports plr available; the greyed "Requires the HelixPrint
++/// plugin" / update row is hidden. Any other feature, or @p kiln_host false:
++/// @p mode unchanged. Pure.
++PluginSwitchMode switch_mode(PluginSwitchMode mode, std::string_view feature, bool kiln_host);
++
+ /// Whether @p printer_objects lists Kiln's plugin object. Pure.
+ bool kiln_plugin_host(const std::vector<std::string>& printer_objects);
+ 
+diff --git a/src/printer/printer_plugin_status_state.cpp b/src/printer/printer_plugin_status_state.cpp
+--- a/src/printer/printer_plugin_status_state.cpp
++++ b/src/printer/printer_plugin_status_state.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "core/gcode_filename.h"
+ #include "core/subject.h"
++#include "kiln_helix_print.h"
+ #include "macro_manager.h"
+ #include "platform_info.h"
+ #include "plr_backend.h"
+@@ -123,11 +124,14 @@
+     for (size_t i = 0; i < kPluginSwitchFeatures.size(); ++i) {
+         const PluginSwitchFeature& f = kPluginSwitchFeatures[i];
+         // Until the probe answers, nothing is known to offer or switch.
+-        const PluginSwitchMode mode =
++        PluginSwitchMode mode =
+             helix_plugin_state() < 0
+                 ? PluginSwitchMode::Hidden
+                 : plugin_switch_mode(service_has_helix_plugin(), features_, f.name, f.min_version,
+                                      f.has_fallback, screen_local());
++        // Kiln OS: Kiln's own resume covers a power cut, so no row asks for
++        // HelixPrint's (patch 0141)
++        mode = kiln_helix_print::switch_mode(mode, f.name, kiln_helix_print::managed());
+         lv_subject_set_int(&switch_mode_[i], static_cast<int>(mode));
+         const auto it = features_.find(f.name);
+         if (mode == PluginSwitchMode::Hidden && it != features_.end()) {
+diff --git a/src/ui/plugin/kiln_helix_print.cpp b/src/ui/plugin/kiln_helix_print.cpp
+--- a/src/ui/plugin/kiln_helix_print.cpp
++++ b/src/ui/plugin/kiln_helix_print.cpp
+@@ -9,6 +9,7 @@
+ #include "i_moonraker_client.h"
+ #include "json_utils.h"
+ #include "macro_executor.h"
++#include "plr_backend.h"
+ #include "printer_discovery.h"
+ 
+ #include <spdlog/fmt/fmt.h>
+@@ -35,6 +36,13 @@
+     return fmt::format("INSTALL_PLUGIN NAME={} ENABLE=1", kPluginName);
+ }
+ 
++PluginSwitchMode switch_mode(PluginSwitchMode mode, std::string_view feature, bool kiln_host) {
++    if (kiln_host && feature == kPlrFeatureName && mode != PluginSwitchMode::Switch) {
++        return PluginSwitchMode::Hidden;
++    }
++    return mode;
++}
++
+ bool kiln_plugin_host(const std::vector<std::string>& printer_objects) {
+     return !settings::ad5x_plugins_object(printer_objects).empty();
+ }
+diff --git a/tests/unit/test_kiln_helix_print.cpp b/tests/unit/test_kiln_helix_print.cpp
+--- a/tests/unit/test_kiln_helix_print.cpp
++++ b/tests/unit/test_kiln_helix_print.cpp
+@@ -54,3 +54,24 @@
+     CHECK_FALSE(managed());
+ }
+ #endif
++
++TEST_CASE("Power-loss recovery shows on a Kiln host only as a working switch",
++          "[kiln_helix_print]") {
++    using helix::PluginSwitchMode;
++    // No HelixPrint, or one too old: Kiln's own resume covers a power cut, no
++    // greyed row asks to install HelixPrint for it
++    CHECK(switch_mode(PluginSwitchMode::NeedsPlugin, "plr", true) == PluginSwitchMode::Hidden);
++    CHECK(switch_mode(PluginSwitchMode::NeedsUpdate, "plr", true) == PluginSwitchMode::Hidden);
++    CHECK(switch_mode(PluginSwitchMode::FallbackInstallHint, "plr", true) ==
++          PluginSwitchMode::Hidden);
++    CHECK(switch_mode(PluginSwitchMode::Hidden, "plr", true) == PluginSwitchMode::Hidden);
++    // HelixPrint reports plr available (the owner turned it on): its switch
++    CHECK(switch_mode(PluginSwitchMode::Switch, "plr", true) == PluginSwitchMode::Switch);
++    // Other features, and other printers, as upstream decides
++    CHECK(switch_mode(PluginSwitchMode::NeedsPlugin, "print_hooks", true) ==
++          PluginSwitchMode::NeedsPlugin);
++    CHECK(switch_mode(PluginSwitchMode::NeedsPlugin, "plr", false) ==
++          PluginSwitchMode::NeedsPlugin);
++    CHECK(switch_mode(PluginSwitchMode::NeedsUpdate, "plr", false) ==
++          PluginSwitchMode::NeedsUpdate);
++}

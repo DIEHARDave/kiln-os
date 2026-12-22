@@ -80,13 +80,38 @@ oom_adjust() {
 # to PIDFILE, calls the script's svc_post PID (CPU mask, OOM score), and
 # restarts it when it exits: after 2 s, doubling up to 60 s, back to 2 s
 # once it has run 5 minutes. stdout/stderr (tracebacks) go to
-# printer_data/logs/<name>-stdout.log (256 KB, one old copy). SIGTERM or
-# SIGINT stops the service with STOPSIG and ends the loop.
+# printer_data/logs/<name>-stdout.log (256 KB, one old copy): checked at
+# each start and, while the service runs, every SUPERVISE_LOG_CHECK s
+# (supervise_log_watch), so a service that runs for weeks and writes a
+# lot can't fill /data. SIGTERM or SIGINT stops the service with STOPSIG
+# and ends the loop.
 SUPERVISE_LOG_MAX=262144
+SUPERVISE_LOG_CHECK=60
 # For start-stop-daemon -S under supervise: a pid file that never exists, so
 # its "already running" check can't match (the real pid file briefly holds
 # the launcher's own pid, which is BusyBox, like taskset)
 SSD_NOCHECK=/run/neptune/ssd-nocheck.pid
+# While pid $1 runs: every SUPERVISE_LOG_CHECK s, its output file $2 over
+# SUPERVISE_LOG_MAX is copied to $2.1 and emptied in place. The service
+# keeps its file open (for appending, so it writes on at the new end): a
+# move would leave it writing to $2.1. Lines written between the copy and
+# the emptying are lost. Ended by SIGTERM (supervise, when the service
+# ends) or by itself within SUPERVISE_LOG_CHECK s once pid $1 is gone.
+supervise_log_watch() {
+	_ws=
+	trap '[ -n "$_ws" ] && kill "$_ws" 2>/dev/null; exit 0' TERM
+	while :; do
+		sleep "$SUPERVISE_LOG_CHECK" &
+		_ws=$!
+		wait "$_ws"
+		_ws=
+		kill -0 "$1" 2>/dev/null || exit 0
+		if [ -f "$2" ] && [ "$(wc -c < "$2")" -gt "$SUPERVISE_LOG_MAX" ]; then
+			cp -f "$2" "$2.1" && : > "$2"
+		fi
+	done
+}
+
 supervise() {
 	_n=$1 _sig=$2 _pf=$3
 	shift 3
@@ -105,9 +130,13 @@ supervise() {
 		echo "$_cpid" > "$_pf"
 		_t0=$(cut -d. -f1 /proc/uptime)
 		command -v svc_post >/dev/null && svc_post "$_cpid"
+		supervise_log_watch "$_cpid" "$_log" &
+		_wpid=$!
 		# wait returns early when a trapped signal arrives: wait until it is gone
 		wait "$_cpid"; _rc=$?
 		while kill -0 "$_cpid" 2>/dev/null; do wait "$_cpid"; _rc=$?; done
+		kill "$_wpid" 2>/dev/null
+		wait "$_wpid" 2>/dev/null
 		rm -f "$_pf"
 		_cpid=
 		[ "$_stop" = 0 ] || break

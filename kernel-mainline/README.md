@@ -141,6 +141,27 @@ through Klipper, Happy Hare and the IFS, every layer, no kernel warnings.
   fixed, and a short IN transfer no longer overruns a DMA bounce buffer
   into the memory behind it (seen on the X2600 as red zones after short
   IN transfers). Same patches as the 6.6 kernel's 0020-0021.
+- **GPIO bias (0091, `patches/shared/`, issue #130):** the GPIO chips pass
+  a line's configuration to the pin controller (`gpiochip_generic_config`),
+  so a bias asked for through the GPIO character device
+  (`GPIO_V2_LINE_FLAG_BIAS_*`) or a `GPIO_PULL_*` flag reaches
+  `ingenic_pinconf_set()`, which sets the X2600's pull-up and pull-down
+  registers. Built with `W=1`, not yet on the printer. Same change as the
+  6.6 kernel's 0022.
+- **GPT written for a larger eMMC (0092, `patches/shared/`, issue #68):**
+  an AD5X with a 7.1 GiB ST74IH eMMC (14942208 sectors) carries a
+  primary GPT whose `last_usable_lba` and `alternate_lba` (15065087) are
+  past the chip's end, while every partition is on it. `is_gpt_valid()`
+  rejected it and no partition was found; stock 5.10 only logs that
+  check. A primary header like that is now accepted when every used
+  entry starts at or after `first_usable_lba` and ends by the last LBA:
+  `last_usable_lba` is limited to the last LBA in memory and one
+  `pr_warn` names the values. Everything else is still checked (an entry
+  past the end, the header and entry CRCs, `my_lba`); the alternate
+  header is read as before and found invalid, so the primary is used.
+  Nothing is written to the eMMC. Tested in a userspace harness built
+  from this `efi.c` (his geometry, a normal GPT, and the rejected cases),
+  not yet on his printer. Same change as the 6.6 kernel's 0023.
 - **SMP:** both cores run. The core control unit (CCU) starts the second
   one and carries the IPIs (a mailbox per core, CPU interrupt line 3);
   each core takes its own OST timer, peripheral interrupts stay on CPU 0.

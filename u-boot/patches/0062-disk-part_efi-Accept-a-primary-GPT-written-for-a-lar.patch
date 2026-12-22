@@ -1,0 +1,144 @@
+From 8da8bc4c2f74d1f5c5da4ffa18f9703e3d429526 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 05:50:24 -0500
+Subject: [PATCH] disk: part_efi: Accept a primary GPT written for a larger
+ device
+
+A device written from a whole-device image made on a larger one keeps
+that device's primary GPT: last_usable_lba and alternate_lba point past
+its last LBA, while every partition lies within it. One such board is a
+Flashforge AD5X with a 7.1 GiB ST74IH eMMC (14942208 sectors) whose
+header claims LBA 15065087 for both. validate_gpt_header() rejects the
+primary header, there is no backup header at the end of the device, and
+no partition is found. Linux and the board vendor's kernel use the
+primary GPT.
+
+When find_valid_gpt() reads the primary header, accept such a header
+if first_usable_lba is on the device and every entry with a type GUID
+starts at or after first_usable_lba and ends at or before the last LBA.
+Then limit last_usable_lba to the last LBA in the copy in memory and
+warn once. Every other check stays: the header and entry array CRCs,
+my_lba, and an entry beyond the end of the device still reject the
+header. The backup header is checked as before. gpt verify, gpt repair
+and the write paths keep the strict check, so nothing is written from
+such a header.
+
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ disk/part_efi.c | 72 ++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 69 insertions(+), 3 deletions(-)
+
+diff --git a/disk/part_efi.c b/disk/part_efi.c
+index d8b17ec..157f12f 100644
+--- a/disk/part_efi.c
++++ b/disk/part_efi.c
+@@ -55,6 +55,9 @@ static int pmbr_part_valid(dos_partition_t *part);
+ static int is_pmbr_valid(legacy_mbr * mbr);
+ static int is_gpt_valid(struct blk_desc *desc, u64 lba, gpt_header *pgpt_head,
+ 			gpt_entry **pgpt_pte);
++static int __is_gpt_valid(struct blk_desc *desc, u64 lba,
++			  gpt_header *pgpt_head, gpt_entry **pgpt_pte,
++			  bool larger_ok);
+ static gpt_entry *alloc_read_gpt_entries(struct blk_desc *desc,
+ 					 gpt_header *pgpt_head);
+ static int is_pte_valid(gpt_entry * pte);
+@@ -1042,6 +1045,45 @@ static int is_pmbr_valid(legacy_mbr *mbr)
+ static int is_gpt_valid(struct blk_desc *desc, u64 lba, gpt_header *pgpt_head,
+ 			gpt_entry **pgpt_pte)
+ {
++	return __is_gpt_valid(desc, lba, pgpt_head, pgpt_pte, false);
++}
++
++/*
++ * gpt_ptes_fit() - every PTE with a type GUID starts at or after the
++ * header's first_usable_lba, ends at or before @lastlba and does not end
++ * before it starts
++ */
++static bool gpt_ptes_fit(gpt_header *gpt_h, gpt_entry *gpt_e, u64 lastlba)
++{
++	u64 first_usable = le64_to_cpu(gpt_h->first_usable_lba);
++	u32 i;
++
++	for (i = 0; i < le32_to_cpu(gpt_h->num_partition_entries); i++) {
++		u64 start = le64_to_cpu(gpt_e[i].starting_lba);
++		u64 end = le64_to_cpu(gpt_e[i].ending_lba);
++
++		if (!is_pte_valid(&gpt_e[i]))
++			continue;
++		if (start < first_usable || end < start || end > lastlba)
++			return false;
++	}
++	return true;
++}
++
++/*
++ * @larger_ok: a primary header written for a larger device (its
++ * last_usable_lba past this one's end) is accepted when every partition
++ * is on this device, with last_usable_lba limited to the last LBA in
++ * @pgpt_head. Some eMMC devices are written from an image made on a
++ * larger one; Linux and the vendor's kernel use such a table.
++ */
++static int __is_gpt_valid(struct blk_desc *desc, u64 lba,
++			  gpt_header *pgpt_head, gpt_entry **pgpt_pte,
++			  bool larger_ok)
++{
++	static bool warned;
++	bool larger = false;
++
+ 	/* Confirm valid arguments prior to allocation. */
+ 	if (!desc || !pgpt_head) {
+ 		log_debug("Invalid Argument(s)\n");
+@@ -1068,7 +1110,14 @@ static int is_gpt_valid(struct blk_desc *desc, u64 lba, gpt_header *pgpt_head,
+ 		return 2;
+ 	}
+ 
+-	if (validate_gpt_header(pgpt_head, (lbaint_t)lba, desc->lba))
++	if (larger_ok && lba == GPT_PRIMARY_PARTITION_TABLE_LBA &&
++	    le64_to_cpu(pgpt_head->last_usable_lba) > desc->lba &&
++	    le64_to_cpu(pgpt_head->first_usable_lba) <= desc->lba)
++		larger = true;
++
++	if (validate_gpt_header(pgpt_head, (lbaint_t)lba,
++				larger ? le64_to_cpu(pgpt_head->last_usable_lba) :
++				desc->lba))
+ 		return 0;
+ 
+ 	if (desc->sig_type == SIG_TYPE_NONE) {
+@@ -1093,6 +1142,23 @@ static int is_gpt_valid(struct blk_desc *desc, u64 lba, gpt_header *pgpt_head,
+ 		return 0;
+ 	}
+ 
++	if (larger) {
++		if (!gpt_ptes_fit(pgpt_head, *pgpt_pte, desc->lba - 1)) {
++			log_debug("GPT: a partition is outside LBAs %llu-" LBAF "\n",
++				  le64_to_cpu(pgpt_head->first_usable_lba),
++				  desc->lba - 1);
++			free(*pgpt_pte);
++			return 0;
++		}
++		if (!warned)
++			log_warning("GPT header written for a larger disk (last_usable_lba %llu, alternate_lba %llu, last LBA %llu); all partitions fit, using it\n",
++				    le64_to_cpu(pgpt_head->last_usable_lba),
++				    le64_to_cpu(pgpt_head->alternate_lba),
++				    (unsigned long long)desc->lba - 1);
++		warned = true;
++		pgpt_head->last_usable_lba = cpu_to_le64(desc->lba - 1);
++	}
++
+ 	/* We're done, all's well */
+ 	return 1;
+ }
+@@ -1111,8 +1177,8 @@ static int find_valid_gpt(struct blk_desc *desc, gpt_header *gpt_head,
+ {
+ 	int r;
+ 
+-	r = is_gpt_valid(desc, GPT_PRIMARY_PARTITION_TABLE_LBA, gpt_head,
+-			 pgpt_pte);
++	r = __is_gpt_valid(desc, GPT_PRIMARY_PARTITION_TABLE_LBA, gpt_head,
++			   pgpt_pte, true);
+ 
+ 	if (r != 1) {
+ 		if (r != 2)
+-- 
+2.56.1
+

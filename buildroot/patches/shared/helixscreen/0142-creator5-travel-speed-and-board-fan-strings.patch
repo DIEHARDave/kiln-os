@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sat, 19 Dec 2026 03:40:56 -0700
+Subject: [PATCH] kiln: the Creator 5's travel speed and board fan strings
+
+English and Russian for Travel Speed, Board Fan Speed and Test Board
+Fan on Settings > Printing (creator5/0142-creator5-travel-speed-and-board-fan.patch):
+the row labels, their descriptions and the fan test's toast.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+Kiln per-printer split: 0142-creator5-travel-speed-and-board-fan.patch's strings, in the shared string catalog (the code is in creator5/0142-creator5-travel-speed-and-board-fan.patch).
+---
+ translations/en.yml | 8 ++++++++
+ translations/ru.yml | 8 ++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 38d0254464..3aa1903592 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7889,3 +7889,11 @@ translations:
+   Off in Kiln OS, which has its own. helix_print.cfg turns it on.: Off in Kiln OS, which has its own. helix_print.cfg turns it on.
+   Kiln OS unpacks .3mf uploads itself.: Kiln OS unpacks .3mf uploads itself.
+   Kiln's Spoolman plugin sets the active spool.: Kiln's Spoolman plugin sets the active spool.
++  # Kiln OS: the Creator 5's Travel Speed, Board Fan Speed and Test Board Fan on Settings > Printing (patch 0142)
++  'Travel Speed': 'Travel Speed'
++  'How fast the printer moves between places: tool changes, the purge spot, parking. A print''s own moves keep the slicer''s speeds': 'How fast the printer moves between places: tool changes, the purge spot, parking. A print''s own moves keep the slicer''s speeds'
++  'Board Fan Speed': 'Board Fan Speed'
++  'How fast the main board''s fan runs while the motors or a heater are on': 'How fast the main board''s fan runs while the motors or a heater are on'
++  'Test Board Fan': 'Test Board Fan'
++  'Runs the board fan for 10 s at this speed, even with the printer idle': 'Runs the board fan for 10 s at this speed, even with the printer idle'
++  'The board fan runs for {} s': 'The board fan runs for {} s'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 4ca77c60fc..e16a6e31e6 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2362,6 +2362,14 @@ translations:
+   '0.6 s': '0,6 с'
+   '1 s': '1 с'
+   '2 s': '2 с'
++  # Kiln OS: the Creator 5's Travel Speed, Board Fan Speed and Test Board Fan on Settings > Printing (patch 0142)
++  'Travel Speed': 'Скорость перемещений'
++  'How fast the printer moves between places: tool changes, the purge spot, parking. A print''s own moves keep the slicer''s speeds': 'С какой скоростью принтер перемещается между точками: смена инструмента, место очистки, парковка. Движения самой печати идут на скоростях слайсера'
++  'Board Fan Speed': 'Скорость вентилятора платы'
++  'How fast the main board''s fan runs while the motors or a heater are on': 'Скорость вентилятора главной платы, пока включены моторы или нагреватель'
++  'Test Board Fan': 'Проверить вентилятор платы'
++  'Runs the board fan for 10 s at this speed, even with the printer idle': 'Включает вентилятор платы на 10 с на этой скорости, даже когда принтер простаивает'
++  'The board fan runs for {} s': 'Вентилятор платы работает {} с'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом

@@ -151,11 +151,16 @@ runs; bambufy-compat's `_NOPOOP` only marks later tool changes):
 | Mode | First colour needed | First colour in the nozzle |
 |---|---|---|
 | 1, not set, no plugin | 4a with the full purge rounds at the box; 3 mm put back in the prime line | 4b: no purge, prime line |
-| 0 ("nopoop") or 2 ("slicer-controlled purge") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in those modes), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
+| 0 ("nopoop") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in mode 0), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
+| 2 ("slicer-controlled purge") | 4a with the full purge rounds at the box, as mode 1 (the file has no prime tower and the slicer doesn't flush before the first tool); 3 mm put back in the prime line. Console: "Slicer purges (use_trash_on_print 2): the first colour change purges in full at the box (no prime tower)" | 4b, as mode 1. Console: "... no purge at the box" |
 
 zmod-compat's `START_PRINT` (zMod and Bambufy files) runs this same
 `PRINT_START` (after `IFS_MAP_MODE MODE=loaded ZMOD=1`), so it takes the
-same steps; Bambufy's `TOOL=` is passed on.
+same steps; Bambufy's `TOOL=` is passed on. zMod's profiles give no
+`TOOL=`: with the IFS, `START_PRINT` takes the file's first `T<n>`
+(`IFS_FILE_FIRST_TOOL`, the first 3000 G-code lines, as zMod's
+`find_t_code`) as `TOOL=`, so the first colour is loaded at the box before
+the prime line (zmod-compat 1.7.0).
 
 Settings (`[gcode_macro PRINT_START]` in `local.cfg`): `standby_temp`
 (140), `brush_temp` (180), `z_speed` (15 mm/s; until the Z current change

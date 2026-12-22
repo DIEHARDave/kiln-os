@@ -553,6 +553,18 @@ them in issue #68. The kernel gets `lpj=11935744` on an X2600H (what
 Flashforge's 2024 boot loader passes) and `lpj=11476992` on an X2600E
 (measured on one; Flashforge's 2025 boot loader passes it).
 
+Some boards have a partition table made for a larger eMMC: its header
+says the usable area ends past the chip's last sector (a 7.1 GiB ST74IH
+with a header for an 8 GB part, issue #68; a clone from a bigger board,
+issue #29). Kiln's kernels and Kiln's U-Boot (from its patch 0062) accept it as
+long as every partition fits, and the installer notes it ("eMMC GPT
+header written for a larger disk"). With a U-Boot from before 0062 it
+refuses such a board, since that U-Boot would find no partitions.
+Nothing is written to check it. The ST74IH board from issue #68 (SPL
+`362547dc0e539e01`, DDR `33004220362c326c`) is not on the list of known
+boards yet: it goes on only after it has started Kiln's kernel and Kiln's
+SPL has been tested on it over USB.
+
 The developers' bench tools (`tools/bench/`: `ad5x-spl-flash`,
 `ad5x-uboot-flash`, run from the main OS) are how the boot loader was
 proven step by step; `tools/bench/README.md` has those steps. The

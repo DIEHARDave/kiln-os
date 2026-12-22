@@ -1329,3 +1329,48 @@ On the Creator 5's Goodix a calibration comes out near identity
 (`docs/creator5/bring-up.md`, run 9), and a wrong one (the AD5X's fit
 applied there) is what the hold gets out of. The AD5X's touch units
 (0071, 0093) are `HELIX_KILN_AD5X` only.
+
+## The HelixPrint plugin on Kiln OS (implemented: HelixScreen patches 0139, 0140 and 0141)
+
+HelixScreen's Moonraker plugin, HelixPrint, is the Kiln plugin
+`helix_print` (plugin list 1.3). Kiln OS keeps the HelixPrint features off
+that it has its own of (power-loss recovery, filament accounting, config
+editing, the zMod IFS push, .3mf conversion, signal macro renaming); the
+owner turns any of them back on in `helix_print.cfg` (the plugin's
+README, "Turning a feature back on").
+
+- 0139: Install and Uninstall (the install prompt, Settings > Advanced,
+  a greyed feature row's Install) go through Kiln's plugin commands where
+  Kiln's plugin object is there (`kiln_helix_print::managed()`: a
+  `HELIX_KILN` build, `ad5x_plugins` or `kiln_plugins` in Klipper's
+  objects): `INSTALL_PLUGIN NAME=helix_print ENABLE=1`, or
+  `ENABLE_PLUGIN NAME=helix_print` when it is installed but off; Uninstall
+  sends `DISABLE_PLUGIN NAME=helix_print`. The image ships no
+  `install.sh`, so upstream's path could only say "Install script not
+  found". Elsewhere upstream's path runs unchanged.
+- 0140: Settings > Advanced > HelixPrint Plugin shows the plugin's
+  reasons in the screen's language. The Kiln plugin reports `kiln_off`,
+  `kiln_unpacks_3mf` and `kiln_spoolman` (each with an English detail
+  after the colon for the API and the log); they are in
+  `kPluginReasonTexts` with en and ru texts.
+- 0141: Settings > Printing has no greyed Power-loss recovery row
+  ("Requires the HelixPrint plugin", Install) on a Kiln plugin host:
+  Kiln's own resume covers a power cut. The row shows only while
+  HelixPrint reports `plr` available (the owner turned it on), as its
+  working switch. The row's mode is decided when the plugin's state is
+  published, after discovery has read Klipper's objects.
+
+
+## IFS lane labels take no taps (implemented: HelixScreen patch 0143)
+
+On the IFS panel each lane's material label ("PLA") and its dotted leader
+move from the lane's slot onto a labels layer over the slots and the
+unit's drawing. There they took a tap and did nothing, so tapping a
+lane's name, where a finger aims, opened nothing (reported on Discord as
+the spools being too close together). Patch 0143 makes both pass the tap
+to what lies under them: the lane's own slot, or the AD5X IFS drawing's
+lane picker. Nothing on the screen moves or changes. Measured at 800x480
+with the panel beside the navigation bar: with four loose spools (Happy
+Hare on the IFS) each middle lane's tap area grows by about 20%, and over
+the AD5X IFS drawing 11858 more pixels open the lane picker. Upstream
+bug, not Kiln-specific (`Upstream-Status: Pending`).
