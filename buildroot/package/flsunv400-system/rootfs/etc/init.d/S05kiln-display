@@ -17,6 +17,13 @@
 # The reset does not always come before this script: after a warm restart
 # from the stock system the registers still read 1 here and drop to 0 later
 # in boot. So watch them for the first two minutes instead of checking once.
+#
+# The backlight has the same problem: after a cold start the kernel leaves
+# PWM0 (the backlight) with its active state bit clear (PCR 0x0300a100
+# bit 8), which inverts the duty: FLSun's default level, 197 of 255
+# (lcd_backlight, 77 %), gives about 23 % light. FLSun's U-Boot leaves the
+# bit set. The same loop sets it under FLSun's kernel (the mainline kernel
+# holds the backlight pin high as a GPIO and leaves PWM0 alone).
 umask 022
 
 #
@@ -43,10 +50,21 @@ fix() {
 	echo 0 > /sys/class/graphics/fb0/blank
 }
 
+flsun=
+case "$(uname -r)" in 4.*) flsun=1 ;; esac
+
+backlight() { # PWM0 active high, as FLSun's U-Boot leaves it
+	pcr=$(busybox devmem 0x0300a100 32)
+	if [ $((pcr & 0x100)) -eq 0 ]; then
+		busybox devmem 0x0300a100 32 $((pcr | 0x100))
+	fi
+}
+
 (
 	i=0
 	while [ $i -lt 60 ]; do
 		[ "$(busybox devmem 0x06000000 32)" = "0x00000000" ] && fix
+		[ -n "$flsun" ] && backlight
 		sleep 2
 		i=$((i + 1))
 	done
