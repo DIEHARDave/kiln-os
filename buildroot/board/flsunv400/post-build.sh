@@ -58,6 +58,14 @@ if [ -e "$F/brcm/brcmfmac43430-sdio.bin" ]; then
 	ln -sf ../nvram.txt "$F/brcm/brcmfmac43430-sdio.flsun,speeder-pad.txt"
 fi
 
+# Bluetooth (the optional mainline kernel): bluetoothd keeps its pairings
+# on the data partition, which survives updates and a read-only root
+# (S39kiln-bt-addr makes /data/kiln/bluetooth)
+if [ -e "$TARGET/usr/libexec/bluetooth/bluetoothd" ]; then
+	rm -rf "$TARGET/var/lib/bluetooth"
+	ln -sfn /data/kiln/bluetooth "$TARGET/var/lib/bluetooth"
+fi
+
 # The optional mainline kernel
 rm -rf "$TARGET/lib/modules" "$TARGET/boot/Image" \
 	"$TARGET/boot/sun50i-a133-flsun-speeder-pad.dtb" "$TARGET/boot/kernel.release"

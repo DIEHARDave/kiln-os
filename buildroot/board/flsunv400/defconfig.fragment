@@ -62,6 +62,14 @@ BR2_PACKAGE_HAVEGED=y
 # adapter DHCP (S41kiln-usb-net, kiln-net-hotplug).
 # FLSun's bcmdhd Wi-Fi driver speaks wireless extensions, not nl80211
 BR2_PACKAGE_WPA_SUPPLICANT_WEXT=y
+# Bluetooth under the optional mainline kernel (the AP6212's BCM43430A1
+# on uart1; FLSun's 4.9 kernel has no Bluetooth): bluetoothd,
+# bluetoothctl, btmgmt and the older hci tools. S39kiln-bt-addr gives
+# the chip an address of its own (flsunv400-system).
+BR2_PACKAGE_BLUEZ5_UTILS=y
+BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
+BR2_PACKAGE_BLUEZ5_UTILS_TOOLS=y
+BR2_PACKAGE_BLUEZ5_UTILS_DEPRECATED=y
 # Board checks (touch, I2C)
 BR2_PACKAGE_EVTEST=y
 BR2_PACKAGE_I2C_TOOLS=y

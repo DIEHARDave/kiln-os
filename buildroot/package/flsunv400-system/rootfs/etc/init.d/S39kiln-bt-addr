@@ -1,0 +1,100 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Bluetooth on the Speeder Pad's BCM43430A1 (the optional mainline kernel
+# only; FLSun's 4.9 kernel has no Bluetooth).
+#
+# Storage: bluetoothd keeps its pairings in /var/lib/bluetooth, a link to
+# /data/kiln/bluetooth (post-build.sh), so they survive updates and a
+# read-only root. This makes that folder.
+#
+# Address: the chip reports its unprogrammed default, AA:AA:AA:AA:AA:AA,
+# which the kernel takes as invalid: hci0 stays unconfigured and
+# bluetoothd leaves it alone until it has a public address. This gives it
+# one of its own, made once and kept in /data/kiln/bt-addr: from the
+# SoC's SID when Linux shows it (the same pad gets the same address after
+# a new card), else random. The kernel programs it into the chip, and
+# bluetoothd then takes the controller. hci0 appears a few seconds after
+# its driver loads, so this runs in the background and the boot doesn't
+# wait for it.
+
+ADDR_FILE=/data/kiln/bt-addr
+STORE=/data/kiln/bluetooth
+
+make_addr() {
+	sid=
+	for f in /sys/bus/nvmem/devices/sunxi-sid*/nvmem; do
+		[ -r "$f" ] && sid=$f && break
+	done
+	if [ -n "$sid" ]; then
+		h=$( (echo kiln-bt; head -c 16 "$sid") | md5sum | cut -c1-10)
+	else
+		h=$(head -c 5 /dev/urandom | od -An -tx1 | tr -d ' \n')
+	fi
+	# 02: first octet, so it never matches the chip's AA default
+	echo "02$h" | sed 's/\(..\)/\1:/g; s/:$//' | tr 'a-f' 'A-F'
+}
+
+has_addr() { # addr: hci0 runs with this address
+	hciconfig hci0 2>/dev/null | grep -q "BD Address: $1"
+}
+
+mgmt() { # ARGS...: btmgmt ARGS, its output on stdout, at most 5 s.
+	# btmgmt's shell hangs when its stdin is at EOF (/dev/null, as for an
+	# init script), so it reads an open pipe; a hung one is killed.
+	out=/tmp/kiln-btmgmt.out
+	: > "$out"
+	sleep 6 | btmgmt "$@" > "$out" 2>&1 &
+	pid=$!
+	n=0
+	while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 5 ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	kill "$pid" 2>/dev/null
+	cat "$out"
+	rm -f "$out"
+}
+
+set_addr() {
+	i=0
+	while [ ! -e /sys/class/bluetooth/hci0 ]; do
+		i=$((i + 1))
+		[ "$i" -gt 30 ] && return 0
+		sleep 1
+	done
+	if [ ! -s "$ADDR_FILE" ]; then
+		make_addr > "$ADDR_FILE.tmp" && mv "$ADDR_FILE.tmp" "$ADDR_FILE"
+	fi
+	addr=$(cat "$ADDR_FILE")
+	# The driver's setup (chip ID, address check) takes a moment after
+	# hci0 shows up
+	i=0
+	while [ "$i" -lt 10 ]; do
+		has_addr "$addr" && break
+		if mgmt --index 0 config | grep -q "missing options:.*public-address"; then
+			mgmt --index 0 public-addr "$addr" >/dev/null
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+	if has_addr "$addr"; then
+		logger -t kiln-bt "hci0: address $addr"
+	else
+		logger -t kiln-bt "hci0: could not set address $addr"
+	fi
+}
+
+case "$1" in
+start)
+	mkdir -p "$STORE" && chmod 0700 "$STORE"
+	[ -x /usr/bin/btmgmt ] || exit 0
+	case "$(uname -r)" in 4.*) exit 0 ;; esac
+	set_addr </dev/null >/dev/null 2>&1 &
+	;;
+stop | restart | reload) ;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0
