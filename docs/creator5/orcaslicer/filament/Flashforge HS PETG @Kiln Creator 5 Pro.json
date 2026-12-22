@@ -21,36 +21,42 @@
         "75"
     ],
     "hot_plate_temp_initial_layer": [
-        "75"
+        "85"
     ],
     "textured_plate_temp": [
         "75"
     ],
     "textured_plate_temp_initial_layer": [
-        "75"
+        "85"
     ],
     "cool_plate_temp": [
         "75"
     ],
     "cool_plate_temp_initial_layer": [
-        "75"
+        "85"
     ],
     "eng_plate_temp": [
         "75"
     ],
     "eng_plate_temp_initial_layer": [
-        "75"
+        "85"
     ],
     "supertack_plate_temp": [
         "75"
     ],
     "supertack_plate_temp_initial_layer": [
-        "75"
+        "85"
     ],
     "textured_cool_plate_temp": [
         "75"
     ],
     "textured_cool_plate_temp_initial_layer": [
-        "75"
+        "85"
+    ],
+    "enable_pressure_advance": [
+        "1"
+    ],
+    "pressure_advance": [
+        "0.095"
     ]
 }
