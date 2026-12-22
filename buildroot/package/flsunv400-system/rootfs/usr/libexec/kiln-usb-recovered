@@ -65,10 +65,11 @@ until recent; do
 	n=$((n + 1))
 done
 
-# Klipper, once the mainboard's serial port is back
-MCU=/dev/serial/by-path/platform-5200000.usb-usb-0:1.4:1.0-port0
+# Klipper, once a serial port on the pad's hub is back (the mainboard:
+# FLSun wires it to port 1.4; a pad rewired by hand may have it elsewhere)
 n=0
-while [ ! -e "$MCU" ] && [ "$n" -lt 30 ]; do
+while [ "$n" -lt 30 ]; do
+	ls /dev/serial/by-path/platform-5200000.usb-usb-0:1.*-port0 >/dev/null 2>&1 && break
 	sleep 2
 	n=$((n + 2))
 done
