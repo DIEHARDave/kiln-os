@@ -15,8 +15,14 @@
 #   0004 the DRAM controller as boot0 leaves it (no DDR4 geardown, no
 #        read DBI, SCHED 0x3005): without it the USB host controller
 #        stalls under heavy memory traffic
-# and tfa-0001-a133-bl33-base.patch for TF-A (BL31 in DRAM, 8 translation
-# tables). The DRAM numbers were read from the pad's boot0 header and its
+#   0005 the PMIC node in U-Boot's device tree, for TF-A (below)
+# and tfa-*.patch for TF-A, applied in order:
+#   tfa-0001 BL31 in DRAM, 8 translation tables
+#   tfa-0002 the AXP305/AXP806 PMIC: BL31 finds it in U-Boot's device
+#            tree and powers the pad off on PSCI SYSTEM_OFF (register
+#            0x32 bit 7); without it poweroff only halts the CPUs.
+#            From Alexandr Vinogradov's Speeder Pad TF-A patch.
+# The DRAM numbers were read from the pad's boot0 header and its
 # DRAM controller; no FLSun code goes in.
 # Runs on a Linux x86_64 build host, as the "uboot" stage of
 # board/flsunv400/build.sh, in V400_UBOOT_WORK (default
@@ -79,7 +85,10 @@ fetch() { # dir url commit
 
 fetch tf-a "$TFA_URL" "$TFA_COMMIT"
 git -C tf-a submodule update -q --init --depth 1 contrib/dtc
-git -C tf-a apply "$HERE/tfa-0001-a133-bl33-base.patch"
+for p in "$HERE"/tfa-*.patch; do
+	git -C tf-a apply "$p"
+	log "patch $(basename "$p")"
+done
 fetch u-boot "$UBOOT_URL" "$UBOOT_COMMIT"
 for p in "$HERE"/patches/*.patch; do
 	git -C u-boot apply "$p"
@@ -105,7 +114,7 @@ cp u-boot/u-boot-sunxi-with-spl.bin "$OUT/"
 cp u-boot/tools/mkimage "$OUT/"
 {
 	echo "U-Boot $UBOOT_COMMIT + patches/*.patch"
-	echo "TF-A $TFA_COMMIT + tfa-0001-a133-bl33-base.patch"
+	echo "TF-A $TFA_COMMIT + tfa-*.patch"
 	echo "toolchain $TC_NAME"
 	(cd "$OUT" && sha256sum u-boot-sunxi-with-spl.bin)
 } > "$OUT/BUILD_INFO.txt"

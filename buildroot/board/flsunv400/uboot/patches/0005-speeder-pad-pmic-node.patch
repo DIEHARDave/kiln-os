@@ -1,0 +1,20 @@
+diff --git a/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts b/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts
+--- a/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/dts/upstream/src/arm64/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -41,6 +41,16 @@
+ 
+ &r_i2c0 {
+ 	status = "okay";
++
++	/*
++	 * For TF-A: BL31 looks for the PMIC in U-Boot's DT to power the
++	 * pad off (PSCI SYSTEM_OFF). No U-Boot DM driver binds to it.
++	 */
++	axp806: pmic@36 {
++		compatible = "x-powers,axp806";
++		reg = <0x36>;
++		x-powers,self-working-mode;
++	};
+ };
+ 
+ &uart0 {
