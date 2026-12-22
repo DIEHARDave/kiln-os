@@ -62,8 +62,8 @@ plugins' root scripts, Moonraker's restart for plugins and, with [updates]
 package, Kiln OS updates through the device's own installer
 (/usr/lib/kiln/device/os-update). The AD5X's agent always runs in full and
 doesn't set it. [updates] package names the format of the device's Kiln OS
-update file, published as kiln-os-<version>-<id>-update.<package> (only
-"squashfs" today: a system image for the slot that isn't running); it needs
+update file, published as kiln-os-<version>-<id>-update.<package> ("squashfs" or
+"ext4.xz": a system image for the slot that isn't running); it needs
 root_agent. device.json has it as updates.package, only when set, so the
 AD5X's device.json stays as it was.
 
@@ -131,7 +131,7 @@ CONFIRMS = ("ssh", "printer-stack")
 STATUSES = ("official", "community", "experimental")
 # [updates] package: the formats a device's Kiln OS update file may have
 # (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
-PACKAGES = ("squashfs",)
+PACKAGES = ("squashfs", "ext4.xz")
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
 # [release] asset_prefix: maker and model, "flashforge-ad5x"
 ASSET_PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")

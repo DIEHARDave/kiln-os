@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Another printer's Kiln OS update file may be an xz-compressed ext4 image (`[updates] package = "ext4.xz"`, `kiln-os-<version>-<asset_prefix>-update.ext4.xz`), for a printer whose boot loader or kernel can't read squashfs (the FLSUN T1 and V400). Moonraker offers it and clears an old download of it like the others.
+
 ## v1.3.1-rc1 (2026-12-22)
 
 - **The colour change before a print purges in full in "slicer-controlled purge" files** (`use_trash_on_print` 2; reported by goldfinv on Discord, thanks!). In these files the slicer flushes at the purge box itself, but there is no prime tower and it doesn't flush before the first colour. Kiln's colour change at the start only filled the nozzle (12 mm), so the first layer could show the previous colour. That change now purges in full at the box, as without nopoop, and the console says so. Colour changes later in the print still only fill the nozzle. Nopoop files (`use_trash_on_print` 0, with a prime tower) are unchanged.

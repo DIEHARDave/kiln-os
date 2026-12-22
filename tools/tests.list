@@ -13,6 +13,7 @@ check_patch_order.py        all
 test_klipper_mk.py          all
 test_klipper_install.py     all
 test_kiln_device.py         all
+test_device_packages.py     all
 test_make_defconfig.py      all
 test_make_logo.py           all
 test_check_patch_order.py   all

@@ -483,7 +483,11 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   FILE SHA256` (from the device's `post-build.sh`), which checks it and
   writes it where the printer starts it next (exit 0, then the agent
   reboots; 3 refused, its last line the reason; anything else failed).
-  Formats: `squashfs` (a system image for the slot that isn't running).
+  Formats: `squashfs` (a system image for the slot that isn't running)
+  and `ext4.xz` (the same as an xz-compressed ext4 image, for a printer
+  whose boot loader or kernel can't read squashfs; make it with `-O ^has_journal`, so
+  mounting the slot read-only never replays a journal into it). The
+  file's SHA256 is of the file as published, compressed or not.
   Updates stay off until the owner creates `/data/ad5x/os-updates.enable`
   (root's folder; Moonraker reads it at its start, the agent before each
   install). Not signed, the same rule as the AD5X's update zip
