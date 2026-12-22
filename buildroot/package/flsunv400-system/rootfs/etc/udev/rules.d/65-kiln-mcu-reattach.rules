@@ -1,0 +1,5 @@
+# FLSUN V400: the mainboard's serial port (CH341 on hub port 1.4) coming back
+# after the mainline kernel reset the USB host (ehci_hcd.recover_wedge) gets
+# Klipper going again: kiln-mcu-reattach checks it was that reset and
+# restarts Klipper. Any other plug-in of the port is left alone.
+SUBSYSTEM=="tty", ACTION=="add", ENV{ID_PATH}=="platform-5200000.usb-usb-0:1.4:1.0", RUN+="/usr/libexec/kiln-mcu-reattach"
