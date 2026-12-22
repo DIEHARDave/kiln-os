@@ -183,7 +183,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[heater_fan heat_fan*]`, `[controller_fan pcb_fan]`, `[controller_fan heat_ctl_fan]` | Same pins, clearer names | None |
 | `[fan_generic fanM106]` + stock `M106`/`M107` macros | `[fan]` on eboard:PB5 | `M106`/`M107` in `print.cfg`: no `P`, `P0` or `P1` is the part fan; on the Pro `P2` is the chamber loop and cool fans and `P3` the exhaust fan (stock's numbering), and a fan the printer lacks is left alone |
 | `[output_pin enable_pin_tmc_x/y]` PH2/PH3 low | `[output_pin step_inhibit_1/2]`, 0, `shutdown_value: 0` | Writing them sets the motor control's step-inhibit flags; 0 lets steps through, as stock |
-| (none: stock leaves the extruder's TMC2209 on its defaults) | `[tmc2209 extruder]` commented out | Its UART (PB11/PB10, address 0) is known, its current isn't |
+| (none: stock's toolhead firmware sets the extruder's TMC2209 up itself) | `[tmc2209 extruder]` in `probe-kiln.cfg`, so only with Kiln's toolhead firmware | UART PB11/PB10, address 0; 16 microsteps, 0.70 A, about stock's current ([../borrowed.md](../borrowed.md)) |
 | `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start, as the AD5X's (HelixScreen's "LED on at start" turns it on), off on a shutdown |
 | Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks. The doors call `_KILN_DOOR` (`klipper/common/kiln-macros.cfg`): during a print an opened door shows a notice on the screen and beeps once; which switch state is open is still to be checked on the printer |
 | `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; `runout_gcode` pauses on the mounted tool's runout or clog ([Print start and end](#print-start-and-end)), untested on the printer |
@@ -726,9 +726,12 @@ the user): the direction (`dir_pin: eboard:PB15`) is right. The amount: `rotatio
 (2026-12-10), a mark on the filament against a fixed point, `SET_EXTRUDER_ROTATION_DISTANCE`
 between runs: stock's 19.15 pushed about 75 mm of 80; 17.95 about 83 of 80; 18.3 about 179 of
 180 (mark at 200 mm, read to a millimeter). On 2026-12-14 the same 18.2 pushed about 96 mm for
-50 (T3 at 245 C, 2 mm/s), after test prints whose layers 2 and up plowed: now 34.94. Likely the
-extruder's TMC2209, not set up over UART, at its power-up 8 microsteps, where stock's firmware
-may have left it at 16 until a power cycle (not confirmed: the driver's registers are unread).
+50 (T3 at 245 C, 2 mm/s), after test prints whose layers 2 and up plowed, and 34.94 made up for it
+until 2026-12-21. The cause: on 12-10 the toolhead ran stock's firmware, which sets the extruder's
+TMC2209 to 16 microsteps; Kiln's leaves it at its power-up 8. `probe-kiln.cfg` now sets it up
+(16 microsteps, 0.70 A), and the value is 18.2 again. Checked on T1 at 230 C and 2 mm/s, 100 mm
+asked each: 18.2 pushed 95, 17.29 pushed 105 and 106. The two don't agree with each other (105 at
+17.29 would be 100 at 18.2), so the 95 counts as a misread; one more check at 18.2 is owed.
 One extruder motor drives every tool, so the value holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
 
@@ -785,15 +788,15 @@ are one box, and the docks (about X 297, Y 56-205) are inside it, so on its own 
 any move to them: a print's, the console's, a screen jog's or a macro's. The module checks every
 toolhead move before it is queued (where `creator5_nozzle_floor` checks Z) and refuses one whose
 path enters the area, by default two boxes (`keep_out`, one per line): X 256 to 400 with Y -10
-to 250, and X 276 to 400 with Y 240 to 270, the corner behind the purge spot where the dock wall
+to 255, and X 276 to 400 with Y 240 to 270, the corner behind the purge spot where the dock wall
 steps forward past T3 (a held tool reaches it past about X 276; stock purged at X 273-275). The
 boxes overlap so no edge runs between them. Refused with Klipper's
 "Move out of range" error; in a print that error stops the print before the move. The path
 counts, not only the end: X 250 Y 10 to X 262 Y 250 cuts across the docked tools and is refused.
 Toward the front the area runs past Y's minimum (-5): the docks are identical, so the docked T0
-reaches at most as far toward the front as T3 does toward the purge spot (to about Y 13), and the dock
+reaches at most as far toward the front as T3 does toward the purge spot (to about Y 12), and the dock
 wall steps forward beyond it ([stock-klipper.md](stock-klipper.md), "Tool docks"). The area's edges are
-outside it, so the docks' lane (`approach_x`, X 250) and the purge spot (X 274, Y 250-255) stay
+outside it, so the docks' lane (`approach_x`, X 250) and the purge spot (X 274, Y 255-257) stay
 reachable; it is the wiper's `keep_out` too (`print.cfg`), which also counts the edges as outside. Only the tool change's plan runs
 inside it (`_run`, which `TOOL_RECOVER`'s park also uses). Also refused: a Y move with X unhomed
 (the head may be in a dock after a restart) and an X move past X 256 with Y unhomed. Homing: X
@@ -823,8 +826,8 @@ print](#tool-changes-in-a-print), not yet run on the printer); the speeds raised
 Stock stores no purge position: nothing in `extruder.json`, `general.json`, `print.json` or
 `filament.json` names one, and its app loads and purges at about X 273-275, Y 246-255
 ([stock-klipper.md](stock-klipper.md)), behind the last dock. `[purge_box]`
-(`klipper/creator5/extras/purge_box.py`) holds that spot, X 274 Y 250, plus an offset of up
-to 10 mm each way:
+(`klipper/creator5/extras/purge_box.py`) holds that spot, X 274 Y 255, plus an offset (Y 250
+until 2026-12-22):
 
 - `TRASH_OFFSET X= Y=` (offset), `DX= DY=` (a step), `RESET=1` (the factory spot) saves
   the offset in `variables.cfg` (`trash_offset`, the AD5X's key and parameters); `MOVE=1`
@@ -832,8 +835,10 @@ to 10 mm each way:
   front of the docks) before any Y move, and leaves Z alone (no `z` set).
 - `SAVE=0` keeps the offset for the session only (until a restart): the setup wizard's
   purge spot check jogs with it and saves once at the end.
-- The Y range is 0 to 5 and X stays put (`offset_y`, `offset_x` in `creator5.cfg`): at
-  the factory spot the head is already a few mm from T3 in its dock, so the spot only
+- The Y range is 0 to 2 (Y ends at 257) and X stays put (`offset_y`, `offset_x` in
+  `creator5.cfg`): at Y 250 the held tool's cover is 1 mm or less from the latch handle of T3
+  in its dock (T1 on the carriage, cold, 2026-12-22). Pushed in, that handle cuts T3's
+  filament and opens its drive gears. So the spot is 5 mm further back and only
   moves away from it; other X spots are not measured.
 - Its status (`printer.purge_box`: `x`, `y`, `dx`, `dy`, the factory spot and the ranges)
   is for the screen and, later, the purge in a tool change. Nothing purges there yet: the
@@ -1609,8 +1614,8 @@ minutes of the same moves: no stall.
   (a hypothesis in the published analysis, not established).
 - **Motor control.** The units of `km`, the timing of the run-to-hold ramp, and the facts
   above, none checked on our unit yet.
-- **Extruder TMC2209.** The current stock leaves it at; whether the driver is on the carriage
-  or in each tool.
+- **Extruder TMC2209.** Stock's exact current: 0.70 A is OpenCreator's approximation, not
+  measured by us.
 - **Heater, toolhead board firmware.** The stock heater board firmware **does not check the
   hotend thermistors' range** (2026-12-10: a hotend thermistor as a `temperature_sensor` with
   `max_temp: 5` read 26 C for minutes, no shutdown; the same on the main board's bed thermistor,

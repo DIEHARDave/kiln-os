@@ -3,7 +3,7 @@
 #
 # [purge_box]
 # x: 274                  # factory spot, toolhead coordinates (mm)
-# y: 250
+# y: 255
 # #offset_x: -10, 10      # the offset's range (mm)
 # #offset_y: -10, 10
 # #variable: trash_offset # save_variables key: {'x': dx, 'y': dy}

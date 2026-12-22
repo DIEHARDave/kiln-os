@@ -13,22 +13,22 @@
 #
 #   [creator5_dock_zone]
 #   #keep_out:
-#   #  256, -10, 400, 250
+#   #  256, -10, 400, 255
 #   #  276, 240, 400, 270
 #       # the area: boxes, one per line, x_min, y_min, x_max, y_max
 #       # (toolhead mm); a point inside any of them is in it. Edges are
-#       # outside, so the purge spot (X 274, Y 250) and the docks' lane at
+#       # outside, so the purge spot (X 274, Y 255) and the docks' lane at
 #       # X 250 stay reachable. Past X 256 a moving head clips a docked
-#       # nozzle (OpenCreator's note); the head comes within a few mm of
-#       # the docked T3 at the purge spot's Y 250 (checked on the printer
-#       # 12-19), a tool's +Y latch lever included. The docks are
+#       # nozzle (OpenCreator's note); at X 274 Y 250 the held tool is 1
+#       # mm or less from the docked T3's +Y latch handle (checked on the
+#       # printer 2026-12-22), so the box ends 5 mm past that. The docks are
 #       # identical, so the docked T0 reaches at most as far toward the
-#       # front (to about Y 13), with the dock wall's front step beyond
+#       # front (to about Y 12), with the dock wall's front step beyond
 #       # it: the first box runs past Y's position_min (-5); nothing of
 #       # Kiln's goes there. The second is the corner behind the purge
 #       # spot: the wall steps forward past T3, and a held tool reaches it
 #       # past about X 276 (stock purged at X 273-275); it starts below Y
-#       # 250 so the two overlap and no edge runs between them. The same
+#       # 255 so the two overlap and no edge runs between them. The same
 #       # boxes as [kiln_nozzle_wipe] keep_out (print.cfg).
 #   #exit_speed: 20
 #       # mm/s: the one move allowed from inside the area outside a tool
@@ -67,7 +67,7 @@
 import logging
 
 EPS = 0.000001
-DEFAULT_KEEP_OUT = "256, -10, 400, 250\n276, 240, 400, 270"
+DEFAULT_KEEP_OUT = "256, -10, 400, 255\n276, 240, 400, 270"
 
 
 def _in_box(p, b):

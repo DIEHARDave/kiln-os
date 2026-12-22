@@ -96,14 +96,14 @@ class Violation(Exception):
 EXTRUDERS = ['extruder', 'extruder1', 'extruder2', 'extruder3']
 TRAVEL_Z = 10.
 CLEAR_X = 250.
-PURGE = (274., 250.)
+PURGE = (274., 255.)
 LIMITS = {'x': (-5., 310.), 'y': (-5., 257.), 'z': (-2., 262.)}
 # [creator5_dock_zone]'s area (its default; creator5.cfg keeps it): no
 # macro move may enter it, only the tool change's own (stubbed here)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "klipper", "creator5", "extras"))
 import creator5_dock_zone as dock_zone  # noqa: E402
-DOCK_ZONE = ((256., -10., 400., 250.), (276., 240., 400., 270.))
+DOCK_ZONE = ((256., -10., 400., 255.), (276., 240., 400., 270.))
 DROPS = [3.0, 2.9, 3.1, 2.95]
 
 

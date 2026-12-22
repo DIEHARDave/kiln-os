@@ -151,7 +151,7 @@ The serial link to the X2600 uses PA9 and PA10.
 | Pin | Use |
 |---|---|
 | PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools, 6.5:1 gear); a TMC2209 |
-| PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it |
+| PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it; Kiln's `probe-kiln.cfg` does |
 | PC14, PA2, PA3 | Tool grip motor step, direction, enable |
 | PC15 | Tool grip motor endstop |
 | PB0 | Grip motor driver current reference (PWM, an A4988) |

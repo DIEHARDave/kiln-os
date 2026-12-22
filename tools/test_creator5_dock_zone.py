@@ -176,8 +176,8 @@ DOCK_Y = [55.6661, 105.36, 155.4572, 205.1493]
 
 # --- The area --------------------------------------------------------------
 p, zone = make()
-check("default area: X 256-400 Y -10-250, and X 276-400 Y 240-270",
-      zone.boxes == ((256., -10., 400., 250.), (276., 240., 400., 270.))
+check("default area: X 256-400 Y -10-255, and X 276-400 Y 240-270",
+      zone.boxes == ((256., -10., 400., 255.), (276., 240., 400., 270.))
       and zone.x_min == 256.)
 check("every measured dock inside it",
       zone.covers((DOCK_X, DOCK_Y)) is None)
@@ -188,14 +188,13 @@ check("a dock outside it: named (%s)" % (err,),
 ok = [((100., 100.), (250., 250.), "over the plate"),
       ((150., 100.), (250., 100.), "out to the docks' lane at X 250"),
       ((250., 30.), (250., 255.), "along the lane"),
-      ((250., 250.), (274., 250.), "in to the purge spot along Y 250"),
-      ((274., 250.), (274., 255.), "the purge spot's Y offset (250-255)"),
+      ((250., 255.), (274., 255.), "in to the purge spot along Y 255"),
+      ((274., 255.), (274., 257.), "the purge spot's Y offset (255-257)"),
       ((274., 255.), (250., 255.), "out of the purge spot"),
       ((250., -5.), (250., 255.), "the whole lane"),
       ((256., -5.), (256., 255.), "along its X edge, end to end"),
       ((256., 100.), (256., 200.), "along its X edge"),
-      ((274., 250.), (274., 257.), "up from the purge spot to Y's maximum"),
-      ((276., 250.), (276., 260.), "along the back box's X edge")]
+      ((276., 255.), (276., 260.), "along the back box's X edge")]
 for a, b, what in ok:
     err = move(p, a, b)
     check("allowed: %s (%s)" % (what, err), err is None)
@@ -207,10 +206,11 @@ bad = [((150., 105.36), (297., 105.36), "into T1's dock"),
        ((250., 100.), (270., 100.), "just past X 256"),
        ((274., 255.), (274., 249.), "down from the purge spot toward T3"),
        ((200., 0.), (310., 140.), "a diagonal through the area"),
-       ((250., 250.), (274., 249.99), "a purge spot 0.01 mm into it"),
+       ((250., 250.), (274., 250.), "Y 250 by T3's latch handle"),
+       ((250., 255.), (274., 254.99), "a purge spot 0.01 mm into it"),
        ((274., 255.), (290., 255.), "on from the purge spot into the back"
         " step"),
-       ((250., 250.), (300., 250.), "along Y 250 past the purge spot (the"
+       ((250., 255.), (300., 255.), "along Y 255 past the purge spot (the"
         " boxes overlap: no edge between them)"),
        ((280., 260.), (280., 245.), "within the back corner")]
 for a, b, what in bad:
@@ -244,7 +244,7 @@ for a, b in [((297., 105.36), (297., 120.)), ((297., 105.36),
     err = move(p, a, b)
     check("from inside, not straight out (%s -> %s): refused" % (a, b),
           err is not None)
-p, zone = make({'keep_out': '256, -10, 400, 250\n276, 240, 400, 270\n'
+p, zone = make({'keep_out': '256, -10, 400, 255\n276, 240, 400, 270\n'
                             '100, 100, 150, 150'}, approach_x=50.)
 err = move(p, (297., 120.), (50., 120.))
 check("straight out along -X into another box (a custom one at X 100-150):"
@@ -435,9 +435,9 @@ check("fast path: a print move checked in %.2f us, %.1fx quicker than the"
 
 # --- Config ---------------------------------------------------------------
 for opts, what in [({'keep_out': '256, 30, 250, 250'}, "x_min >= x_max"),
-                   ({'keep_out': '256, -10, 400, 250\n276, 240, 270, 270'},
+                   ({'keep_out': '256, -10, 400, 255\n276, 240, 270, 270'},
                     "the second box x_min >= x_max"),
-                   ({'keep_out': '256, -10, 400, 250\nnope'}, "not numbers"),
+                   ({'keep_out': '256, -10, 400, 255\nnope'}, "not numbers"),
                    ({'keep_out': '\n'}, "no box"),
                    ({'keep_out': '256, 250, 400, 30'}, "y_min >= y_max"),
                    ({'keep_out': '256, 30, 400'}, "three values"),
@@ -468,7 +468,7 @@ check("creator5.cfg loads [creator5_dock_zone] with the default area",
       and not cfg.has_option('creator5_dock_zone', 'keep_out'))
 check("... and the docks' lane and purge spot outside it",
       cfg.getfloat('purge_box', 'clear_x') <= 256.
-      and cfg.getfloat('purge_box', 'y') >= 250.)
+      and cfg.getfloat('purge_box', 'y') >= 255.)
 pr = configparser.RawConfigParser(strict=False, inline_comment_prefixes=('#',))
 pr.read(os.path.join(ROOT, "klipper", "creator5", "print.cfg"))
 wipe = tuple(tuple(float(v) for v in line.split(','))
