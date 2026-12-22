@@ -3,9 +3,10 @@
 # Bluetooth on the Speeder Pad's BCM43430A1 (the optional mainline kernel
 # only; FLSun's 4.9 kernel has no Bluetooth).
 #
-# Storage: bluetoothd keeps its pairings in /var/lib/bluetooth, a link to
-# /data/kiln/bluetooth (post-build.sh), so they survive updates and a
-# read-only root. This makes that folder.
+# Storage: bluetoothd keeps its pairings in /var/lib/bluetooth. This
+# bind-mounts /data/kiln/bluetooth there before bluetoothd starts (S40), so
+# they survive updates and a read-only root. (A link in the image would
+# lead BlueZ's own install step onto the build host's /data.)
 #
 # Address: the chip reports its unprogrammed default, AA:AA:AA:AA:AA:AA,
 # which the kernel takes as invalid: hci0 stays unconfigured and
@@ -87,6 +88,10 @@ set_addr() {
 case "$1" in
 start)
 	mkdir -p "$STORE" && chmod 0700 "$STORE"
+	if [ -d /var/lib/bluetooth ] &&
+		! grep -q " /var/lib/bluetooth " /proc/mounts; then
+		mount --bind "$STORE" /var/lib/bluetooth
+	fi
 	[ -x /usr/bin/btmgmt ] || exit 0
 	case "$(uname -r)" in 4.*) exit 0 ;; esac
 	set_addr </dev/null >/dev/null 2>&1 &
