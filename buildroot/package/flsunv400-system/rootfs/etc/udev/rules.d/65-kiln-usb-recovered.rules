@@ -1,6 +1,6 @@
 # FLSUN V400: the USB host's root hub coming back after the mainline kernel
-# reset it (ehci_hcd.recover_wedge) runs kiln-usb-recovered, which resets the
-# USB Ethernet adapters once more and gets Klipper going again. It checks
+# reset it (ehci_hcd.recover_wedge) runs kiln-usb-recovered, which gets
+# Klipper going again. It checks
 # the kernel's log for that reset first, so boot and anything else that
 # adds the root hub are left alone.
 SUBSYSTEM=="usb", ACTION=="add", ENV{DEVTYPE}=="usb_device", KERNEL=="usb[0-9]*", DEVPATH=="*/5200000.usb/usb*", RUN+="/usr/libexec/kiln-usb-recovered"

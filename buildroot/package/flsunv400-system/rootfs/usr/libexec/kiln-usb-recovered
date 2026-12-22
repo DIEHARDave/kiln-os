@@ -6,17 +6,16 @@
 # hub is back; acts only if the kernel logged such a reset in the last two
 # minutes.
 #
-# 1. USB Ethernet adapters: an RTL8152 that enumerated again after the
-#    reset stops sending a minute or so later (link up, packets still
-#    coming in, nothing logged). Resetting it once more, on its own, keeps
-#    it working; kiln-net-hotplug gives the new interface DHCP. (Should one
-#    still stop, kiln-net-watchdog resets it after a minute.)
-# 2. Klipper: it lost its MCU ("Lost communication with MCU"). Once the
-#    mainboard's serial port is back, RESTART. Not FIRMWARE_RESTART first:
-#    that sends the MCU's reset down the old serial link, gone with the USB
-#    reset, so the new host finds the MCU still configured ("Failed
-#    automated reset"). RESTART connects first and resets the MCU over the
-#    new link. FIRMWARE_RESTART only follows if that still fails.
+# Klipper lost its MCU ("Lost communication with MCU"). Once the
+# mainboard's serial port is back, RESTART. Not FIRMWARE_RESTART first:
+# that sends the MCU's reset down the old serial link, gone with the USB
+# reset, so the new host finds the MCU still configured ("Failed automated
+# reset"). RESTART connects first and resets the MCU over the new link.
+# FIRMWARE_RESTART only follows if that still fails.
+#
+# A USB Ethernet adapter (RTL8152) often stops sending a minute or so after
+# such a reset; resetting it here does not prevent that (tested), so that
+# is left to kiln-net-watchdog.
 
 # udev runs this with no PATH
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -66,23 +65,7 @@ until recent; do
 	n=$((n + 1))
 done
 
-# 1. USB Ethernet adapters on this host, once enumerated again
-sleep 8
-for n in /sys/class/net/*; do
-	d=$(readlink -f "$n/device" 2>/dev/null)
-	case "$d" in
-	*/5200000.usb/*) ;;
-	*) continue ;;
-	esac
-	usb=$(readlink -f "$d/..")
-	[ -f "$usb/authorized" ] || continue
-	log "$(basename "$n"): resetting USB Ethernet adapter $(basename "$usb") after the host reset"
-	echo 0 > "$usb/authorized"
-	sleep 2
-	echo 1 > "$usb/authorized"
-done
-
-# 2. Klipper, once the mainboard's serial port is back
+# Klipper, once the mainboard's serial port is back
 MCU=/dev/serial/by-path/platform-5200000.usb-usb-0:1.4:1.0-port0
 n=0
 while [ ! -e "$MCU" ] && [ "$n" -lt 30 ]; do
