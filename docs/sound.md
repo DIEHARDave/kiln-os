@@ -43,7 +43,8 @@ streams them to `aplay` on the card's default device.
 
 From the touch screen: **Settings > Sound > Printer Sounds**: on/off,
 volume, and for each event the sound it plays (or Off), with a play
-button to hear it.
+button to hear it; on a printer with two outputs also **Sound Output**
+(Buzzer or Speaker).
 
 From the console (Fluidd, HelixScreen, macros, slicer G-code):
 
@@ -75,8 +76,9 @@ Settings are kept in the save variable `ad5x_sound`;
 
 ## Choosing the output
 
-On a printer with both a buzzer and a sound card, `SOUND_SETUP
-OUTPUT=buzzer` or `OUTPUT=codec` picks where every sound goes: beeps,
+On a printer with both a buzzer and a sound card, Sound Output on the
+screen (Printer Sounds) or `SOUND_SETUP OUTPUT=buzzer` / `OUTPUT=codec`
+picks where every sound goes: beeps,
 event tunes and MIDI files, and HelixScreen's UI sounds too. Without a
 choice, the buzzer (it needs nothing plugged in). The choice is kept with
 the other settings; Klipper writes the output in use to
@@ -107,6 +109,7 @@ The shipped sounds (`start`, `complete`, `error`, `paused`, `refill`,
 | `klipper/common/extras/ad5x_sound.py` (`[ad5x_sound]`, `[kiln_sound]`) | `M300`, `PLAY_MIDI`, `PLAY_SOUND`, `SOUND_STOP`, `SOUND_SETUP`, event sounds (watches `print_stats` and `ifs.refill`), the output in use |
 | HelixScreen patch `0007` | Its sysfs PWM sound backend on our build (`HELIX_PWM_SOUND=<chip>:<channel>` from `S70helixscreen`, read from the conf file), and the Printer Sounds card |
 | HelixScreen patch `0142`, `/usr/libexec/kiln-sound-pcm` | Its PCM pipe backend on a build whose image has `aplay` (the V400's): `S70helixscreen` names `kiln-sound-pcm` as the player (`HELIX_PCM_PLAYER`) when the conf file has `GPIO=` or `PCM=`; it plays the screen's sounds with `aplay` (codec) or as on/off on the buzzer (`ad5x-sound pcm`), as `/run/ad5x-sound/output` says |
+| HelixScreen patch `0144` (V400) | The Sound Output row in Printer Sounds, shown when the object lists more than one output: `SOUND_SETUP OUTPUT=` |
 | `buildroot/board/common/users.table` | User `klipper` is in group `audio` (`/dev/snd`) |
 
 Never write the channel's `polarity`: this kernel driver applies it to
@@ -171,5 +174,5 @@ true, gpio_chip = 0, gpio_line = 11, card = "audiocodec" }`):
 
 The V400's config has `[kiln_sound]` and a `BEEP` macro (its command from
 before, on `M300`); HelixScreen patch `0143` shows Printer Sounds for
-`kiln_sound`, as `0129` does on the Creator 5. The buzzer is the default
-output.
+`kiln_sound`, as `0129` does on the Creator 5, and `0144` adds its Sound
+Output row. The buzzer is the default output.

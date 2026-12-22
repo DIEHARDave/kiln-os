@@ -1,0 +1,170 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Mon, 21 Dec 2026 22:00:00 -0700
+Subject: [PATCH] sound: choose the printer's sound output in Printer Sounds
+
+The FLSUN V400's pad has two sound outputs: its buzzer and the A133's
+codec, whose EAR jack takes a speaker. Kiln's sound object (kiln_sound)
+lists them (`outputs`) and says which one plays (`output`);
+SOUND_SETUP OUTPUT= picks one, for Klipper's sounds and the screen's
+(kiln-sound-pcm, patch 0142). Settings > Sound > Printer Sounds gets a
+Sound Output row (Buzzer / Speaker) above the on/off switch, shown only
+where the object lists more than one output; a pick is a SOUND_SETUP
+OUTPUT= command and the row follows the object, as patch 0007's controls
+do. It stays when printer sounds are off: the screen's sounds follow it
+too.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+Kiln per-printer split: the strings are in the shared catalog
+(shared/0144-kiln-sound-output-choice-strings.patch).
+
+---
+diff --git a/include/ui_settings_sound.h b/include/ui_settings_sound.h
+--- a/include/ui_settings_sound.h
++++ b/include/ui_settings_sound.h
+@@ -69,6 +69,7 @@
+     void handle_printer_volume_commit(int value);
+     void handle_printer_sound_selected(const std::string& event, int index);
+     void handle_printer_sound_play(const std::string& event);
++    void handle_printer_output_selected(int index);
+ 
+   protected:
+     void on_deactivating(DeactivateReason reason) override;
+@@ -94,6 +95,13 @@
+     helix::Subject printer_volume_text_subject_{};
+     helix::Subject printer_sound_on_subjects_[kPrinterSoundEvents]{};
+     char printer_volume_text_buf_[8] = "";
++    // Where the sounds play (the object's outputs: buzzer, codec); the row shows
++    // only where there is more than one
++    helix::Subject printer_outputs_multi_subject_{};
++    helix::Subject printer_output_subject_{};
++    helix::Subject printer_output_options_subject_{};
++    char printer_output_options_buf_[64] = "";
++    std::vector<std::string> printer_outputs_;
+ 
+     json printer_sounds_ = json::object();
+     /// Sound files offered after "Off", in dropdown order
+diff --git a/src/ui/settings/ui_settings_sound.cpp b/src/ui/settings/ui_settings_sound.cpp
+--- a/src/ui/settings/ui_settings_sound.cpp
++++ b/src/ui/settings/ui_settings_sound.cpp
+@@ -6,6 +6,7 @@
+ #include "printer_network_state.h"
+ #include "ui_callback_helpers.h"
+ #include "ui_error_reporting.h"
++#include "ui_dropdown_subjects.h"
+ #include "ui_sound_preview_overlay.h"
+ #include "core/update_queue.h"
+ 
+@@ -101,6 +102,17 @@
+     return s ? std::string(s) : std::string();
+ }
+ 
++/// An output of the printer's sound object as the dropdown shows it.
++std::string sound_output_label(const std::string& output) {
++    if (output == "buzzer") {
++        return lv_tr("Buzzer");
++    }
++    if (output == "codec") {
++        return lv_tr("Speaker");
++    }
++    return output;
++}
++
+ } // namespace
+ 
+ std::string ad5x_sound_file_label(const std::string& file) {
+@@ -131,6 +143,12 @@
+         UI_MANAGED_SUBJECT_INT(printer_volume_subject_, 70, "ad5x_sound_volume", subjects_);
+         UI_MANAGED_SUBJECT_STRING(printer_volume_text_subject_, printer_volume_text_buf_, "",
+                                   "ad5x_sound_volume_text", subjects_);
++        // Sound output: 1 when there is a choice; the index into the outputs; the options
++        UI_MANAGED_SUBJECT_INT(printer_outputs_multi_subject_, 0, "ad5x_sound_outputs_multi",
++                               subjects_);
++        UI_MANAGED_SUBJECT_INT(printer_output_subject_, 0, "ad5x_sound_output", subjects_);
++        UI_MANAGED_SUBJECT_STRING(printer_output_options_subject_, printer_output_options_buf_, "",
++                                  "ad5x_sound_output_options", subjects_);
+         // Per event: 1 when it plays a sound, which enables its play button
+         for (size_t i = 0; i < kPrinterSoundEvents; ++i) {
+             UI_MANAGED_SUBJECT_INT(printer_sound_on_subjects_[i], 0,
+@@ -185,6 +203,10 @@
+          }},
+         {"on_ad5x_sound_play",
+          [](lv_event_t* e) { get_sound_settings_overlay().handle_printer_sound_play(event_name(e)); }},
++        {"on_ad5x_sound_output_changed",
++         [](lv_event_t* e) {
++             get_sound_settings_overlay().handle_printer_output_selected(event_selected(e));
++         }},
+     });
+ }
+ 
+@@ -448,6 +470,33 @@
+         return;
+     }
+ 
++    // Sound output: a choice only where the printer has more than one
++    printer_outputs_.clear();
++    if (const json* outs = json_util::find_member(printer_sounds_, "outputs");
++        outs && outs->is_array()) {
++        for (const auto& o : *outs) {
++            std::string name = json_util::as_string(o);
++            if (safe_sound_file(name)) {
++                printer_outputs_.push_back(std::move(name));
++            }
++        }
++    }
++    std::string output_options;
++    for (const auto& o : printer_outputs_) {
++        if (!output_options.empty()) {
++            output_options += "\n";
++        }
++        output_options += sound_output_label(o);
++    }
++    helix::ui::publish_options(printer_output_options_subject_, output_options);
++    const std::string output = json_util::safe_string(printer_sounds_, "output");
++    const auto at = std::find(printer_outputs_.begin(), printer_outputs_.end(), output);
++    if (at != printer_outputs_.end()) {
++        helix::ui::publish_selected(printer_output_subject_,
++                                    static_cast<int>(at - printer_outputs_.begin()));
++    }
++    lv_subject_set_int(&printer_outputs_multi_subject_, printer_outputs_.size() > 1 ? 1 : 0);
++
+     lv_subject_set_int(&printer_sounds_enabled_subject_,
+                        json_util::safe_bool(printer_sounds_, "enabled") ? 1 : 0);
+ 
+@@ -575,4 +624,14 @@
+     send_printer_sounds(fmt::format("PLAY_SOUND EVENT={}", event), false);
+ }
+ 
++void SoundSettingsOverlay::handle_printer_output_selected(int index) {
++    if (index < 0 || index >= static_cast<int>(printer_outputs_.size())) {
++        spdlog::warn("[{}] Sound output index {} out of range", get_name(), index);
++        apply_printer_sounds();
++        return;
++    }
++    lv_subject_set_int(&printer_output_subject_, index);
++    send_printer_sounds(fmt::format("SOUND_SETUP OUTPUT={}", printer_outputs_[index]), true);
++}
++
+ } // namespace helix::settings
+diff --git a/ui_xml/settings_sound_overlay.xml b/ui_xml/settings_sound_overlay.xml
+--- a/ui_xml/settings_sound_overlay.xml
++++ b/ui_xml/settings_sound_overlay.xml
+@@ -86,6 +86,17 @@
+       <setting_group name="group_printer_sounds">
+         <bind_flag_if_eq subject="ad5x_sound_available" flag="hidden" ref_value="0"/>
+         <setting_group_header title="PRINTER SOUNDS"/>
++        <!-- Where every sound plays, the screen's too, on a printer with more than one
++             output (the FLSUN V400: its buzzer, or a speaker in the EAR jack) -->
++        <lv_obj name="container_printer_sound_output"
++                width="100%" style_pad_all="0" scrollable="false">
++          <bind_flag_if_eq subject="ad5x_sound_outputs_multi" flag="hidden" ref_value="0"/>
++          <setting_dropdown_row name="row_printer_sound_output"
++                                label="Sound Output" icon="volume_high"
++                                description="Where the printer's and the screen's sounds play"
++                                bind_options="ad5x_sound_output_options" bind_selected="ad5x_sound_output"
++                                callback="on_ad5x_sound_output_changed"/>
++        </lv_obj>
+         <setting_toggle_row name="row_printer_sounds"
+                             label="Printer Sounds" icon="printer" description="Sounds the printer plays on print events"
+                             subject="ad5x_sound_enabled" callback="on_ad5x_sound_enabled_changed"/>

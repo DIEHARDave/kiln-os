@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Mon, 21 Dec 2026 22:00:00 -0700
+Subject: [PATCH] sound: the Sound Output row's strings
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The texts of flsunv400/0144-kiln-sound-output-choice.patch in en.yml and
+ru.yml: the row's name and description, and Buzzer (Speaker is
+upstream's, Динамик in Russian).
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+Kiln per-printer split: 0144-kiln-sound-output-choice.patch's strings, in
+the shared string catalog (the code is in
+flsunv400/0144-kiln-sound-output-choice.patch).
+
+---
+diff --git a/translations/en.yml b/translations/en.yml
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7889,3 +7889,7 @@
+   Off in Kiln OS, which has its own. helix_print.cfg turns it on.: Off in Kiln OS, which has its own. helix_print.cfg turns it on.
+   Kiln OS unpacks .3mf uploads itself.: Kiln OS unpacks .3mf uploads itself.
+   Kiln's Spoolman plugin sets the active spool.: Kiln's Spoolman plugin sets the active spool.
++  # Kiln OS: where the sounds play, on a printer with a buzzer and a speaker (patch 0144)
++  'Sound Output': 'Sound Output'
++  'Where the printer''s and the screen''s sounds play': 'Where the printer''s and the screen''s sounds play'
++  'Buzzer': 'Buzzer'
+diff --git a/translations/ru.yml b/translations/ru.yml
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7937,3 +7937,7 @@
+   Off in Kiln OS, which has its own. helix_print.cfg turns it on.: 'Выключено в Kiln OS: в ней есть своя функция. Включается в helix_print.cfg.'
+   Kiln OS unpacks .3mf uploads itself.: 'Kiln OS сама распаковывает загруженные файлы .3mf.'
+   Kiln's Spoolman plugin sets the active spool.: 'Активную катушку выбирает плагин Spoolman в Kiln OS.'
++  # Kiln OS: where the sounds play, on a printer with a buzzer and a speaker (patch 0144)
++  'Sound Output': 'Вывод звука'
++  'Where the printer''s and the screen''s sounds play': 'Где звучат звуки принтера и экрана'
++  'Buzzer': 'Зуммер'

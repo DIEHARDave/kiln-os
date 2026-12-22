@@ -189,9 +189,10 @@ printer sounds are not in the T1's config.
 
 Every sound goes to one of them, the buzzer unless you pick the jack:
 
-- `SOUND_SETUP OUTPUT=codec` sends the sounds to the EAR jack,
-  `SOUND_SETUP OUTPUT=buzzer` back to the buzzer. The setting is kept,
-  and HelixScreen's own sounds follow it.
+- On the screen: **Settings > Sound > Printer Sounds > Sound Output**,
+  Buzzer or Speaker. From the console: `SOUND_SETUP OUTPUT=codec` sends
+  the sounds to the EAR jack, `SOUND_SETUP OUTPUT=buzzer` back to the
+  buzzer. The setting is kept, and HelixScreen's own sounds follow it.
 - `M300 S2500 P200` beeps for 200 ms at 2500 Hz (the buzzer keeps its own
   pitch; `S0` is a rest). Beeps sent together play one after the other,
   so slicers' and macros' `M300` tunes work.
