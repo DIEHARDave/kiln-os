@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] allwinner: restart the watchdog when using it for system reset
+
+sunxi_system_reset() makes the watchdog reset the system by setting the
+shortest interval (0.5 s) in WDOG0_MODE, but never restarts the counter.
+When the watchdog is already running with a longer interval (the FLSUN
+Speeder Pad's Kiln boot guard runs it at 16 s and pets it every 3 s),
+lowering the interval while the counter is already past 0.5 s means the
+compare never matches: no reset happens, BL31 waits 1 s, prints
+"PSCI: System reset failed" and panics, and the board hangs until it is
+power cycled (seen on the pad: a Linux reboot during a guarded trial
+start ended in "PANIC in EL3").
+
+Restart the counter (WDOG0_CTRL, key 0xa57 and the restart bit) after
+setting the mode, so the 0.5 s interval counts from zero.
+---
+ plat/allwinner/common/sunxi_native_pm.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
+--- a/plat/allwinner/common/sunxi_native_pm.c
++++ b/plat/allwinner/common/sunxi_native_pm.c
+@@ -58,6 +58,8 @@ static void __dead2 sunxi_system_reset(void)
+ 	mmio_write_32(SUNXI_WDOG0_CFG_REG, 1);
+ 	/* Enable the watchdog with the shortest timeout (0.5 seconds) */
+ 	mmio_write_32(SUNXI_WDOG0_MODE_REG, (0 << 4) | 1);
++	/* Restart the counter: it may already be past 0.5 s (running watchdog) */
++	mmio_write_32(SUNXI_WDOG0_CTRL_REG, (0xa57 << 1) | 1);
+ 	/* Wait for twice the watchdog timeout before panicking */
+ 	mdelay(1000);
+

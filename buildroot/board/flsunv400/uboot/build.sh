@@ -22,6 +22,10 @@
 #            tree and powers the pad off on PSCI SYSTEM_OFF (register
 #            0x32 bit 7); without it poweroff only halts the CPUs.
 #            From Alexandr Vinogradov's Speeder Pad TF-A patch.
+#   tfa-0003 system reset restarts the watchdog counter: Kiln's trial
+#            guard runs the same watchdog at 16 s, and setting the 0.5 s
+#            reset interval without a restart never fires (BL31 panics
+#            and the pad hangs).
 # The DRAM numbers were read from the pad's boot0 header and its
 # DRAM controller; no FLSun code goes in.
 # Runs on a Linux x86_64 build host, as the "uboot" stage of
