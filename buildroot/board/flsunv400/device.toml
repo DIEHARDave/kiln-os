@@ -203,7 +203,7 @@ host = "klippy"
 "fan.board" = true
 "light.chamber" = true
 "power.relay" = false
-"sound.buzzer" = true
+"sound.buzzer" = { present = true, gpio_chip = 0, gpio_line = 11, card = "audiocodec" }
 "net.ethernet" = false
 "net.wifi" = true
 camera = false
@@ -221,7 +221,7 @@ camera = false
 "probe.bed" = "level switch on PA11 (inverted), plugged in for calibration only"
 "motion.drivers" = "TMC2209 (UART)"
 "light.chamber" = "LED strip and logo light on the mainboard"
-"sound.buzzer" = "active buzzer on the pad's PL11 (kiln-v400-beep, BEEP, M300)"
+"sound.buzzer" = "active buzzer on the pad's PL11, and the A133 codec's EAR jack for a speaker; SOUND_SETUP OUTPUT= picks one (M300, BEEP, kiln-v400-beep)"
 "net.ethernet" = "none on the pad; USB adapters (RTL8152) work"
 "net.wifi" = "BCM43438 (SDIO), with FLSun's firmware file from the pad's eMMC"
 camera = "a USB UVC camera works; none in the box"

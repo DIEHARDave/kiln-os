@@ -17,8 +17,8 @@ USB.
 | Wi-Fi | BCM43438 (SDIO) | works, with FLSun's firmware file ([wifi.md](../flsun/wifi.md)) |
 | Ethernet | an on-board RTL8152 with no jack fitted (`eth0`) | a USB adapter works: on FLSun's kernel only RTL8152 ([wifi.md](../flsun/wifi.md#wired)) |
 | USB | host ports behind an on-board hub | mainboard, camera, Ethernet |
-| Buzzer | active buzzer on PL11 | `BEEP`, `M300` ([setup-and-print.md](../flsun/setup-and-print.md#the-buzzer)) |
-| Audio | A133 codec, amplifier to the EAR jack only | not used |
+| Buzzer | active buzzer on PL11 | one of the two sound outputs: `M300`, `BEEP`, print event sounds ([setup-and-print.md](../flsun/setup-and-print.md#sound)) |
+| Audio | A133 codec (card `audiocodec` under FLSun's kernel), its amplifier (enabled by PH7) to the EAR jack | a speaker in the EAR jack is the other output (`SOUND_SETUP OUTPUT=codec`); FLSun's kernel only, mainline has no driver for it |
 | Clock | A133 RTC, no battery | keeps time over a restart, not over power-off; Kiln restores a saved time at start, then NTP |
 
 ## The mainboard

@@ -12,12 +12,13 @@ firmware and its `nvram.txt`), and has a mainline Linux 7.3 kernel as an
 option ([hardware.md](hardware.md#flsun-files),
 [bring-up.md](bring-up.md#mainline-kernel)). Unlike the T1 it installs
 from a USB stick, has no Ethernet port of its own (a USB adapter works),
-probes with a level switch that may not be fitted, and has a buzzer and a
-lit logo. What works today on one printer (the developer's, with the
-level switch not fitted): HelixScreen on the pad's screen with touch,
-Klipper ready with the stock mainboard, Fluidd or Mainsail, Wi-Fi and USB
-Ethernet, a USB camera, the pad's buzzer, A/B updates that fall back by
-themselves. A whole print is not tested yet.
+probes with a level switch that may not be fitted, and has a buzzer, an
+EAR jack for a speaker and a lit logo. What works today on one printer
+(the developer's, with the level switch not fitted): HelixScreen on the
+pad's screen with touch, Klipper ready with the stock mainboard, Fluidd or
+Mainsail, Wi-Fi and USB Ethernet, a USB camera, the pad's buzzer and a
+speaker in its EAR jack, A/B updates that fall back by themselves. A whole
+print is not tested yet.
 
 Shared with the T1 ([FLSun deltas](../flsun/README.md)):
 
@@ -28,8 +29,8 @@ Shared with the T1 ([FLSun deltas](../flsun/README.md)):
   FLSun's system (take the card out)
 - [wifi.md](../flsun/wifi.md): Wi-Fi and wired networks
 - [setup-and-print.md](../flsun/setup-and-print.md): the probe guard,
-  delta calibration and the mesh, the print macros, the lights and the
-  buzzer
+  delta calibration and the mesh, the print macros, the lights and
+  sound
 - [updates.md](../flsun/updates.md): the A/B slots, how an update is
   written, tried and kept, the watchdog, choosing the kernel, and the
   root agent's `os-update`

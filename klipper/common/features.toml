@@ -235,8 +235,10 @@ addable = false
 ["sound.buzzer"]
 meaning = "a speaker or buzzer"
 # a buzzer on a PWM channel of the SoC: /sys/class/pwm/pwmchip<pwm_chip>,
-# channel <pwm_channel> (S35ad5x-sound, docs/sound.md)
-params = { pwm_chip = "int", pwm_channel = "int" }
+# channel <pwm_channel>; an active buzzer on a GPIO line: /dev/gpiochip
+# <gpio_chip>, line <gpio_line>; a sound card with a speaker output, its
+# ALSA id <card> (S35ad5x-sound, docs/sound.md)
+params = { pwm_chip = "int", pwm_channel = "int", gpio_chip = "int", gpio_line = "int", card = "string" }
 since = "1.22"
 addable = false
 

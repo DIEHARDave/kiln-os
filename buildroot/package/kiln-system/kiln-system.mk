@@ -70,6 +70,10 @@ define KILN_SYSTEM_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/sbin/ad5x-webui
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-sound \
 		$(TARGET_DIR)/usr/bin/ad5x-sound
+	# HelixScreen's sound player where it streams PCM (S70helixscreen,
+	# docs/sound.md)
+	$(INSTALL) -D -m 0755 $(@D)/bin/kiln-sound-pcm \
+		$(TARGET_DIR)/usr/libexec/kiln-sound-pcm
 	$(INSTALL) -D -m 0755 $(@D)/ad5x-fbstream \
 		$(TARGET_DIR)/usr/bin/ad5x-fbstream
 	$(INSTALL) -D -m 0755 $(@D)/bin/ad5x-umask \

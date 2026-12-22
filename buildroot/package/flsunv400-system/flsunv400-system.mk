@@ -22,7 +22,8 @@ define FLSUNV400_SYSTEM_INSTALL_TARGET_CMDS
 		chmod 0755 $(TARGET_DIR)/$$p || exit 1; \
 	done
 	for s in S00kiln-boot-wdt S00kiln-card S01kilnlog S02kiln-flsun \
-			S05kiln-display S41kiln-usb-net S69kiln-hide-disp; do \
+			S05kiln-display S34kiln-codec S41kiln-usb-net \
+			S69kiln-hide-disp; do \
 		chmod 0755 $(TARGET_DIR)/etc/init.d/$$s || exit 1; \
 	done
 	# The shared FLSun scripts (flsun-system) read the V400's slot state

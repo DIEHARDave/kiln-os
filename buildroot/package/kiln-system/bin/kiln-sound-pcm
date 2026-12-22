@@ -1,0 +1,23 @@
+#!/bin/sh
+# HelixScreen's sound player (HELIX_PCM_PLAYER, set by S70helixscreen): its
+# PCM pipe backend (patch 0142) starts it for a burst of sound with aplay's
+# arguments and raw S16_LE mono on stdin. The screen's sounds go where the
+# printer's go: Klipper's ad5x_sound writes the chosen output (SOUND_SETUP
+# OUTPUT=) to /run/ad5x-sound/output. "codec": aplay on the default device
+# (the board's, a mixing one on the V400); "buzzer": ad5x-sound, on while
+# the sound is loud enough (docs/sound.md). Before Klipper has written it,
+# the printer's first output (the buzzer when there is one, as ad5x-sound).
+out=$(cat /run/ad5x-sound/output 2>/dev/null)
+if [ -z "$out" ]; then
+	out=codec
+	grep -q -E '^(PWM|GPIO)=' /run/ad5x-sound.conf 2>/dev/null && out=buzzer
+fi
+if [ "$out" = buzzer ]; then
+	rate=48000
+	while [ $# -gt 0 ]; do
+		[ "$1" = -r ] && [ $# -gt 1 ] && rate=$2
+		shift
+	done
+	exec /usr/bin/ad5x-sound pcm "$rate" --output buzzer
+fi
+exec aplay "$@"

@@ -7,6 +7,9 @@ config BR2_PACKAGE_FLSUNV400_SYSTEM
 	select BR2_PACKAGE_E2FSPROGS
 	select BR2_PACKAGE_DOSFSTOOLS
 	select BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT
+	select BR2_PACKAGE_ALSA_UTILS # S34kiln-codec, the codec's sounds
+	select BR2_PACKAGE_ALSA_UTILS_AMIXER
+	select BR2_PACKAGE_ALSA_UTILS_APLAY
 	help
 	  The FLSUN V400 Speeder Pad's own half of the FLSun boot layer
 	  (the shared half is flsun-system), on a microSD card in the
@@ -21,4 +24,6 @@ config BR2_PACKAGE_FLSUNV400_SYSTEM
 	  partition (S01kilnlog), the FLSun Wi-Fi firmware from the
 	  card (S02kiln-flsun), DHCP on USB Ethernet adapters
 	  (S41kiln-usb-net), the display engine fix and boot logo
-	  (S05kiln-display) and the beeper (kiln-v400-beep).
+	  (S05kiln-display), the buzzer (kiln-v400-beep) and the
+	  codec's mixer and default device (S34kiln-codec,
+	  asound.conf).

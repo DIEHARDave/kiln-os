@@ -107,6 +107,16 @@ HELIXSCREEN_MAKE_OPTS = \
 	SKIP_OPTIONAL_DEPS=1 \
 	NO_COLOR=1
 
+# A printer whose image has a sound card and aplay (the V400's codec):
+# HelixScreen's PCM pipe sound backend, which streams to a player started
+# only for a burst of sound (patch 0142; upstream builds it into its MIPS
+# target only). S70helixscreen names the player (HELIX_PCM_PLAYER), so the
+# screen follows the printer's chosen output. Not its ALSA backend: that
+# keeps the card open for as long as the screen runs.
+ifeq ($(BR2_PACKAGE_ALSA_UTILS_APLAY),y)
+HELIXSCREEN_MAKE_OPTS += HELIX_PCM_PIPE=yes
+endif
+
 # CC and CXX in the environment (not on the command line): the host's
 # compilers for upstream's host-side checks. Without them, from 1.2.0-beta.1
 # on, the Makefile takes clang++ as its default compiler wherever the build

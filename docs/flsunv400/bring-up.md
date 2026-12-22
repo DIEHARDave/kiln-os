@@ -32,7 +32,9 @@ The pieces:
   layer (card fit, A/B slots and kernel choice in `kiln-slot.txt` and
   `kiln-kernel.txt` through `v400-slot.sh`, the trial watchdog, KILNLOG,
   FLSun's Wi-Fi firmware from the card, DHCP on USB Ethernet adapters,
-  the display engine fix, the beeper tools).
+  the display engine fix, the buzzer's udev rule and shell tool, the
+  codec's mixer (`S34kiln-codec`) and default device (`asound.conf`,
+  dmix)).
 - `buildroot/package/flsun-system`: the half shared with the T1 (the
   data partition, the slot's confirmation, `kiln-flsun-update` with
   `kiln-v400-update` as a link, `os-update`, `card-gpt.py`), see
@@ -40,7 +42,10 @@ The pieces:
 - `buildroot/patches/flsunv400`: BusyBox init and getty for the pad's
   serial console, the 4.9 headers' `unifdef` with GCC 14.
 - `klipper/flsunv400/`: `flsunv400.cfg` (includes `klipper/flsun/flsun.cfg`,
-  shared with the T1), the generic `printer.cfg`, `extras/kiln_beeper.py`.
+  shared with the T1), the generic `printer.cfg`. Sound is Kiln's
+  `[kiln_sound]` with two outputs, the buzzer and the codec
+  (`device.toml` "sound.buzzer": `gpio_chip`, `gpio_line`, `card`;
+  [sound.md](../sound.md)).
 
 No kernel is built: FLSun's 4.9 kernel and device tree are copied from the
 pad's eMMC at the first start. The optional mainline kernel is built
@@ -77,7 +82,10 @@ Not ready to be the default:
   FLSun's kernel passes the same test. Parked.
 - **No backlight control.** The PWM backlight needs a driver change and a
   check of its polarity on the pad.
-- **No audio.** The codec only feeds the EAR jack; none is shipped.
+- **No codec.** Mainline has no driver for the A133's codec (FLSun's
+  kernel drives it; a minimal one would follow the H616's in
+  `sun4i-codec.c`), so the EAR jack is silent and the buzzer is the only
+  output. The buzzer's GPIO chip number under mainline is not checked.
 - **Kernel release string.** It must be built with a fixed `LOCALVERSION`
   so modules keep matching across rebuilds.
 

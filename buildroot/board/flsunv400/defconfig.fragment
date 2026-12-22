@@ -65,6 +65,14 @@ BR2_PACKAGE_WPA_SUPPLICANT_WEXT=y
 # Board checks (touch, I2C)
 BR2_PACKAGE_EVTEST=y
 BR2_PACKAGE_I2C_TOOLS=y
+# The pad's sound card: the A133's codec, which FLSun's kernel drives
+# (card 0, "audiocodec"): aplay plays it (Kiln's sound player and
+# HelixScreen's sounds), amixer sets it up (S34kiln-codec)
+BR2_PACKAGE_ALSA_LIB=y
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_AMIXER=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y
+# BR2_PACKAGE_ALSA_UTILS_ALSAMIXER is not set
 
 # Root: ext4 in a 1 GiB slot. FLSun's 4.9 kernel can't mount an ext4 with
 # 64bit, orphan_file or metadata_csum_seed.
