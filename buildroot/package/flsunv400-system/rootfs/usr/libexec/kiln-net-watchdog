@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN V400: resets a USB Ethernet adapter that stops sending. Seen with
+# the RTL8152 under the mainline kernel: the link stays up and packets keep
+# coming in, but nothing goes out and the kernel logs nothing, so the pad
+# drops off the network for good. Resetting just that USB device (its
+# "authorized" switch) brings it straight back; kiln-net-hotplug then gives
+# the new interface DHCP.
+#
+# Every 15 s it pings the default gateway, if the default route goes
+# through a USB interface with carrier. After 4 misses in a row (about a
+# minute) it resets that adapter. A gateway that is really down (a router
+# restarting) also looks like this, so the wait after each reset doubles,
+# from 2 up to 32 minutes, and drops back once the gateway answers.
+# Started by S42kiln-net-watchdog.
+
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+INTERVAL=15
+MISSES=4
+
+log() {
+	logger -t kiln-net-watchdog "$*"
+}
+
+miss=0
+hold=0		# seconds left before another reset is allowed
+backoff=120
+
+while :; do
+	sleep $INTERVAL
+	[ "$hold" -gt 0 ] && hold=$((hold - INTERVAL))
+	set -- $(ip route show default 2>/dev/null | head -1)
+	gw= dev=
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		via) gw=$2 ;;
+		dev) dev=$2 ;;
+		esac
+		shift
+	done
+	if [ -z "$gw" ] || [ -z "$dev" ]; then
+		miss=0
+		continue
+	fi
+	# only USB adapters with a link: no cable, or Wi-Fi, is not ours to fix
+	ud=$(readlink -f "/sys/class/net/$dev/device" 2>/dev/null)
+	case "$ud" in
+	*/usb*) ;;
+	*) miss=0; continue ;;
+	esac
+	if [ "$(cat "/sys/class/net/$dev/carrier" 2>/dev/null)" != 1 ]; then
+		miss=0
+		continue
+	fi
+	if ping -c 1 -W 2 -I "$dev" "$gw" >/dev/null 2>&1; then
+		[ "$miss" -ge "$MISSES" ] && log "$dev: gateway $gw answers again"
+		miss=0
+		backoff=120
+		continue
+	fi
+	miss=$((miss + 1))
+	[ "$miss" -lt "$MISSES" ] || [ "$hold" -gt 0 ] && continue
+	usb=$(readlink -f "$ud/..")
+	log "$dev: gateway $gw silent for $((miss * INTERVAL)) s with link up (rx $(cat "/sys/class/net/$dev/statistics/rx_packets") tx $(cat "/sys/class/net/$dev/statistics/tx_packets")): resetting USB device $(basename "$usb"); next reset no sooner than $((backoff / 60)) min"
+	echo 0 > "$usb/authorized"
+	sleep 2
+	echo 1 > "$usb/authorized"
+	miss=0
+	hold=$backoff
+	[ "$backoff" -lt 1920 ] && backoff=$((backoff * 2))
+done
