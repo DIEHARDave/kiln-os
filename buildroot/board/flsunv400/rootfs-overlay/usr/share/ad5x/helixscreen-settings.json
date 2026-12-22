@@ -2,6 +2,7 @@
   "active_printer_id": "default",
   "config_version": 36,
   "display": {
+    "backlight_enable_ioctl": false,
     "bed_mesh_render_mode": 0,
     "dim_brightness": 30,
     "dim_sec": 600,

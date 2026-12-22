@@ -237,7 +237,6 @@ NetworkManager can't build against. These come from the FLSun boot layer
 | `S60kiln-flsun-mcu` | `kiln-flsun-mcu` | `kiln-flsun-mcu boot`: checks the mainboard's firmware against the one the image ships, links the config for it, flashes it with `AUTOFLASH=yes`; with `ask` Klipper's `[kiln_flsun_mcu]` asks on screen. | `/data/ad5x/t1-mcu.conf`, the mainboard | `/data/ad5x/t1-mcu.json`, `/run/kiln/t1-mcu.cfg` (T1) |
 | `S60t1-features` | `board/flsunt1/post-build.sh` | The T1's runtime features (camera, accelerometer) for Klipper's plugin manager and Moonraker. | `/run/kiln/t1-mcu.cfg`, USB | `/run/kiln/device-features.json` |
 | `S60t1-light` | `board/flsunt1/post-build.sh` | Exports the chamber light's GPIO (on, as FLSun leaves it) for user `klipper`. | | `/sys/class/gpio/gpio108` |
-| `S69kiln-hide-disp` | `flsunv400-system` | Moves `/dev/disp` away before HelixScreen starts: its backlight control there turns FLSun's 4.9 kernel's panel off. | | `/dev/.disp-hidden-for-helixscreen` |
 | `S99kiln-slot` | `flsun-system` | The end of start-up: on a trial start the slot counts as working by device.toml's `[boot] confirm` (`printer-health` once Klipper and Moonraker answer, or at once), and becomes the slot that starts; any other start writes `/run/kiln-booted` at once. Reports the slots. | the slot state (`flsun-board.sh`), `/etc/kiln/health.conf` | the slot state, `/run/kiln-booted` |
 
 ## When you add or change a script

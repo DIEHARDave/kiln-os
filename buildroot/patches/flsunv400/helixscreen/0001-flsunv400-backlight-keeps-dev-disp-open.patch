@@ -1,0 +1,205 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <DIEHARDave@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 07:00:00 +0000
+Subject: [PATCH] backlight: FLSUN V400, keep /dev/disp open
+
+On the FLSUN Speeder Pad (FLSun's sun50iw10 4.9 kernel) every close()
+of /dev/disp runs disp_lcd_disable: the panel controller and the
+backlight PWM go off, even while another process still has /dev/disp
+open. The Allwinner backend opened and closed /dev/disp for every
+brightness change, so Kiln hid /dev/disp from HelixScreen and the
+screen had no brightness control.
+
+The backend now opens /dev/disp once, in probe_device(), and keeps it
+for the life of the process; every ioctl goes through that file. When a
+previous HelixScreen's exit has turned the panel off
+(DISP_GET_OUTPUT_TYPE returns 0), DISP_DEVICE_SWITCH to the LCD brings
+it back.
+
+/display/backlight_enable_ioctl now defaults to false: after
+BACKLIGHT_DISABLE and ENABLE the pad's PWM comes back with its polarity
+inverted (as on the Elegoo CC1), so brightness and sleep use
+SET_BRIGHTNESS only.
+
+Tested by hand on a V400: with one file kept open, levels 50, 100, 197
+and 255 give PWM duty 95, 189, 371 and 478 of 480, polarity kept; a
+second open and close turns the panel off; DEVICE_SWITCH turns it back
+on; DISABLE + ENABLE inverts the polarity.
+---
+--- a/src/platform/display/backlight_backend.cpp
++++ b/src/platform/display/backlight_backend.cpp
+@@ -403,6 +403,15 @@
+     static constexpr unsigned long kDispLcdGetBrightness = 0x103;
+     static constexpr unsigned long kDispLcdBacklightEnable = 0x104;
+     static constexpr unsigned long kDispLcdBacklightDisable = 0x105;
++    // FLSUN Speeder Pad (sun50iw10, FLSun's 4.9 kernel): every close() of
++    // /dev/disp runs disp_lcd_disable, which turns the panel off, even while
++    // another file is still open. So this backend opens /dev/disp once and
++    // keeps it open for the life of the process (disp_fd_). When a previous
++    // process's exit has turned the panel off, DISP_DEVICE_SWITCH to the LCD
++    // brings it back.
++    static constexpr unsigned long kDispDeviceSwitch = 0x0F;
++    static constexpr unsigned long kDispGetOutputType = 0x09;
++    static constexpr unsigned long kDispOutputTypeLcd = 1;
+ 
+     static constexpr int kMaxBrightness = 255;
+ 
+@@ -411,7 +420,9 @@
+         // BACKLIGHT_ENABLE/DISABLE ioctls are used. Config opt-out skips those
+         // ioctls entirely and uses SET_BRIGHTNESS only.
+         auto* config = helix::Config::get_instance();
+-        use_enable_ioctl_ = config->get<bool>("/display/backlight_enable_ioctl", true);
++        // FLSUN Speeder Pad: after BACKLIGHT_DISABLE + ENABLE the PWM comes
++        // back with its polarity inverted, so the default here is off
++        use_enable_ioctl_ = config->get<bool>("/display/backlight_enable_ioctl", false);
+ 
+         probe_device();
+         // AD5M-specific driver quirk: DISP2 can get into "inverted" state where
+@@ -440,27 +451,26 @@
+      * resets the PWM polarity to normal operation.
+      */
+     void reset_driver_state() {
+-        FdGuard fd(open(kDispDevice, O_RDWR));
+-        if (fd.get() < 0) {
++        if (disp_fd_ < 0) {
+             return;
+         }
+ 
+         unsigned long args[4] = {0, 0, 0, 0};
+ 
+         // Disable backlight first to reset driver state
+-        if (ioctl(fd.get(), kDispLcdBacklightDisable, args) == 0) {
++        if (ioctl(disp_fd_, kDispLcdBacklightDisable, args) == 0) {
+             spdlog::info("[Backlight-Allwinner] Reset: DISABLE to clear driver state");
+         }
+ 
+         // Brief delay for hardware to settle (10ms)
+         usleep(10000);
+ 
+-        if (ioctl(fd.get(), kDispLcdBacklightEnable, args) == 0) {
++        if (ioctl(disp_fd_, kDispLcdBacklightEnable, args) == 0) {
+             spdlog::info("[Backlight-Allwinner] Reset: ENABLE after state clear");
+         }
+ 
+         args[1] = kMaxBrightness;
+-        if (ioctl(fd.get(), kDispLcdSetBrightness, args) == 0) {
++        if (ioctl(disp_fd_, kDispLcdSetBrightness, args) == 0) {
+             spdlog::info("[Backlight-Allwinner] Reset: brightness set to max");
+         }
+     }
+@@ -470,10 +480,7 @@
+             return false;
+         }
+ 
+-        FdGuard fd(open(kDispDevice, O_RDWR));
+-        if (fd.get() < 0) {
+-            int err = errno; // Capture immediately
+-            spdlog::warn("[Backlight-Allwinner] Cannot open {}: {}", kDispDevice, strerror(err));
++        if (disp_fd_ < 0) {
+             return false;
+         }
+ 
+@@ -491,7 +498,7 @@
+             // Set PWM duty cycle to 0 first - on some Allwinner variants (AD5M),
+             // BACKLIGHT_DISABLE alone doesn't control the PWM output
+             args[1] = 0;
+-            int ret = ioctl(fd.get(), kDispLcdSetBrightness, args);
++            int ret = ioctl(disp_fd_, kDispLcdSetBrightness, args);
+             if (ret < 0) {
+                 int err = errno;
+                 spdlog::warn("[Backlight-Allwinner] ioctl SET_BRIGHTNESS(0) failed: {}",
+@@ -503,7 +510,7 @@
+                 // Skipped when backlight_enable_ioctl is false — some platforms invert
+                 // PWM polarity when BACKLIGHT_DISABLE is called.
+                 args[1] = 0;
+-                ret = ioctl(fd.get(), kDispLcdBacklightDisable, args);
++                ret = ioctl(disp_fd_, kDispLcdBacklightDisable, args);
+                 if (ret < 0) {
+                     int err = errno;
+                     spdlog::warn("[Backlight-Allwinner] ioctl BACKLIGHT_DISABLE failed: {}",
+@@ -516,7 +523,7 @@
+             if (use_enable_ioctl_) {
+                 // Enable backlight first (required on AD5M before SET_BRIGHTNESS works).
+                 // Skipped when backlight_enable_ioctl is false to avoid polarity issues.
+-                int ret = ioctl(fd.get(), kDispLcdBacklightEnable, args);
++                int ret = ioctl(disp_fd_, kDispLcdBacklightEnable, args);
+                 if (ret < 0) {
+                     int err = errno;
+                     spdlog::warn("[Backlight-Allwinner] ioctl BACKLIGHT_ENABLE failed: {}",
+@@ -526,7 +533,7 @@
+             }
+ 
+             args[1] = static_cast<unsigned long>(brightness);
+-            int ret = ioctl(fd.get(), kDispLcdSetBrightness, args);
++            int ret = ioctl(disp_fd_, kDispLcdSetBrightness, args);
+             if (ret < 0) {
+                 int err = errno;
+                 spdlog::warn("[Backlight-Allwinner] ioctl SET_BRIGHTNESS failed: {}",
+@@ -545,14 +552,13 @@
+             return -1;
+         }
+ 
+-        FdGuard fd(open(kDispDevice, O_RDONLY));
+-        if (fd.get() < 0) {
++        if (disp_fd_ < 0) {
+             return -1;
+         }
+ 
+         // ioctl args: [screen_id, 0, 0, 0]
+         unsigned long args[4] = {0, 0, 0, 0};
+-        int ret = ioctl(fd.get(), kDispLcdGetBrightness, args);
++        int ret = ioctl(disp_fd_, kDispLcdGetBrightness, args);
+ 
+         if (ret < 0) {
+             return -1;
+@@ -585,9 +591,10 @@
+             return;
+         }
+ 
+-        // Try to open and verify ioctl works
+-        FdGuard fd(open(kDispDevice, O_RDONLY));
+-        if (fd.get() < 0) {
++        // Open once and keep it open (see kDispDeviceSwitch): never closed,
++        // the process's exit closes it
++        int fd = open(kDispDevice, O_RDWR | O_CLOEXEC);
++        if (fd < 0) {
+             int err = errno; // Capture immediately
+             spdlog::debug("[Backlight-Allwinner] Cannot open {}: {}", kDispDevice, strerror(err));
+             return;
+@@ -595,7 +602,7 @@
+ 
+         // Test GET_BRIGHTNESS to verify this is a display with backlight control
+         unsigned long args[4] = {0, 0, 0, 0};
+-        int ret = ioctl(fd.get(), kDispLcdGetBrightness, args);
++        int ret = ioctl(fd, kDispLcdGetBrightness, args);
+ 
+         if (ret < 0) {
+             int err = errno; // Capture immediately
+@@ -603,14 +610,26 @@
+             return;
+         }
+ 
++        disp_fd_ = fd;
+         available_ = true;
++
++        // A previous HelixScreen's exit closed /dev/disp and turned the panel
++        // off: switch the LCD back on (output type 0 = none)
++        unsigned long type_args[4] = {0, 0, 0, 0};
++        if (ioctl(disp_fd_, kDispGetOutputType, type_args) == 0) {
++            unsigned long switch_args[4] = {0, kDispOutputTypeLcd, 0, 0};
++            if (ioctl(disp_fd_, kDispDeviceSwitch, switch_args) == 0) {
++                spdlog::info("[Backlight-Allwinner] Panel was off: switched the LCD on");
++            }
++        }
+         int raw = (ret > 0) ? ret : static_cast<int>(args[1]);
+         spdlog::info("[Backlight-Allwinner] Found {} (raw brightness: {}{})", kDispDevice, raw,
+                      use_enable_ioctl_ ? "" : ", enable ioctl disabled");
+     }
+ 
+     bool available_ = false;
+-    bool use_enable_ioctl_ = true;
++    bool use_enable_ioctl_ = false;
++    int disp_fd_ = -1; // /dev/disp, kept open (never closed)
+ };
+ // BacklightBackendBrightnessCli - Creality Sonic Pad `brightness` helper tool
+ 
