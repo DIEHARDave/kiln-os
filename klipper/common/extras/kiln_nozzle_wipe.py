@@ -42,9 +42,27 @@
 #   #                     # default travel_speed
 #   #speed: 50            # mm/s along the strokes
 #   #z_speed: 5           # mm/s up and down
+#   #pad_from: purge_box  # the object whose status has the purge spot
+#   #                     # (x, y, toolhead). A wiper of kind pad is wiped
+#   #                     # from there; without it the kind isn't offered
+#   #pad_speed: 75        # a pad's strokes (mm/s)
+#   #pad_entry_speed: 50  # from the purge spot onto the pad and back
+#   #pad_z: 2             # with less than this under the nozzle the bed goes
+#   #                     # down to it first (mm); it never comes up
 #   #after_purge: True    # the printer's macros wipe after each purge
 #   #                     # (default; KILN_NOZZLE_WIPER AUTO= overrides it)
 #   #variable: nozzle_wiper   # the save_variables key (AUTO=: <variable>_auto)
+#
+# A pad (kind pad) is fixed to the frame beside the purge spot, on a
+# printer whose Z moves the bed (the Creator 5): the nozzle's height over it
+# never changes, so the wipe is X and Y only and has no wipe height to set.
+# From the purge spot it goes along X at the spot's Y, then along Y to the
+# pad, strokes across it from the side far from the spot to the side near
+# it, and leaves the same way, along Y and then X: never slanting past what
+# is in front of the spot (on the Creator 5 the docked T3). TRACE=1 runs it
+# at 10 mm/s to watch it. The idea and the stroke order are from
+# OpenCreator's Klipper fork (creator5_toolchanger.py, GPL-3.0;
+# docs/borrowed.md).
 #
 #   KILN_NOZZLE_WIPE [PLAN=1]   with a wiper set up: lifts to travel_z
 #       (never lowers on the way there), travels to the start
@@ -89,12 +107,21 @@
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import ast
 import logging
+import math
 
 # kind: (strokes, step between strokes, press below the touch height)
 KINDS = {'silicone': (2, 0., .3), 'brush': (6, 1., 1.),
-         'bed_edge': (2, 0., 0.)}
+         'bed_edge': (2, 0., 0.), 'pad': (25, .0625, 0.)}
+# Wipers fixed to the frame at the nozzle's height, on a printer whose Z
+# moves the bed: X and Y alone bring the nozzle onto them, Z never does
+FIXED = ('pad',)
+PAD_GAP = 3.       # a pad stays this far from the purge spot (mm)
+MAX_STROKES = 20
+MAX_PAD_STROKES = 40
+TRACE_SPEED = 10.  # KILN_NOZZLE_WIPE TRACE=1, a pad's slow wipe (mm/s)
 KIND_LABELS = (("Silicone or rubber strip", "silicone"),
                ("Brush", "brush"), ("Bed edge", "bed_edge"))
+PAD_LABEL = ("Pad beside the purge spot", "pad")
 DIRECTIONS = {'x': (1., 0.), '-x': (-1., 0.), 'y': (0., 1.),
               '-y': (0., -1.)}
 MIN_LENGTH, MAX_LENGTH = 2., 50.
@@ -150,10 +177,55 @@ def wiper_points(w):
     return pts
 
 
+def pad_rect(w):
+    """A pad's x0, y0, x1, y1: length along direction from its corner x, y,
+    the strokes' step to the left of it"""
+    dx, dy = DIRECTIONS[w['direction']]
+    side = w['step'] * (w['strokes'] - 1)
+    x, y = w['x'] + dx * w['length'], w['y'] + dy * w['length']
+    x, y = x - dy * side, y + dx * side
+    return (min(x, w['x']), min(y, w['y']), max(x, w['x']), max(y, w['y']))
+
+
+def pad_corners(a, b, strokes):
+    """The fields of the pad between two opposite corners (x, y), its
+    strokes along the longer side"""
+    x0, x1 = sorted((a[0], b[0]))
+    y0, y1 = sorted((a[1], b[1]))
+    along_x = x1 - x0 >= y1 - y0
+    length, width = (x1 - x0, y1 - y0) if along_x else (y1 - y0, x1 - x0)
+    return {'x': x0 if along_x else x1, 'y': y0,
+            'direction': 'x' if along_x else 'y', 'length': round(length, 2),
+            'step': round(width / max(strokes - 1, 1), 6)}
+
+
+def pad_points(w, spot):
+    """A pad's strokes: rows from the side far from spot (x, y) to the side
+    near it, the last one ending at the corner nearest spot"""
+    x0, y0, x1, y1 = pad_rect(w)
+    i = 0 if w['direction'] in ('x', '-x') else 1     # along
+    j = 1 - i                                         # across
+    lo, hi = (x0, y0), (x1, y1)
+    ends = sorted((lo[i], hi[i]), key=lambda v: abs(v - spot[i]))
+    near, far = sorted((lo[j], hi[j]), key=lambda v: abs(v - spot[j]))
+    n = w['strokes']
+    pts = []
+    for row in range(n):
+        across = near + (far - near) * row / max(n - 1, 1)
+        # Built from the end back: each row's end, then its start
+        for along in (ends if row % 2 == 0 else ends[::-1]):
+            pt = (along, across) if i == 0 else (across, along)
+            if not pts or pts[-1] != pt:
+                pts.append(pt)
+    return pts[::-1]
+
+
 def wiper_fields(w):
     """(a saved wiper's fields, None), or (None, why it isn't one)"""
     if not isinstance(w, dict):
         return None, "not a wiper's fields"
+    if w.get('kind') in FIXED:
+        w = dict(w, z=0.)
     missing = [k for k in ('kind', 'x', 'y', 'z', 'direction', 'length',
                            'strokes', 'step') if k not in w]
     if missing:
@@ -175,8 +247,9 @@ def wiper_fields(w):
     if not MIN_LENGTH <= out['length'] <= MAX_LENGTH:
         return None, "stroke length %g mm is outside %g-%g mm" % (
             out['length'], MIN_LENGTH, MAX_LENGTH)
-    if not 1 <= out['strokes'] <= 20:
-        return None, "%d strokes is outside 1-20" % (out['strokes'],)
+    most = MAX_PAD_STROKES if out['kind'] in FIXED else MAX_STROKES
+    if not 1 <= out['strokes'] <= most:
+        return None, "%d strokes is outside 1-%d" % (out['strokes'], most)
     if not 0. <= out['step'] <= 5.:
         return None, "step %g mm is outside 0-5 mm" % (out['step'],)
     return out, None
@@ -216,6 +289,11 @@ class KilnNozzleWipe:
                                          above=0.)
         self.speed = config.getfloat('speed', 50., above=0., maxval=300.)
         self.z_speed = config.getfloat('z_speed', 5., above=0., maxval=20.)
+        self.pad_from = config.get('pad_from', '').strip() or None
+        self.pad_speed = config.getfloat('pad_speed', 75., above=0.)
+        self.pad_entry_speed = config.getfloat('pad_entry_speed', 50.,
+                                               above=0.)
+        self.pad_z = config.getfloat('pad_z', 2., minval=0.)
         self.after_purge = config.getboolean('after_purge', True)
         self.variable = config.get('variable', 'nozzle_wiper')
         self.wiper = None
@@ -306,6 +384,43 @@ class KilnNozzleWipe:
         return self.travel_speed if kt is None else kt.get_speed()
 
     # The wipe
+    def _spot(self, gm):
+        """The purge spot in the nozzle's G-code coordinates, or None"""
+        obj = (self.printer.lookup_object(self.pad_from, None)
+               if self.pad_from else None)
+        if obj is None:
+            return None
+        st = obj.get_status(self.reactor.monotonic())
+        o = gm['homing_origin']
+        return st['x'] - o.x, st['y'] - o.y
+
+    def _pad_path(self, w, spot):
+        """[(x, y, stroke?)] from the purge spot over the pad and back:
+        along X at the spot's Y, along Y, the strokes, along Y, along X"""
+        pts = pad_points(w, spot)
+        return ([(pts[0][0], spot[1], False), pts[0] + (False,)]
+                + [p + (True,) for p in pts[1:]]
+                + [(pts[-1][0], spot[1], False), spot + (False,)])
+
+    def _pad_plan(self, w, pos, spot, trace=False):
+        lines = ["G90"]
+        if pos.z < self.pad_z:
+            lines.append("G1 Z%.3f F%.0f" % (self.pad_z, self.z_speed * 60.))
+        if abs(pos.x - spot[0]) > .01 or abs(pos.y - spot[1]) > .01:
+            lines += self._go_to(spot, self._travel())
+        for x, y, stroke in self._pad_path(w, spot):
+            speed = (TRACE_SPEED if trace else self.pad_speed if stroke
+                     else self.pad_entry_speed)
+            lines.append("G1 X%.3f Y%.3f F%.0f" % (x, y, speed * 60.))
+        return lines
+
+    def _go_to(self, xy, speed):
+        """To the purge spot by the printer's safe way (mm/s)"""
+        if self.travel_gcode:
+            return [self.travel_gcode.format(x=xy[0], y=xy[1],
+                                             speed=speed * 60.)]
+        return ["G1 X%.3f Y%.3f F%.0f" % (xy[0], xy[1], speed * 60.)]
+
     def plan(self, w, current_z):
         """The wipe's moves as G-code lines"""
         lift = max(current_z, self.travel_z)
@@ -322,10 +437,37 @@ class KilnNozzleWipe:
         lines.append("G1 Z%.3f F%.0f" % (lift, self.z_speed * 60.))
         return lines
 
-    def _wipe_lines(self, w, error):
+    def _pad_why_not(self, th, gm, w, z):
+        """None when the way from the purge spot over the pad and back is
+        allowed, else why not"""
+        spot = self._spot(gm)
+        if spot is None:
+            return "this printer has no purge spot for a pad (pad_from)"
+        x0, y0, x1, y1 = pad_rect(w)
+        gap = math.hypot(max(x0 - spot[0], 0., spot[0] - x1),
+                         max(y0 - spot[1], 0., spot[1] - y1))
+        if gap < PAD_GAP:
+            return ("the pad is %.1f mm from the purge spot, at least %g mm"
+                    " needed" % (gap, PAD_GAP))
+        pts = [spot] + [p[:2] for p in self._pad_path(w, spot)]
+        for a, b in zip(pts, pts[1:]):
+            why = self._why_not(th, gm, a + (z,), b + (z,))
+            if why:
+                return why
+        return None
+
+    def _wipe_lines(self, w, error, trace=False):
         th, gm = self._ready_to_move(error)
+        pos = gm['gcode_position']
+        if w['kind'] in FIXED:
+            why = self._pad_why_not(th, gm, w, max(pos.z, self.pad_z))
+            if why:
+                raise error("the wipe can't run: %s" % (why,))
+            return self._pad_plan(w, pos, self._spot(gm), trace)
+        if trace:
+            raise error("TRACE=1 is for a pad")
         pts = wiper_points(w)
-        z = gm['gcode_position'].z
+        z = pos.z
         lift = max(z, self.travel_z)
         why = self._why_not(th, gm, (pts[0][0], pts[0][1], lift),
                             (pts[0][0], pts[0][1], w['z']))
@@ -336,8 +478,8 @@ class KilnNozzleWipe:
             raise error("the wipe can't run: %s" % (why,))
         return self.plan(w, z)
 
-    def _run_wipe(self, w, error):
-        lines = self._wipe_lines(w, error)
+    def _run_wipe(self, w, error, trace=False):
+        lines = self._wipe_lines(w, error, trace)
         self.gcode.run_script_from_command(
             "SAVE_GCODE_STATE NAME=_kiln_nozzle_wipe\n%s\n"
             "RESTORE_GCODE_STATE NAME=_kiln_nozzle_wipe MOVE=0"
@@ -353,7 +495,8 @@ class KilnNozzleWipe:
                 " KILN_NOZZLE_WIPER" % (self.variable, self.wiper_error))
 
     cmd_WIPE_help = ("Wipe the nozzle on the wiper set up with"
-                     " NOZZLE_WIPER_SETUP; PLAN=1 lists the moves only")
+                     " NOZZLE_WIPER_SETUP; PLAN=1 lists the moves only,"
+                     " TRACE=1 wipes a pad slowly")
 
     def cmd_WIPE(self, gcmd):
         if self.wiper is None:
@@ -362,12 +505,13 @@ class KilnNozzleWipe:
 
         def error(msg):
             return gcmd.error("KILN_NOZZLE_WIPE: " + msg)
+        trace = bool(gcmd.get_int('TRACE', 0))
         if gcmd.get_int('PLAN', 0):
-            lines = self._wipe_lines(self.wiper, error)
+            lines = self._wipe_lines(self.wiper, error, trace)
             gcmd.respond_info("KILN_NOZZLE_WIPE (%s) would run:\n%s"
                               % (self.wiper['kind'], "\n".join(lines)))
             return
-        self._run_wipe(self.wiper, error)
+        self._run_wipe(self.wiper, error, trace)
 
     # The setup step (the wizard's, and NOZZLE_WIPER_SETUP's)
     def _error(self, msg):
@@ -426,6 +570,9 @@ class KilnNozzleWipe:
             self._move(s, tuple(target),
                        self.z_speed if axis == 'z' else self.jog_speed)
 
+    def _labels(self):
+        return KIND_LABELS + ((PAD_LABEL,) if self.pad_from else ())
+
     def _step(self, params):
         s = self.setup
         th, gm = self._status()
@@ -438,7 +585,7 @@ class KilnNozzleWipe:
         kind = s.ask("Nozzle wiper", [
             "What does this printer have to wipe the nozzle on? The nozzle"
             " then goes where you tell it, step by step."],
-            [(label, key) for label, key in KIND_LABELS]
+            [(label, key) for label, key in self._labels()]
             + [("No wiper", "none", "secondary")])
         if kind == 'none':
             self._save(s, None)
@@ -446,10 +593,12 @@ class KilnNozzleWipe:
             s.step_done("No wiper: purges end without a wipe")
             return
         strokes, step, press = KINDS[kind]
+        if kind in FIXED:
+            return self._pad_step(s, params, kind, strokes)
         x, y, _ = self._pos()
         if not self._move(s, (x, y, self.travel_z), self.z_speed):
             raise self._error("can't go to Z %g here" % (self.travel_z,))
-        if self.wiper is not None:
+        if self.wiper is not None and self.wiper['kind'] not in FIXED:
             # From the wiper set up before
             s.run_gcode(self.plan(dict(self.wiper, z=self.travel_z),
                                   self._pos()[2])[2])
@@ -495,6 +644,47 @@ class KilnNozzleWipe:
                                                  w['z']))
         s.step_done("Wiper saved: purges end with a wipe")
 
+    def _pad_step(self, s, params, kind, strokes):
+        x, y, z = self._pos()
+        # The bed only goes down here
+        if z < self.travel_z and not self._move(
+                s, (x, y, self.travel_z), self.z_speed):
+            raise self._error("can't go to Z %g here" % (self.travel_z,))
+        spot = self._spot(self._status()[1])
+        if spot is None:
+            raise self._error("this printer has no purge spot for a pad")
+        s.run_gcode("\n".join(["G90"] + self._go_to(spot, self.jog_speed)))
+        corners = [self._jog(s, title, [
+            "The pad is at the nozzle's height: move in small steps and"
+            " watch what is around the head. " + text], 'xy')[:2]
+            for title, text in (
+                ("First corner of the pad", "Nozzle over any corner."),
+                ("Opposite corner", "Now over the corner across from it."))]
+        w, why = wiper_fields(dict(pad_corners(corners[0], corners[1],
+                                               strokes),
+                                   kind=kind, strokes=strokes))
+        if w is None:
+            raise self._error(why)
+        why = self._why_not_wiper(w)
+        if why:
+            raise self._error(why)
+        while True:
+            ans = s.ask("Test the wipe", [
+                "Pad X %.1f-%.1f, Y %.1f-%.1f, %d strokes. The slow test"
+                " first." % (pad_rect(w)[0], pad_rect(w)[2], pad_rect(w)[1],
+                             pad_rect(w)[3], w['strokes'])],
+                [("Slow test", "trace"), ("Test wipe", "test"),
+                 ("Save", "save", "primary"), ("Start over", "again")])
+            if ans == 'again':
+                return self._step(params)
+            if ans == 'save':
+                break
+            s.status("Test wipe")
+            self._run_wipe(w, self._error, ans == 'trace')
+        self._save(s, w)
+        s.result("%s at X %.1f Y %.1f" % (kind, w['x'], w['y']))
+        s.step_done("Wiper saved: purges end with a wipe")
+
     def _save(self, s, w):
         self.wiper, self.wiper_error, self.draft = w, None, None
         s.run_gcode("SAVE_VARIABLE VARIABLE=%s VALUE=\"%r\""
@@ -505,6 +695,10 @@ class KilnNozzleWipe:
         w = self.wiper
         if w is None:
             text = self._no_wiper()
+        elif w['kind'] in FIXED:
+            text = "%s X %.2f-%.2f, Y %.2f-%.2f, %d strokes" % (
+                (w['kind'],) + tuple(pad_rect(w)[i] for i in (0, 2, 1, 3))
+                + (w['strokes'],))
         else:
             text = ("%s at X %.2f Y %.2f Z %.2f, %s %.1f mm, %d stroke%s%s"
                     % (w['kind'], w['x'], w['y'], w['z'], w['direction'],
@@ -519,6 +713,8 @@ class KilnNozzleWipe:
         keep_out, z_min), else why not. Positions are the nozzle's: the
         offset of the tool in use now counts"""
         th, gm = self._status()
+        if w['kind'] in FIXED:
+            return self._pad_why_not(th, gm, w, self.travel_z)
         if w['z'] < self.z_min:
             return "Z %.2f is below z_min %.2f" % (w['z'], self.z_min)
         pts = wiper_points(w)
@@ -550,7 +746,22 @@ class KilnNozzleWipe:
                          " tool on" % (what,))
 
     def _take(self, here, base, x, y, z, refuse):
-        if here == 'start':
+        if base.get('kind') in FIXED:
+            # Two opposite corners
+            if here == 'start':
+                base.update(x=x, y=y, corner=(x, y))
+                base.pop('direction', None)
+                base.pop('length', None)
+            elif here == 'end':
+                if 'corner' not in base:
+                    raise refuse("END: set the pad's first corner with START"
+                                 " first")
+                base.update(pad_corners(base['corner'], (x, y),
+                                        base['strokes']))
+            else:
+                raise refuse("%s: START or END; a pad has no wipe height"
+                             % (here.upper(),))
+        elif here == 'start':
             base['x'], base['y'] = x, y
         elif here == 'end':
             if 'x' not in base or 'y' not in base:
@@ -650,6 +861,8 @@ class KilnNozzleWipe:
             base = dict(self.draft or self.wiper or {})
             if kind is not None and kind != base.get('kind'):
                 strokes, step, _press = KINDS[kind]
+                if (kind in FIXED) != (base.get('kind') in FIXED):
+                    base = {}    # another place and shape
                 base.update(kind=kind, strokes=strokes, step=step)
             for key in ('x', 'y', 'z', 'length', 'step'):
                 if key.upper() in params:
@@ -662,6 +875,8 @@ class KilnNozzleWipe:
                 self._here(here, base, refuse)
             if find:
                 self._find(gcmd, find, base, refuse)
+            if base.get('kind') in FIXED:
+                base['z'] = 0.
             missing = [k for k in ('kind', 'x', 'y', 'z', 'direction',
                                    'length') if k not in base]
             if missing:
@@ -670,7 +885,9 @@ class KilnNozzleWipe:
                     "Nozzle wiper: kept, not saved yet; still to give: %s"
                     % (", ".join(m.upper() for m in missing),))
                 return
-            w = check_wiper(base)
+            w, why = wiper_fields(base)
+            if w is None and base['kind'] in FIXED:
+                raise refuse("not a pad: %s" % (why,))
             if w is None:
                 raise refuse(
                     "not a wiper: DIRECTION one of %s, LENGTH %g-%g mm,"
