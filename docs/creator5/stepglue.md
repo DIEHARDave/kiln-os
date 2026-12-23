@@ -119,7 +119,9 @@ at the time `t = sample + lead` from the queued crossings:
   at 1.2 A the stock motor reaches 24 V at about 460 mm/s, at 1.8 A (stock's run current) about
   370 mm/s. Past that point the current loop loses control and the phase current overshoots: 2.5 A
   peaks at 500 mm/s with 1.2 A set, before the fix. The glue now asks for no more current than
-  85 % of the bus can hold at the commanded speed (never less than the hold current), gives the
+  85 % of the bus can hold at the commanded speed (never less than 55 % of the run current, or the
+  hold current where that is lower: without a `hold_current` the hold current is the run current,
+  and a floor there would be no cut at all), gives the
   feed-forward at most 90 % of the bus and the current PIs only what it leaves (their output and
   integrator clamp there: no windup). The 500 mm/s move then peaks at 1.6 A. Periods where the
   current is cut this way are counted (`saturated` in the status) for the host to warn about.
@@ -136,6 +138,9 @@ at the time `t = sample + lead` from the queued crossings:
   hold over 50 ms; back to run at once on the next step. The delay counts control periods since
   the step count last changed, not clock time (which wraps every 7.16 s and brought run current
   back for the delay once a wrap).
+- **Changing the currents at rest.** A motor at rest goes to a new hold current, up or down, over
+  50 ms without waiting for a step. A lower trip level takes effect 5 ms after the current target
+  is down to the new run current; before that the old current itself would trip it.
 - **Enable.** A channel is energized only with its enable pin set, its mode not off, and
   SimpleFOC's start-up done. It energizes at the current commanded position; like any stepper
   driver, the rotor snaps to the nearest equilibrium of that field (within two full steps).

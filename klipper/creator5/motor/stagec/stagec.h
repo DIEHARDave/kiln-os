@@ -108,7 +108,8 @@ struct stagec_in {
     float off;
     float vel;           // steps/s, the commanded velocity
     float cur;           // A, run or hold current now (the glue's)
-    float run, hold;     // A, the run and hold currents
+    float run;           // A, the run current
+    float cut_min;       // A, the least the open loop's voltage limit cuts it to
     uint8_t stepping;    // steps came within the hold delay
     uint8_t sense_ok;    // the sense's offset known: closed loop and online R allowed
     float rip;           // el. rad, the ripple correction (motor_set_ripple) added to
@@ -122,6 +123,10 @@ int stagec_run(uint8_t ch, const struct stagec_in *in);
 // The alpha/beta voltage applied during the period before the last run, V;
 // returns 1 if that period was all open loop (no blend)
 int stagec_voltage(uint8_t ch, float *ua, float *ub);
+
+// Whether the last period ended fully closed: open loop has no share, so its
+// ripple correction isn't needed
+int stagec_closed(uint8_t ch);
 
 // Status
 #define STAGEC_ST_CLOSED      0x01 // closed loop (blend complete)

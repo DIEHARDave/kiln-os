@@ -185,6 +185,7 @@ CMD_QUERY = "motor_query oid=%c"
 CMD_RIPPLE = "motor_set_ripple oid=%c harmonic=%c dir=%c cos=%hi sin=%hi"
 CMD_QUERY_OFFSET = "motor_query_offset oid=%c"
 RESP_OFFSET = "motor_offset oid=%c a_ma=%hi b_ma=%hi learned_ms=%hu"
+OFFSET_LEARNED_MS = 2000    # learned (or set): stepglue.c's OFS_TAU_S
 # The ripple correction: harmonics 1..RIPPLE_K, mrad electrical; the
 # firmware takes 1e-4 rad (0.1 mrad) within 3000
 RIPPLE_K = 8
@@ -604,6 +605,10 @@ class Creator5Motor:
         self.hold_current = config.getfloat('hold_current',
                                             self.run_current, above=0.,
                                             maxval=self.run_current)
+        # What was asked for: a lower run current caps the hold current for
+        # as long as it lasts (None: hold at the run current)
+        self.hold_wanted = (self.hold_current if config.get(
+            'hold_current', None) is not None else None)
         read = [self._read_ripple(config, k) for k in range(1, RIPPLE_K + 1)]
         # per harmonic, each term a (forward, reverse) pair of (cos, sin):
         self.ripple = [r[0] for r in read]   # constants
@@ -1072,7 +1077,22 @@ class Creator5Motor:
         start (queue_digital_out) reached the MCU late, a 'Timer too close'
         shutdown at every start (R9, docs/creator5/stepglue.md section 12).
         Every harmonic is sent, zeros too: an MCU kept over a RESTART still
-        has the terms last set."""
+        has the terms last set. The currents and the sense offset for the
+        same reason."""
+        if self.set_current_cmd is not None:
+            self.set_current_cmd.send(
+                [self.oid] + list(self._current_args(self.run_current,
+                                                     self.hold_current)))
+        if self.set_offset_cmd is not None and self.offset_cmd is not None:
+            if self.sense_offset is not None:
+                self.set_offset(self.sense_offset[0], self.sense_offset[1],
+                                False)
+            else:
+                # Learning, on from what the MCU has: one fixed by hand
+                # before the RESTART would stay fixed
+                now = self.offset_cmd.send([self.oid])
+                if now['learned_ms'] >= OFFSET_LEARNED_MS:
+                    self.set_offset(now['a_ma'], now['b_ma'], True)
         if self.ripple_cmd is None:
             return
         for knot, a in self.ripple_sends(clear=True):
@@ -1253,8 +1273,10 @@ class Creator5Motor:
         if run_current is not None or hold_current is not None:
             if run_current is None:
                 run_current = self.run_current
+            wanted = self.hold_wanted if hold_current is None else hold_current
             if hold_current is None:
-                hold_current = min(self.hold_current, run_current)
+                hold_current = (run_current if wanted is None
+                                else min(wanted, run_current))
             try:
                 self.check_currents(run_current, hold_current)
             except ValueError as e:
@@ -1275,6 +1297,7 @@ class Creator5Motor:
                 [self.oid] + list(self._current_args(run_current,
                                                      hold_current)))
             self.run_current, self.hold_current = run_current, hold_current
+            self.hold_wanted = wanted
         gcmd.respond_info("%s: run current %.3f A, hold current %.3f A"
                           " (limit %.2f A)"
                           % (self.stepper_name, self.run_current,
