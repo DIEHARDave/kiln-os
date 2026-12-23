@@ -573,16 +573,18 @@ The wiper is the owner's, so its place is never in a config file:
 
 **A pad beside the purge spot** (kind `pad`, the Creator 5) is fixed to the
 frame at the nozzle's height, and the printer's Z moves the bed, so its wipe
-is X and Y only and has no height step. The setup starts at the purge spot
-and asks for two opposite corners of the pad, then offers a slow test (10
-mm/s) before the normal one. The wipe goes along X at the purge spot's Y,
-along Y onto the pad, strokes from the side far from the spot to the near
-one, and back the same way, never slanting. The pad must be 3 mm or more
-from the spot. With less than 2 mm (`pad_z`) under the nozzle the bed goes
-down first; it never comes up, so the wipe runs whatever the print's
-height. On the Creator 5 `keep_out` still refuses any pad in front of the
-purge spot (Y 255) past X 256: that strip is beside the docked T3 and is
-not open until its clearance has been checked on a printer.
+is X and Y only and has no height step. The setup offers the printer's
+standard place (`pad_area`; the Creator 5: X 262 to 270, Y 255 to 256.9),
+or starts at the purge spot and asks for two opposite corners of the pad.
+Then a slow test (10 mm/s) comes before the normal one. The wipe goes along
+X at the purge spot's Y, along Y onto the pad, strokes from the side far
+from the spot to the near one, and back the same way, never slanting. A
+pad's place is the toolhead's, as the purge spot's, so every tool takes the
+same path. The pad must be 3 mm or more from the spot. With less than 2 mm
+(`pad_z`) under the nozzle the bed goes down first; it never comes up, so
+the wipe runs whatever the print's height. On the Creator 5 `keep_out`
+refuses a pad in front of the purge spot (Y 255) past X 256: that strip is
+beside the docked T3 and its clearance has not been checked.
 
 Each move is checked first against the axis limits and the printer's
 `keep_out` areas; a refused move is shown and nothing moves. Positions are
@@ -614,7 +616,7 @@ saved wiper. Nothing moves except with `FIND=`.
   from the steps each motor made to its endstop. A tool must be on.
   X homes first, toward X 0; on the Creator 5 that is away from the docks.
   The height then needs `Z=` or `HERE=TOUCH`.
-- For a pad, `START` and `END` are two opposite corners, and there is no
+- `KIND=pad` alone takes the printer's standard place. For another pad, `START` and `END` are two opposite corners, and there is no
   `Z=` or `TOUCH`; `LENGTH=` along `DIRECTION=` from the corner `X=`, `Y=`,
   the strokes `STEP=` apart to the left of it.
 - `KIND=none` removes the wiper. `AUTO=0`/`AUTO=1` turns the wipe after

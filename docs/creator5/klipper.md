@@ -1109,7 +1109,10 @@ No purge by default: each tool keeps its own filament, so there is no color to f
 prime line primes the nozzle. `PURGE=<mm>` purges at the purge spot first, for old plastic after a
 long idle. Bench, 2026-12-14 (T3, PETG, 245 C): a purge strand at the spot doesn't reliably
 break off before the move to the prime line, whatever the purge, pumping, cooling or shaking
-tried; the spot has no wiper yet, and purging by default waits for one.
+tried. With a nozzle wiper set up (`KILN_NOZZLE_WIPER KIND=pad` for a pad beside the purge box)
+the default is `purge_wiper`, 20 mm, then the part fan at full for `purge_cool` s and the wipe.
+Tested on the printer 2026-12-23 with OpenCreator's bucket and wiper (T0, PETG, 245 C, 20 mm):
+the strand came off. `LOAD_FILAMENT`, `PURGE_FILAMENT` and resume end the same way.
 
 ### `PRINT_START`, step by step
 

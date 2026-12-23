@@ -723,8 +723,8 @@ p.pos = [274.146, 254.82, 5.]
 err = run(p)
 path = xy(p.ran)
 check("pad: X first, X last, at the spot's Y, tool offset counted (%s)"
-      % (err,), err is None and path[0] == (265.5, 254.82)
-      and path[-2:] == [(267., 254.82), (274.146, 254.82)])
+      % (err,), err is None and path[0] == (265.646, 254.82)
+      and path[-2:] == [(267.146, 254.82), (274.146, 254.82)])
 check("pad: no Z at all with the bed low enough",
       not any("Z" in ln for ln in p.ran if ln.startswith("G1")))
 check("pad: never a slanted move", all(
@@ -770,8 +770,40 @@ err = wiper_cmd(p, HERE='start')
 p.pos = [267., 246., 5.]
 err = err or wiper_cmd(p, HERE='end')
 check("pad by HERE=START and HERE=END (%s)" % (mod.wiper,),
-      err is None and mod.wiper == dict(PAD, z=0.))
+      err is None and mod.wiper == dict(PAD, z=0., strokes=10,
+                                         step=round(1.5 / 9, 6)))
 check("HERE=TOUCH refused for a pad", wiper_cmd(p, HERE='touch') is not None)
+
+# The Creator 5's standard place, inside its keep-out, for every tool
+STD = dict(C5, pad_area="262, 255, 270, 256.9")
+p, mod = pad_make(options=STD)
+err = wiper_cmd(p, KIND='pad')
+check("KIND=pad alone: the standard place (%s)" % (mod.wiper,),
+      err is None and [round(v, 3) for v in nw.pad_rect(mod.wiper)]
+      == [262., 255., 270., 256.9] and mod.wiper['strokes'] == 10)
+for off in ((0., 0.), (-.146, .18), (.3271234, -.2690011), (-.4, .45)):
+    p.origin = V(off[0], off[1], 3.)
+    p.pos = [274. - off[0], 255. - off[1], 5.]
+    p.ran = []
+    err = run(p)
+    th = [(x + off[0], y + off[1]) for x, y in xy(p.ran)]
+    check("standard place with the tool offset %s: the same toolhead path"
+          " (%s)" % (off, err), err is None
+          and abs(min(y for x, y in th) - 255.) < 1e-6
+          and abs(max(y for x, y in th) - 256.9) < 1e-6
+          and abs(min(x for x, y in th) - 262.) < 1e-6
+          and abs(max(x for x, y in th) - 274.) < 1e-6)
+p, mod = pad_make(options=STD, answers=["pad", "standard", "save"])
+mod._step({})
+check("setup: the standard place without jogging", mod.wiper
+      and p.objects['kiln_setup'].asked == ["Nozzle wiper", "Pad",
+                                            "Test the wipe"])
+try:
+    pad_make(options=dict(C5, pad_area="1, 2, 3"))
+    bad = False
+except ConfigError:
+    bad = True
+check("a malformed pad_area is a config error", bad)
 
 p, mod = pad_make(options=OPEN, answers=[
     "pad", "size", "xm", "xm", "xm", "xm", "xm", "xm", "xm", "here",
