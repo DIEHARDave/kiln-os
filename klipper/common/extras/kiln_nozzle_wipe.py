@@ -65,9 +65,9 @@
 # is in front of the spot (on the Creator 5 the docked T3). TRACE=1 runs it
 # at 10 mm/s to watch it. A pad's place is the toolhead's, as the purge
 # spot's: every tool wipes along the same path, whatever its offset, so no
-# tool's goes past the axis' end or into keep_out. The idea and the stroke order are from
-# OpenCreator's Klipper fork (creator5_toolchanger.py, GPL-3.0;
-# docs/borrowed.md).
+# tool's goes past the axis' end or into keep_out. The idea and the stroke
+# order are from OpenCreator's Klipper fork (creator5_toolchanger.py,
+# GPL-3.0; docs/borrowed.md).
 #
 #   KILN_NOZZLE_WIPE [PLAN=1]   with a wiper set up: lifts to travel_z
 #       (never lowers on the way there), travels to the start
@@ -693,7 +693,8 @@ class KilnNozzleWipe:
                 [("Standard place", "standard", "primary"),
                  ("Find corners", "corners")]) == 'corners':
             w = None
-        corners = [] if w else [self._jog(s, title, [            "The pad is at the nozzle's height: move in small steps and"
+        corners = [] if w else [self._jog(s, title, [
+            "The pad is at the nozzle's height: move in small steps and"
             " watch what is around the head. " + text], 'xy')[:2]
             for title, text in (
                 ("First corner of the pad", "Nozzle over any corner."),

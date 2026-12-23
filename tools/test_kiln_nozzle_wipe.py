@@ -807,7 +807,8 @@ check("a malformed pad_area is a config error", bad)
 
 p, mod = pad_make(options=OPEN, answers=[
     "pad", "size", "xm", "xm", "xm", "xm", "xm", "xm", "xm", "here",
-    "size", "xm", "xm", "ym", "ym", "ym", "ym", "here", "trace", "test", "save"])
+    "size", "xm", "xm", "ym", "ym", "ym", "ym", "here", "trace", "test",
+    "save"])
 p.pos = [274., 255., 30.]
 mod._step({})
 s = p.objects['kiln_setup']
