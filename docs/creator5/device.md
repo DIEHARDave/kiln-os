@@ -28,7 +28,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `probe.tare` | yes | stock REMOVE_PEEL_* |
 | `probe.z_reference` | no |  |
 | `probe.tool_offset` | no |  |
-| `bed.mesh` | yes | 10x10 |
+| `bed.mesh` | yes | 6x6 (stock 10x10) |
 | `z.multi` | no |  |
 | `nozzle.clean` | no |  |
 | `purge.location` | no |  |
@@ -42,7 +42,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `motion.belt_adjust` | no |  |
 | `fan.part` | yes |  |
 | `fan.aux` | no |  |
-| `fan.exhaust` | found at start | optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling) |
+| `fan.exhaust` | found at start | optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (exhaust, heater, loop, cooling) |
 | `fan.circulation` | found at start | optional (Pro), found at run time with the chamber heater (the fans above) |
 | `fan.board` | yes |  |
 | `light.chamber` | found at start | optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg) |

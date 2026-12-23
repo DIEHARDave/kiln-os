@@ -2,9 +2,11 @@
 # Check that release files contain no Flashforge/Ingenic files.
 #
 # usage: tools/check_vendor_free.sh [-s STOCKDIR]... [--no-stock] [-q] TARGET...
-#   TARGET   a root filesystem: directory, rootfs.squashfs, rootfs.tar; an
-#            update (.zip, .swu); an install stick directory or .zip. Images
-#            and archives inside a target are unpacked and checked too.
+#   TARGET   a root filesystem: directory, rootfs.squashfs, rootfs.ext4,
+#            rootfs.tar; an update (.zip, .swu); an install stick directory
+#            or .zip; each also compressed (.xz, .gz, .zst). Images and
+#            archives inside a target are unpacked and checked too. An image
+#            or archive that can't be opened is an error, never CLEAN.
 #   -s DIR   reference stock firmware tree(s) to compare file hashes with
 #            (default, when present: firmware/ff-repo/stock5x and
 #            firmware/stock-3.1.0/unpacked, the local git-ignored download)
@@ -260,12 +262,63 @@ if use_stock:
 
 findings = []
 upstream_same = [0]
+COMPRESSED = {b"\xfd7zXZ\x00": "xz", b"\x1f\x8b": "gzip", b"\x28\xb5\x2f\xfd": "zstd"}
+MAX_UNPACKED = 8 << 30          # a compressed target may not unpack to more
 tmp = tempfile.mkdtemp(prefix="check_vendor_free.")
 
 
 def flag(where, why):
     findings.append((where, why))
     print("VENDOR: %s: %s" % (where, why))
+
+
+def cant(label, why):
+    print("check_vendor_free: can't open %s: %s" % (label, why), file=sys.stderr)
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(2)
+
+
+def is_ext(path):
+    """An ext2/3/4 file system (superblock magic at 1024 + 56)."""
+    with open(path, "rb") as f:
+        f.seek(1080)
+        return f.read(2) == b"\x53\xef"
+
+
+def ext_extract(path, label, out):
+    """debugfs copies the tree out without root or a mount. It exits 0
+    whatever happens, so its messages decide."""
+    r = subprocess.run(["debugfs", "-R", "rdump / %s" % out, path],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       env=dict(os.environ, LC_ALL="C"))
+    bad = [l for l in r.stdout.decode(errors="replace").splitlines()
+           if l.strip() and not l.startswith("debugfs 1.")
+           and "changing ownership" not in l]
+    if r.returncode or bad:
+        cant(label, "debugfs: %s" % (bad[:3] or r.returncode))
+    if not os.listdir(out):
+        cant(label, "the file system is empty")
+
+
+def decompress(path, label, tool):
+    """PATH unpacked by xz, gzip or zstd into a temp file."""
+    dst = os.path.join(tempfile.mkdtemp(dir=tmp), "image")
+    p = subprocess.Popen([tool, "-dc", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    size = 0
+    with open(dst, "wb") as f:
+        while True:
+            b = p.stdout.read(1 << 20)
+            if not b:
+                break
+            size += len(b)
+            if size > MAX_UNPACKED:
+                p.kill()
+                cant(label, "unpacks to more than %d GiB" % (MAX_UNPACKED >> 30))
+            f.write(b)
+    err = p.stderr.read().decode(errors="replace")
+    if p.wait():
+        cant(label, "%s: %s" % (tool, err.strip()[-200:]))
+    return dst
 
 
 def unpack(path, label):
@@ -291,6 +344,15 @@ def unpack(path, label):
         if h[:6] in (b"070701", b"070702"):
             subprocess.run(["cpio", "-idm", "--quiet", "-D", out], stdin=open(path, "rb"), check=True)
             return out
+        # Before tar: tarfile opens compressed files too, and an ext4's
+        # zeroed first KiB passes as an empty tar
+        for magic, tool in COMPRESSED.items():
+            if h.startswith(magic):
+                img = decompress(path, label, tool)
+                return unpack(img, label) or cant(label, "no image or archive inside")
+        if is_ext(path):
+            ext_extract(path, label, out)
+            return out
         if tarfile.is_tarfile(path):
             with tarfile.open(path) as t:
                 members = [m for m in t.getmembers() if not (m.isdev() or m.ischr() or m.isblk() or m.isfifo())]
@@ -304,7 +366,11 @@ def unpack(path, label):
     return None
 
 
-ARCHIVE_NAMES = (".squashfs", ".zip", ".swu", ".tar")
+ARCHIVE_NAMES = (".squashfs", ".zip", ".swu", ".tar", ".ext4", ".ext4.xz",
+                 ".ext4.zst", ".squashfs.xz", ".tar.xz", ".tar.gz", ".tar.zst")
+# A target with one of these names has to open as an image or archive
+MUST_OPEN = ARCHIVE_NAMES + (".img", ".ext2", ".ext3", ".xz", ".gz", ".zst",
+                             ".cpio", ".tgz", ".7z", ".bz2")
 
 
 def scan_tree(root, label):
@@ -368,7 +434,10 @@ def scan_tree(root, label):
                 sub = unpack(p, where)
                 if sub:
                     say("unpacked %s" % where)
-                    count += scan_tree(sub, where)
+                    n = scan_tree(sub, where)
+                    if not n:
+                        cant(where, "no files inside")
+                    count += n
     return count
 
 
@@ -378,6 +447,8 @@ for t in targets:
         total += scan_tree(t, t)
     elif os.path.isfile(t):
         sub = unpack(t, t)
+        if sub is None and t.lower().endswith(MUST_OPEN):
+            cant(t, "not an image or archive this check can read")
         if sub is None:
             # a single plain file
             d = tempfile.mkdtemp(dir=tmp)
@@ -391,6 +462,9 @@ for t in targets:
         shutil.rmtree(tmp, ignore_errors=True)
         sys.exit(2)
 shutil.rmtree(tmp, ignore_errors=True)
+if not total:
+    print("check_vendor_free: no files in %s: nothing was checked" % " ".join(targets), file=sys.stderr)
+    sys.exit(2)
 if findings:
     print("check_vendor_free: FOUND %d vendor file(s) in %d files checked" % (len(findings), total))
     sys.exit(1)

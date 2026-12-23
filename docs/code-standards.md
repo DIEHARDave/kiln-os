@@ -142,7 +142,7 @@ The dialect comes from the first line:
 ## Rust
 
 There is no `rust/` on this branch: kiln-host is its own repository
-(github.com/djvalic/kiln-host, the `kiln-host` and `kiln-rust` packages).
+(github.com/kilnos-labs/kiln-host, the `kiln-host` and `kiln-rust` packages).
 The rules for that repository, to be set there:
 `rustfmt.toml`, `[workspace.lints]` with `clippy::pedantic` at warn
 (priority -1) and noisy lints allowed with a reason,

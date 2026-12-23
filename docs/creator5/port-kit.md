@@ -1,6 +1,6 @@
 # The Creator 5 and kiln-port-kit
 
-[kiln-port-kit](https://github.com/djvalic/kiln-port-kit) (0.1.0) is djvalic's kit for porting
+[kiln-port-kit](https://github.com/kilnos-labs/kiln-port-kit) (0.1.0) is djvalic's kit for porting
 Kiln OS to another printer: a survey of the stock printer, an unpacker for vendor updates, a
 config diff, a device profile format with a Buildroot board skeleton generator, bring-up checks
 and a porting guide. This page says what of it the Creator 5 port uses, what doesn't fit the

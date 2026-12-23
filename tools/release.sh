@@ -5,6 +5,8 @@
 # usage: tools/release.sh VERSION [--public] [--draft] [--pre] [--no-build]
 #                         [--notes FILE] [--dry-run] [--no-push] [--staged DIR]
 #                         [--neptune4max] [--neptune4max-install]
+#                         [--device-files DIR]... [--experimental ID]...
+#                         [--experimental-install ID]...
 #   VERSION     vMAJOR.MINOR.PATCH (e.g. v1.0.0). Any suffix, a release
 #               candidate v1.0.0-rc2..9 too, makes a pre-release on Gitea and
 #               GitHub: only printers on the test update channel are
@@ -39,6 +41,14 @@
 #               INSTALL_FILES=yes (docs/releasing.md). With --public it
 #               is refused until tools/publish_sources.sh publishes the
 #               source of what the eMMC image adds (U-Boot, the recovery)
+#   --device-files DIR  also the files of a printer built elsewhere, from
+#               the folder its maintainer handed over (repeatable; needs
+#               --public; docs/releasing.md, "Printers built elsewhere").
+#               tools/release_device.py checks it: any problem stops the
+#               release. A stage takes them; --staged publishes them as staged
+#   --experimental ID  the owner's decision to publish the update file of
+#               the experimental printer ID from its --device-files
+#   --experimental-install ID  the same for its install files
 #
 # Gitea: ~/.config/ad5x/gitea.env (GITEA_URL, GITEA_REPO, GITEA_TOKEN;
 # mode 600, never in the repository). Remote "origin" must point at it.
@@ -87,6 +97,8 @@
 #                                  bytes (install and rescue files only
 #                                  under the new names: nothing automatic
 #                                  looks for them)
+#   kiln-os-VERSION-MAKER-MODEL-update.FORMAT, -licenses.tar.gz (and its
+#   install files)                 with --device-files: that printer's
 #   SHA256SUMS (every name), RELEASE_NOTES.md
 # The main OS carries the recovery OS too: after an update, a printer
 # rewrites its slot A when that recovery OS differs (S99ad5x-update-recovery).
@@ -95,7 +107,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 
 die() { echo "release: $*" >&2; exit 1; }
-usage() { sed -n '2,44p' "$0"; exit "${1:-2}"; }
+usage() { sed -n '2,55p' "$0"; exit "${1:-2}"; }
 
 # Keep the old file names (docs/releasing.md, "File names"): yes publishes
 # the update files under their old names too (kiln-os-VERSION-update.zip
@@ -107,6 +119,7 @@ OLD_NAMES=${KILN_RELEASE_OLD_NAMES:-yes}
 case $OLD_NAMES in yes|no) ;; *) die "OLD_NAMES: yes or no (got $OLD_NAMES)" ;; esac
 
 VERSION= PUBLIC= DRAFT=false PRE=false BUILD=1 NOTES= DRY= PUSH=1 STAGED= TAGGED= N4M= N4M_INSTALL=
+DEVICES=() DEVOPT=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--public) PUBLIC=1 ;;
@@ -119,6 +132,8 @@ while [ $# -gt 0 ]; do
 	--staged) shift; STAGED=${1:?--staged needs a folder} ;;
 	--neptune4max) N4M=1 ;;
 	--neptune4max-install) N4M_INSTALL=1 ;;
+	--device-files) shift; DEVICES+=("${1:?--device-files needs a folder}") ;;
+	--experimental|--experimental-install) DEVOPT+=("$1" "${2:?$1 needs a printer id}"); shift ;;
 	-h|--help) usage 0 ;;
 	-*) die "unknown option $1" ;;
 	*) [ -z "$VERSION" ] || die "one VERSION only"; VERSION=$1 ;;
@@ -127,6 +142,12 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$VERSION" ] || usage
 [ -z "$N4M_INSTALL" ] || [ -n "$N4M" ] || die "--neptune4max-install: only with --neptune4max"
+if [ ${#DEVICES[@]} -gt 0 ]; then
+	[ -n "$PUBLIC" ] || die "--device-files: only with --public (their source code goes to GitHub)"
+	[ -z "$STAGED" ] || die "--device-files: not with --staged (the stage has them)"
+elif [ ${#DEVOPT[@]} -gt 0 ]; then
+	die "${DEVOPT[0]}: only with --device-files"
+fi
 [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
 	die "VERSION must look like v1.0.0 (got $VERSION)"
 # Release candidates stop at -rc9: Fluidd sorts -rc10 before -rc9; v0.1.0
@@ -234,6 +255,8 @@ if [ -n "$STAGED" ]; then
 	done
 	[ -n "$NOTES" ] || NOTES=$STAGED/RELEASE_NOTES.md
 	cp "$NOTES" "$DIST/RELEASE_NOTES.md"
+	# What GitHub's notes say of the printers built elsewhere
+	[ ! -d "$STAGED/devices" ] || cp -a "$STAGED/devices" "$DIST/"
 	export KILN_STAGED_SOURCES=$STAGED/sources
 	echo "release: the staged $VERSION (commit ${COMMIT:0:12}), nothing built or made again"
 fi
@@ -315,6 +338,15 @@ if [ -n "$N4M_INSTALL" ]; then
 		grep -q 'neptune4max-install' tools/publish_sources.sh ||
 			die "--neptune4max-install: tools/publish_sources.sh doesn't publish the source of the eMMC image's U-Boot and recovery yet: not in a public release (docs/releasing.md, \"Neptune 4 Max install files\")"
 	fi
+fi
+
+# The printers built elsewhere (--device-files): checked and copied before
+# the artifacts, so a bad folder stops the release early. DIST gets their
+# files, sources/ and devices/ (tools/release_device.py)
+if [ ${#DEVICES[@]} -gt 0 ]; then
+	python3 tools/release_device.py add "$DIST" "${DEVICES[@]}" \
+		--version "$VERSION" --commit "$COMMIT" "${DEVOPT[@]}" ||
+		die "--device-files: refused, see above"
 fi
 
 # --- Artifacts -------------------------------------------------------------
@@ -416,6 +448,10 @@ else
 			echo "module in a USB adapter, and \`$N4-install-kit.zip\` has the"
 			echo "mainboard firmware for a microSD card and the backup tool. Back up the"
 			echo "module first: that backup is the way back. See docs/neptune4max/install.md."
+			echo
+		fi
+		if [ -f "$DIST/devices/notes.md" ]; then
+			cat "$DIST/devices/notes.md"
 			echo
 		fi
 		# What's new: the release's CHANGELOG.md section

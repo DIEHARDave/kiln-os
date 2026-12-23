@@ -128,9 +128,9 @@ for if it goes wrong, and how to go back.
   the touch screen (Settings > Plugins) or with `ENABLE_PLUGIN` /
   `DISABLE_PLUGIN`, with a documented API for your own. The screen also
   installs the tested ones from their own repositories: notifications
-  with a camera photo ([kiln-notify](https://github.com/djvalic/kiln-notify)),
-  timelapse ([kiln-timelapse](https://github.com/djvalic/kiln-timelapse)),
-  Spoolman ([kiln-spoolman](https://github.com/djvalic/kiln-spoolman)),
+  with a camera photo ([kiln-notify](https://github.com/kilnos-labs/kiln-notify)),
+  timelapse ([kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse)),
+  Spoolman ([kiln-spoolman](https://github.com/kilnos-labs/kiln-spoolman)),
   and Happy Hare for the IFS
   ([kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare), by
   its author) ([docs/plugins.md](docs/plugins.md),

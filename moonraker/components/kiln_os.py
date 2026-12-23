@@ -278,7 +278,9 @@ DEVICE_SCHEMA = 1
 # MiB on eMMC)
 DEVICE_OS_UPDATE = pathlib.Path("/usr/lib/kiln/device/os-update")
 OS_UPDATES_ENABLE = pathlib.Path("/data/ad5x/os-updates.enable")
-DEVICE_PACKAGES = ("squashfs",)
+# "squashfs" or "ext4.xz": a system image for the slot that isn't running,
+# xz-compressed ext4 for a boot loader or kernel that can't read squashfs
+DEVICE_PACKAGES = ("squashfs", "ext4.xz")
 DEVICE_INSTALL_WAIT = 900
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel
@@ -1390,8 +1392,10 @@ class Source:
         """Download NAME into WORK_DIR and check it against SHA256SUMS."""
         WORK_DIR.mkdir(parents=True, exist_ok=True)
         for old in WORK_DIR.iterdir():
-            if old.name.endswith((".zip", ".tar.gz", ".part",
-                                  ".squashfs")):
+            # every device format too, so an old download never
+            # stays in /data
+            if old.name.endswith((".zip", ".tar.gz", ".part") + tuple(
+                    "." + pkg for pkg in DEVICE_PACKAGES)):
                 old.unlink()
         dest = WORK_DIR / name
         notify(f"Downloading {name} ({max(size, 0) // (1024 * 1024)} MiB)...")
@@ -1857,12 +1861,25 @@ def serial_date(serial: Any) -> int:
     return int(day.replace(tzinfo=datetime.timezone.utc).timestamp())
 
 
+# Kiln's own plugin repositories: ad5x_plugins.py KILN_OWNERS, kiln_repo
+# (one name under both owners is the same repository since 2026-12-22)
+KILN_REPO_RE = re.compile(r"(?i:https://github\.com)/(?:djvalic|kilnos-labs)/"
+                          r"(kiln-[A-Za-z0-9_.-]+)")
+
+
 def same_url(a: Any, b: Any) -> bool:
-    """Two git URLs naming the same repository (case, .git, a slash)"""
+    """Two git URLs naming the same repository (case, .git, a slash), or
+    one of Kiln's own under either owner"""
     def norm(u: Any) -> str:
-        u = str(u or "").strip().lower().rstrip("/")
-        return u[:-4] if u.endswith(".git") else u
-    return bool(norm(a)) and norm(a) == norm(b)
+        u = str(u or "").strip().rstrip("/")
+        return u[:-4] if u.lower().endswith(".git") else u
+
+    def kiln(u: str) -> str:
+        m = KILN_REPO_RE.fullmatch(u)
+        return m.group(1) if m and ".." not in m.group(1) else ""
+    a, b = norm(a), norm(b)
+    return bool(a) and (a.lower() == b.lower()
+                        or (kiln(a) != "" and kiln(a) == kiln(b)))
 
 
 def plugin_rows(st: Any) -> Dict[str, Dict[str, Any]]:

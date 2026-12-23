@@ -93,7 +93,7 @@ comment):
 
 | Line | Meaning | Default |
 |---|---|---|
-| `bin=/path/to/kiln-host` | The kiln-host binary to run | `/usr/bin/kiln-host` (the image's: Buildroot package `kiln-host`, built from github.com/djvalic/kiln-host), else `/data/ad5x/kiln-host/kiln-host` (a test build copied there by hand) |
+| `bin=/path/to/kiln-host` | The kiln-host binary to run | `/usr/bin/kiln-host` (the image's: Buildroot package `kiln-host`, built from github.com/kilnos-labs/kiln-host), else `/data/ad5x/kiln-host/kiln-host` (a test build copied there by hand) |
 | `ready_timeout=SECONDS` | How long kiln-host may take to be ready (10 to 3600) | 120 |
 
 A line that isn't one of these, a `bin=` that isn't an absolute path or a

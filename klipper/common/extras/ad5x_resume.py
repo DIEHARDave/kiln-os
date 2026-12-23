@@ -21,7 +21,8 @@
 # about half a second ahead, so a write in the reactor could stop a print
 # with "Timer too close". At most one write is under way and the newest
 # state waits behind it (older ones are dropped).
-# A print that completes or is cancelled removes the file. One that ends
+# A print that completes or is cancelled removes the file (in the same
+# thread: the print's last moves may still run). One that ends
 # any other way (power cut, shutdown, error) leaves it, and after the next
 # start `printer.ad5x_resume.available` is true.
 #
@@ -35,6 +36,15 @@
 #   saved position (moves of up to `interval` + WRITE_DELAY seconds are
 #   printed again).
 # CLEAR_INTERRUPTED forgets it.
+# Z must not have moved since: it is set, not homed, so after a G28 (the bed
+# at the bottom) or a jog the print would go on in the air or in the part.
+# The Z motor's own step count says so, whatever moved it (a move, homing,
+# FORCE_MOVE; SET_KINEMATIC_POSITION doesn't change it), and homing Z ends it
+# at once. RESUME_INTERRUPTED then refuses and says why, `available` turns
+# false and `blocked` holds the reason; it is kept in the state file too, as
+# a restart of Klipper starts the count anew. The file stays until
+# CLEAR_INTERRUPTED or a new print. A pause that lowered the bed counts, a
+# RESUME that brought it back clears it.
 #
 # [ad5x_resume]
 # state_file: /home/klipper/printer_data/print_resume.json
@@ -59,6 +69,11 @@ WRITE_DELAY = 3.
 SLOW_WRITE = .3
 # How long klippy's exit or restart waits for a write under way
 FLUSH_TIMEOUT = 5.
+# Z further than this (mm) from where the print stopped: no resume. While a
+# print of this Klipper session runs, the place it stopped is only known to
+# the last look (each second), maybe in the middle of a Z hop
+Z_MOVED = .05
+Z_MOVED_PRINT = 1.
 
 
 class StateWriter:
@@ -68,20 +83,27 @@ class StateWriter:
     The reactor hands over a state with submit() (it returns at once). At
     most one write is under way; a state handed over meanwhile replaces any
     still waiting, so the newest one is written next and nothing piles up.
-    clear() (a print completed or cancelled, CLEAR_INTERRUPTED) bumps the
-    epoch: a write of an older epoch that is still under way drops its file
-    instead of renaming it over the removed one. The thread touches no
-    Klipper object; it reports to the log through the reactor's async
-    callback (thread-safe)."""
+
+    remove() (a print completed or cancelled, CLEAR_INTERRUPTED) hands the
+    removal over the same way. One thread does both, in the order they were
+    asked for: remove() drops a state that waits and bumps the epoch, so a
+    write of an older epoch still under way drops its file instead of
+    renaming it; a state handed over after it waits until the file is gone.
+    The thread touches no Klipper object; it reports to the log through the
+    reactor's async callback (thread-safe)."""
 
     def __init__(self, path, reactor):
         self.path = path
         self.reactor = reactor
         self.lock = threading.Lock()
         self.cond = threading.Condition(self.lock)
+        # Held while the file is renamed or removed: by the thread, and by
+        # stop() when it gives up on it. Never taken in the reactor
+        self.files = threading.Lock()
         self.waiting = None     # (epoch, state): handed over, not started
-        self.busy = False       # a write under way
-        self.epoch = 0          # bumped by clear()
+        self.removing = None    # the epoch of a removal not done yet
+        self.busy = False       # a write or a removal under way
+        self.epoch = 0          # bumped by remove()
         self.stopping = False
         self.thread = None
 
@@ -90,29 +112,36 @@ class StateWriter:
             if self.stopping:
                 return
             self.waiting = (self.epoch, st)
-            if self.thread is None:
-                self.thread = threading.Thread(
-                    target=self._run, name="ad5x_resume-writer")
-                self.thread.daemon = True
-                self.thread.start()
-            self.cond.notify_all()
+            self._wake()
 
-    def clear(self):
-        """Drop what waits and void a write under way; the caller removes
-        the file. A write under way renames only while holding the lock and
-        only in the epoch it was handed over in, so after this returns no
-        older state can come back."""
+    def remove(self):
+        """Have the thread remove the file: drops what waits and voids a
+        write under way, so no older state can come back."""
         with self.lock:
+            if self.stopping:
+                return
             self.epoch += 1
             self.waiting = None
+            self.removing = self.epoch
+            self._wake()
+
+    def _wake(self):
+        # The lock is held
+        if self.thread is None:
+            self.thread = threading.Thread(
+                target=self._run, name="ad5x_resume-writer")
+            self.thread.daemon = True
+            self.thread.start()
+        self.cond.notify_all()
 
     def flush(self, timeout=FLUSH_TIMEOUT):
         """Wait until nothing waits or is under way (or timeout); True if
-        all was written. For klippy's exit and the tests, never for the
+        all was done. For klippy's exit and the tests, never for the
         reactor while it runs."""
         end = time.monotonic() + timeout
         with self.lock:
-            while self.waiting is not None or self.busy:
+            while (self.waiting is not None or self.removing is not None
+                   or self.busy):
                 left = end - time.monotonic()
                 if left <= 0. or self.thread is None:
                     return False
@@ -120,17 +149,28 @@ class StateWriter:
             return True
 
     def stop(self, timeout=FLUSH_TIMEOUT):
-        """Klippy's exit or restart: write what is due, then end the
-        thread. The next Klipper start (a restart) has a writer of its
-        own."""
+        """Klippy's exit or restart: do what is due, then end the thread.
+        The next Klipper start (a restart) has a writer of its own: past
+        the timeout the thread's work is void, so it can't touch the next
+        start's file, and a removal it didn't get to is done here (nothing
+        moves any more)."""
         with self.lock:
             # The reactor has stopped: its async callbacks won't run
             self.exiting = True
         done = self.flush(timeout)
         with self.lock:
             self.stopping = True
+            owed = self.removing is not None
+            if not done:
+                self.epoch += 1
+                self.waiting = self.removing = None
             self.cond.notify_all()
             t = self.thread
+        if owed and self.files.acquire(timeout=1.):
+            try:
+                self._unlink()
+            finally:
+                self.files.release()
         if t is not None and t is not threading.current_thread():
             t.join(max(0., timeout))
         if not done:
@@ -156,22 +196,59 @@ class StateWriter:
     def _run(self):
         while True:
             with self.lock:
-                while self.waiting is None and not self.stopping:
+                while (self.waiting is None and self.removing is None
+                       and not self.stopping):
                     self.cond.wait()
-                if self.waiting is None:
-                    return          # stopping, nothing left
-                epoch, st = self.waiting
-                self.waiting = None
+                # The removal first: what waits was handed over after it
+                removing = self.removing
+                if removing is None:
+                    if self.waiting is None:
+                        return      # stopping, nothing left
+                    epoch, st = self.waiting
+                    self.waiting = None
                 self.busy = True
             try:
-                self._write_one(epoch, st)
+                if removing is not None:
+                    self._remove_one(removing)
+                else:
+                    self._write_one(epoch, st)
             except Exception as e:
                 self._report(logging.ERROR, "writer: %s: %s",
                              type(e).__name__, e)
             finally:
                 with self.lock:
                     self.busy = False
+                    if removing is not None and self.removing == removing:
+                        self.removing = None
                     self.cond.notify_all()
+
+    def _unlink(self):
+        # files is held
+        try:
+            os.unlink(self.path)
+            return True
+        except OSError:
+            return False
+
+    def _remove_one(self, epoch):
+        """Remove the file, then fsync its folder: without it the removal
+        reaches the eMMC with the journal's next commit, seconds later, and
+        a power cut in between would offer the finished print."""
+        with self.files:
+            with self.lock:
+                if self.removing != epoch:
+                    return      # asked for again, or stop() has done it
+            if not self._unlink():
+                return
+        try:
+            fd = os.open(os.path.dirname(self.path) or ".", os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as e:
+            self._report(logging.INFO, "can't sync the removal of %s: %s",
+                         self.path, e)
 
     def _write_one(self, epoch, st):
         """The safe way: a temporary file, fsync, rename (blocks this
@@ -183,8 +260,10 @@ class StateWriter:
                 json.dump(st, f)
                 f.flush()
                 os.fsync(f.fileno())
-            with self.lock:
-                if epoch == self.epoch:
+            with self.files:
+                with self.lock:
+                    current = epoch == self.epoch
+                if current:
                     os.rename(tmp, self.path)
                     tmp = None
         except OSError as e:
@@ -192,7 +271,7 @@ class StateWriter:
             return
         finally:
             if tmp is not None:
-                # Voided by clear(), or a failed write: drop the file
+                # Voided by remove(), or a failed write: drop the file
                 try:
                     os.unlink(tmp)
                 except OSError:
@@ -297,12 +376,21 @@ class Ad5xResume:
         self.last_state = None     # print_stats state seen last
         self.resuming = False
         self.timer = None
+        self.on_file = None        # the state last read or handed over
+        self.running = False       # on_file is the running print's
+        self.blocked = ""          # why on_file can't be continued any more
+        self.z_base = None         # the Z motors' positions where it stopped
+        self.z_limit = Z_MOVED
+        self.z_homed = False
+        self.z_lifted = 0.         # a resume that failed left Z this far off
         self.writer = StateWriter(self.state_file, self.reactor)
         self.printer.register_event_handler("klippy:ready", self._ready)
         # Exit or restart: the reactor has stopped, a write under way ends
         # before the next start reads the file
         self.printer.register_event_handler("klippy:disconnect",
                                             self._disconnect)
+        self.printer.register_event_handler("homing:home_rails_begin",
+                                            self._home_begin)
         for cmd, desc in (
                 ("RESUME_INTERRUPTED", "Continue the print a power cut "
                  "ended: CONFIRM=1 (the nozzle must still be where it "
@@ -334,24 +422,104 @@ class Ad5xResume:
 
     def _write(self, st):
         # Returns at once: the writer's thread writes it (StateWriter)
+        self.on_file = st
         self.writer.submit(st)
 
     def _disconnect(self):
+        try:
+            # What moved since the last look: the next start can't tell
+            self._watch_z()
+        except Exception:
+            logging.exception("ad5x_resume: Z at exit")
         self.writer.stop()
 
     def _remove(self):
-        self.saved = None
-        # First: a write still under way can't bring the file back
-        self.writer.clear()
-        try:
-            os.unlink(self.state_file)
-        except OSError:
-            pass
+        # Returns at once: the writer's thread removes it, behind a write
+        # still under way (which is void) and before any later state
+        self.saved = self.on_file = None
+        self.running = False
+        self.blocked = ""
+        self.writer.remove()
+
+    # --- has Z moved? -------------------------------------------------------
+    def _z_steppers(self):
+        toolhead = self.printer.lookup_object('toolhead', None)
+        kin = getattr(toolhead, 'get_kinematics', lambda: None)()
+        return [s for s in kin.get_steppers()
+                if s.is_active_axis('z')] if kin is not None else []
+
+    def _z_position(self):
+        """Each Z motor's step count in mm. Klipper keeps it through
+        homing, FORCE_MOVE and SET_KINEMATIC_POSITION."""
+        return [s.get_mcu_position() * s.get_step_dist()
+                for s in self._z_steppers()]
+
+    def _wait_moves(self):
+        """The queued moves done (as M400), so the step count has them.
+        Only in a G-code command, never in the timer."""
+        wait = getattr(self.printer.lookup_object('toolhead', None),
+                       'wait_moves', None)
+        if wait is not None:
+            wait()
+
+    def _z_here(self, limit=Z_MOVED):
+        """The print stopped, or goes on, where Z is now."""
+        self.z_base = self._z_position()
+        self.z_limit = limit
+        self.z_homed = False
+        self.z_lifted = 0.
+
+    def _z_moved(self):
+        now = self._z_position()
+        if not self.z_base or len(now) != len(self.z_base):
+            return 0.
+        return max((n - b for n, b in zip(now, self.z_base)), key=abs)
+
+    def _home_begin(self, homing_state, rails):
+        zs = self._z_steppers()
+        if not any(s in zs for r in rails for s in r.get_steppers()):
+            return
+        self.z_homed = True
+        # A power cut from here on finds it in the file
+        self._watch_z()
+
+    def _watch_z(self):
+        """Whether the print in the state file can still be continued:
+        self.blocked, the file and one console line when that changes."""
+        st = self.on_file
+        if st is None or st.get('blocked') and self.blocked:
+            # (blocked in an earlier session: for good)
+            return
+        moved = self._z_moved() - self.z_lifted
+        why = ""
+        if self.z_homed:
+            why = "Z was homed after it stopped"
+        elif abs(moved) > self.z_limit:
+            why = "Z moved %.2f mm after it stopped" % (moved,)
+        if bool(why) == bool(self.blocked):
+            return
+        self.blocked = why
+        self.writer.submit(dict(st, blocked=why) if why else st)
+        if why and not self.resuming and self.last_state not in (
+                "printing", "paused"):
+            self.gcode.respond_info(self._blocked_text(st, why))
+
+    def _blocked_text(self, st, why):
+        return ("Interrupted print: %s can't be continued any more: %s, so "
+                "the nozzle's height over the print is lost. "
+                "CLEAR_INTERRUPTED forgets it." % (
+                    os.path.basename(st['file']), why))
 
     # --- recording ----------------------------------------------------------
     def _ready(self):
-        self.saved = self._load(report=True)
+        self.saved = self.on_file = self._load(report=True)
+        self._z_here()
         if self.saved is not None:
+            self.blocked = str(self.saved.get('blocked') or "")
+        if self.blocked:
+            self.gcode.respond_info(self._blocked_text(self.saved,
+                                                       self.blocked))
+        elif self.saved is not None:
             self.gcode.respond_info(
                 "Interrupted print: %s at Z %.2f (%s). RESUME_INTERRUPTED "
                 "CONFIRM=1 continues it, CLEAR_INTERRUPTED forgets it." % (
@@ -369,12 +537,16 @@ class Ad5xResume:
             logging.exception("ad5x_resume")
         # (_check may have waited for the G-code lock)
         return self.reactor.monotonic() + (
-            1. if self.last_state == "printing" else self.interval)
+            1. if self.last_state in ("printing", "paused")
+            or self.on_file is not None else self.interval)
 
     def _check(self, eventtime):
         ps = self.printer.lookup_object('print_stats')
         state = ps.get_status(eventtime)['state']
         prev, self.last_state = self.last_state, state
+        if prev in ("printing", "paused") and state not in (
+                "printing", "paused"):
+            self.running = False
         if state in ("complete", "cancelled") and prev != state:
             self.to_write = None
             self._remove()
@@ -390,6 +562,17 @@ class Ad5xResume:
                 self._write(self.to_write[1])
                 self.to_write = None
                 self.saved = None   # this print's file replaces an older one
+                self.running = True
+                self.blocked = ""
+        if state == "printing" and self.running:
+            # Not while a new print starts and the file is an older one's
+            if self.blocked:
+                # A pause's lift, undone by its RESUME
+                self.blocked = ""
+                self.writer.submit(self.on_file)
+            self._z_here(Z_MOVED_PRINT)
+        else:
+            self._watch_z()
         if state != "printing":
             return
         vsd = self.printer.lookup_object('virtual_sdcard')
@@ -484,7 +667,8 @@ class Ad5xResume:
     def get_status(self, eventtime):
         s = self.saved
         return {
-            'available': s is not None,
+            'available': s is not None and not self.blocked,
+            'blocked': self.blocked if s is not None else "",
             'file': os.path.basename(s['file']) if s else "",
             'z': s['gcode_position'][2] if s else 0.,
             'time': s['time'] if s else 0.,
@@ -495,6 +679,8 @@ class Ad5xResume:
         """The G-code that continues saved state st (a list of lines)."""
         f = lambda v: "%.4f" % (v,)
         tx, ty, tz = st['toolhead_position']
+        # Where Z is after a resume that failed past its lift
+        az = tz + self.z_lifted
         gx, gy, gz = st['gcode_position'][:3]
         ge = st['gcode_position'][e_index(st)]
         ox, oy, oz = st['homing_origin'][:3]
@@ -513,8 +699,8 @@ class Ad5xResume:
             out.append("M190 S%s" % f(bed))
         # Z where the print stopped (bed mesh included), X/Y as they were
         out.append("SET_KINEMATIC_POSITION X=%s Y=%s Z=%s" % (
-            f(tx), f(ty), f(tz)))
-        out += ["G90", "G1 Z%s F600" % f(tz + lift)]
+            f(tx), f(ty), f(az)))
+        out += ["G90", "G1 Z%s F600" % f(max(tz + lift, az))]
         # Back off a pressed Y endstop here (_HOME_ZXY would set Z to 0)
         out += ["QUERY_ENDSTOPS", "_KILN_RESUME_Y_BACKOFF", "G28 X", "G28 Y"]
         mesh = st.get('mesh')
@@ -570,13 +756,21 @@ class Ad5xResume:
         return out
 
     def cmd_RESUME_INTERRUPTED(self, gcmd):
-        st = self.saved or self._load()
+        # (a file about to be removed is no interrupted print any more)
+        st = self.saved or self.on_file
+        if st is None and self.writer.removing is None:
+            st = self._load()
         if st is None:
             raise gcmd.error("RESUME_INTERRUPTED: no interrupted print")
         ps = self.printer.lookup_object('print_stats')
         if ps.get_status(self.reactor.monotonic())['state'] in (
                 "printing", "paused"):
             raise gcmd.error("RESUME_INTERRUPTED: a print is running")
+        self._wait_moves()
+        self._watch_z()
+        if self.blocked:
+            raise gcmd.error("RESUME_INTERRUPTED: " + self._blocked_text(
+                st, self.blocked))
         ifs = self.printer.lookup_object('ifs', None)
         if ifs is not None and getattr(ifs, 'tube_blocked', False):
             # A strand left in the tube by an unload or find that didn't
@@ -605,7 +799,32 @@ class Ad5xResume:
         logging.info("ad5x_resume: %s", "\n".join(script))
         gcmd.respond_info("Resuming %s from Z %.2f" % (
             os.path.basename(st['file']), st['gcode_position'][2]))
-        self.gcode.run_script_from_command("\n".join(script))
+        self.on_file = st
+        self.resuming = True
+        lifted = self.z_lifted
+        try:
+            self.gcode.run_script_from_command("\n".join(script))
+        except Exception:
+            # Its own moves are known: it can be tried again, unless Z was
+            # homed meanwhile or Klipper restarts first
+            if not self.z_homed:
+                self._wait_moves()
+                self.z_lifted = self._z_moved()
+                self.blocked = ("Z moved %.2f mm in a resume that failed"
+                                % (self.z_lifted,)
+                                if abs(self.z_lifted) > Z_MOVED else "")
+                self.writer.submit(dict(st, blocked=self.blocked))
+                self.blocked = ""
+            raise
+        finally:
+            self.resuming = False
+        # The file runs: Z is on the print again
+        if self.blocked or lifted:
+            self.writer.submit(st)
+        self.saved = None
+        self.running = True
+        self.blocked = ""
+        self._z_here(Z_MOVED_PRINT)
     pending = None
 
     def restore_mesh(self):

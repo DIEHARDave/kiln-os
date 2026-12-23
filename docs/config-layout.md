@@ -21,7 +21,9 @@ directory, which you can edit in Fluidd.
     (an edited one is kept as a backup first, see below).
 
 So: small tweaks you want to keep go in `local.cfg` (read last, never
-touched). Editing a `macros/` file works too, but the next update that
+touched). Write section names in small letters (`[ifs]`, not `[Ifs]`):
+Klipper ignores the others, and Kiln warns about them when it starts.
+Editing a `macros/` file works too, but the next update that
 changes that file replaces it (your version is kept next to it as
 `<name>.cfg.bak-<date>` and you get a notice).
 
@@ -92,10 +94,10 @@ that file: a `local.cfg` with only `variable_*` lines for it and no
 | `plugins.cfg` | config dir | RW, never replaced | Enabled plugins (`ENABLE_PLUGIN`/`DISABLE_PLUGIN`) | Your choice |
 | `plugins-active.cfg` | config dir | Generated (Klipper before each config read, S61klipper) | `plugins.cfg` with the enabled plugins that can't run left out; what Klipper reads | Don't edit |
 | `ad5x-tuning.cfg` | config dir | RW, written by the wizard | PID and input shaper results | Per printer |
-| `variables.cfg` | config dir | RW, Klipper | Saved state: `zoffset`, `ad5x_center_z`, `kiln_z_mode` (`KILN_Z_MODE`), `ifs_loaded`, slot materials, tuning | Per printer |
+| `variables.cfg` | config dir | RW, Klipper | Saved state: `zoffset`, `ad5x_center_z`, `ad5x_center_kept`, `kiln_z_mode` (`KILN_Z_MODE`), `ifs_loaded`, slot materials, tuning | Per printer |
 | `macros/print_start.cfg` | config dir | RW, refreshed by updates | `PRINT_START` (this system's, `docs/print-start.md`: bed heating from the first line, first colour changed only when not in the nozzle, soak and mesh of the print area at 140 in the purge box `variable_mesh_every_print: 1`, `variable_adaptive_mesh: 1`, `variable_standby_temp: 140`, `variable_z_speed: 15`, status line per step, prime line), its steps `_PRINT_START_LIFT`, `_PRINT_START_TO_BOX`, `_PRINT_START_TOOL` (the first-colour swap), `_PRINT_START_MESH`, `_PRINT_START_END` | Choices beyond stock |
 | `macros/prime_line.cfg` | config dir | RW, refreshed | `_PRIME_LINE` (un-retract, prime, slow wide line in front of the objects, wipe; variables `prime_line`, `length`, `height`, `width`, `flow`, `speed`, `prime`, `prime_speed`, `gap`, `margin`, `wipe`, `retract`; `owed` is the retraction the start left, set by `PRINT_START`, not a setting) | Not stock (zMod's `LINE_PURGE`) |
-| `macros/quick_actions.cfg` | config dir | RW, refreshed | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` (HelixScreen's AD5X buttons, zMod names), `BED_LEVEL_SCREWS_TUNE` (zMod's bed screw levelling: heat, home, `SCREWS_TILT_CALCULATE`, park), `_HEAT_FOR_FILAMENT`, `SETUP_WIZARD` | Conveniences, not stock |
+| `macros/quick_actions.cfg` | config dir | RW, refreshed | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `PURGE_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` (HelixScreen's AD5X buttons, zMod names), `KILN_BED_MESH` (one bed mesh: heat, home, mesh, save, with profile, bed temperature and adaptive), `BED_LEVEL_SCREWS_TUNE` (zMod's bed screw levelling: heat, home, `SCREWS_TILT_CALCULATE`, park), `_HEAT_FOR_FILAMENT`, `SETUP_WIZARD` | Conveniences, not stock |
 | `macros/ifs_templates.cfg` | config dir | RW, refreshed | `[ifs] prime_gcode` (wipe after a prime-only swap: nopoop modes, `_NOPOOP`, `IFS_SWAP PURGE=0`), `prime_at_print_gcode` (flatten the bead after a prime on the prime tower: nopoop mode 0 from layer 2) | Swap behaviour beyond stock |
 | `macros/system.cfg` | config dir | RW, refreshed | Buttons for system commands in Fluidd's macro panel (category "System"): `PLUGINS_LIST`, `PLUGIN_ENABLE`, `PLUGIN_DISABLE`, `IFS_TUNE_RUN`, `IFS_TUNE_CLEAR`, `IFS_INFO`, `CONFIG_BACKUPS_SHOW`, `KILN_MEMORY_MODE`, `KILN_WEBUI`, `KILN_HOST_ON`, `KILN_HOST_OFF`; each runs one command (the `KILN_*` ones exist only here and call Moonraker) | Conveniences, not stock |
 | `macros/*.cfg.bak-<date>` | config dir | RW | Your edited version of a file an update replaced | Not read by Klipper (doesn't match `*.cfg`) |

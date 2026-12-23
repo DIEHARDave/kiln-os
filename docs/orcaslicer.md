@@ -47,11 +47,11 @@ send them again.
 The quickest start: Kiln's OrcaSlicer profiles (OrcaSlicer 2.5) have the
 machine G-code below already in, for every nozzle size, plus process and
 filament profiles. Download `kiln-ad5x-orcaslicer-profiles.zip` from
-[kiln-orca's latest release](https://github.com/djvalic/kiln-orca/releases/latest),
+[kiln-orca's latest release](https://github.com/kilnos-labs/kiln-orca/releases/latest),
 then File > Import > Import Configs... and pick the zip; choose the printer
 for your nozzle, for example **AD5X 0.4 nozzle (Kiln)**. What they set and
 what still needs a print test:
-[kiln-orca/profiles](https://github.com/djvalic/kiln-orca/blob/main/profiles/README.md).
+[kiln-orca/profiles](https://github.com/kilnos-labs/kiln-orca/blob/main/profiles/README.md).
 The rest of this page is for setting up your own profile.
 
 ## Recommended machine G-code
@@ -145,7 +145,7 @@ The printer pulls the new filament back 3 mm after its purge, and these put
 it back exactly. Flashforge's own AD5X profile (5 mm and -3) leaves 2 mm
 too much.
 
-**Timelapse G-code** (only with the [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) plugin)
+**Timelapse G-code** (only with the [kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse) plugin)
 
 ```
 TIMELAPSE_TAKE_FRAME
@@ -183,11 +183,20 @@ It's updated whenever a slot's material, colour or temperature changes
 slots that changed.
 
 OrcaSlicer's **Moonraker printer agent** reads it and fills its filament
-list with what is loaded. In OrcaSlicer 2.5 it is off by default: turn on
-Preferences > Developer > Experimental Features > "Use printer agents
-instead of print hosts", then pick the printer in the Device tab and sync
-the filaments. Without that option OrcaSlicer uploads as before and ignores
-`lane_data`.
+list with what is loaded. In OrcaSlicer 2.5 it is off by default. To turn it
+on:
+
+1. Preferences > Developer > Experimental Features: turn on "Use printer
+   agents instead of print hosts".
+2. Printer settings > Basic information > Advanced > Printer Agent: pick
+   **Moonraker** (Advanced mode; not "Orca") and save the printer preset.
+3. Pick the printer in the Device tab and sync the filaments.
+
+If OrcaSlicer asks for a printer access code, the Printer Agent isn't
+Moonraker yet: Kiln OS has no access code (that's Flashforge's own
+firmware). OrcaSlicer's Device tab then doesn't connect, while Device (Web)
+still shows Fluidd. No plugin is needed for any of this. Without the option
+in step 1 OrcaSlicer uploads as before and ignores `lane_data`.
 
 `filament_id` names the filament profile OrcaSlicer picks for the slot.
 For the IFS types it is the id of Kiln's own filament profile (the
@@ -244,7 +253,7 @@ Read it by hand:
 
 A slicer tool T0-T3 loads IFS slot 1-4 unless the file maps it otherwise
 with `IFS_MAP_TOOL TOOL=n SLOT=m` (per print). The separate OrcaSlicer
-plugin [kiln-orca](https://github.com/djvalic/kiln-orca) adds those lines to exported
+plugin [kiln-orca](https://github.com/kilnos-labs/kiln-orca) adds those lines to exported
 G-code by matching each tool's material and colour against the slots.
 
 To print with whatever is loaded, without a plugin: `IFS_MAP_MODE MODE=loaded`

@@ -124,6 +124,9 @@ printer is. The format is kiln-port-kit's device profile
   case words joined by `-`, ending in `-<id>`, one per printer. Added
   within version 2: required for a device in this tree, a profile
   elsewhere may leave it out.
+- `[release] notes` (optional, added within version 2): one line the
+  release notes add for a printer built elsewhere, such as where its guide
+  is (below, "Release files from a port's maintainer").
 
 `buildroot/board/common/kiln_device.py check board/<device>/device.toml`
 checks the Kiln parts (the rest is kiln-port-kit's `kiln-profile`). The
@@ -483,7 +486,19 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   FILE SHA256` (from the device's `post-build.sh`), which checks it and
   writes it where the printer starts it next (exit 0, then the agent
   reboots; 3 refused, its last line the reason; anything else failed).
-  Formats: `squashfs` (a system image for the slot that isn't running).
+  Formats: `squashfs` (a system image for the slot that isn't running)
+  and `ext4.xz` (the same as an xz-compressed ext4 image, for a printer
+  whose boot loader or kernel can't read squashfs; make it with
+  `-O ^has_journal`, so mounting the slot read-only never replays a
+  journal into it). The file's SHA256 is of the file as published,
+  compressed or not. A system slot is an image: the installer writes it,
+  the printer mounts it read-only, and nothing changes it afterwards.
+  squashfs is that by its format, an ext4 slot by its `ro` mount.
+  Everything a printer keeps is in `/data`. The installer checks an
+  `ext4.xz`, which can't be opened before it is unpacked, in the slot
+  that isn't running: xz's own result, no more than the slot holds, the
+  written image read back, then the device id (mounted `ro,noload`), and
+  only then does it set the trial start.
   Updates stay off until the owner creates `/data/ad5x/os-updates.enable`
   (root's folder; Moonraker reads it at its start, the agent before each
   install). Not signed, the same rule as the AD5X's update zip
@@ -549,7 +564,7 @@ the file itself too (the Neptune's reads the image's `device.json`).
 |---|---|---|
 | official | passes the checklist; the owner releases it | stable and test channel |
 | community | passes the checklist; its maintainer builds its test-channel updates | test channel |
-| experimental | in bring-up: no install files are published unless the owner decides otherwise (below), not for a printer you rely on | none, unless the owner decides otherwise for a printer: the Neptune 4 Max's update file is in each release, installed only where its owner turned updates on ([neptune4max/updates.md](neptune4max/updates.md)) |
+| experimental | in bring-up: no install files are published unless the owner decides otherwise (below), not for a printer you rely on | none, unless the owner decides otherwise for a printer: the Neptune 4 Max's update file is in each release, installed only where its owner turned updates on ([neptune4max/updates.md](neptune4max/updates.md)). For a printer built elsewhere the decision is a switch of each release (`--experimental ID`, below) |
 
 The owner decided on 2026-12-14 to prepare the Neptune 4 Max's install
 files (its eMMC image and install kit, [neptune4max/install.md](neptune4max/install.md)).
@@ -561,6 +576,92 @@ files"). The device stays experimental either way.
 The checklist: kiln-port-kit's `kiln-checks` stages all pass, plus install
 from stock, update A/B and recovery, return to stock, Wi-Fi, camera, a full
 print, and the wrong device's update refused.
+
+## Release files from a port's maintainer
+
+A printer whose images are built outside this tree, with its maintainer's
+own scripts, can have its files in a Kiln OS release too. The maintainer
+hands over one folder per printer; the release takes it as it is or
+refuses it with the reason. A printer without a folder is left out and
+its owners see no update; nothing changes for the others.
+
+```
+flsunt1/
+  release.toml                    the four lines below
+  device.toml                     the printer's profile
+  kiln-os-v1.3.1-flsun-flsunt1-update.ext4.xz
+  kiln-os-v1.3.1-flsun-flsunt1-install.ext4.xz   optional install files:
+                                  -install.*, -install-kit.*, -rescue.*
+  sources.csv                     every package in the files
+  sources/                        source archives that have no url
+  licenses/                       the licence texts
+  SHA256SUMS                      every other file here
+```
+
+`release.toml`:
+
+```toml
+id = "flsunt1"
+version = "v1.3.1"
+kiln_os_commit = "0123456789abcdef0123456789abcdef01234567"
+kernel = true          # one of the files has or installs a kernel
+```
+
+`sources.csv`, one row per package. `archive` is a file in `sources/`, or
+`kiln-os` for something in this repository, or, with a `url` (https) and
+its `sha256`, the name to keep the download under:
+
+```
+package,version,licence,archive,url,sha256
+linux,6.1.99,GPL-2.0,linux-6.1.99-t1.tar.xz,,
+busybox,1.36.1,GPL-2.0,busybox-1.36.1.tar.bz2,https://busybox.net/downloads/busybox-1.36.1.tar.bz2,<sha256>
+build-scripts,<commit>,GPL-3.0,meta-flsun-<commit>.tar.gz,,
+klipper-extras,-,GPL-3.0,kiln-os,,
+```
+
+The checklist:
+
+1. Agree with the release's maintainer on the version and the kiln-os
+   commit, and get the source at that commit from them. Every printer in
+   a release is built from the same one. A clone of the public repository
+   doesn't do for this: its commits have other numbers.
+2. `device.toml`: `[release] asset_prefix` (`flsun-flsunt1`), `[updates]
+   package` (`ext4.xz` or `squashfs`), `[kiln] root_agent = true`, and
+   `[device] name`, `status` and `maintainers`, which the release notes
+   show. Optional: `[release] notes`.
+3. Build with that version and commit. In the image, `/etc/kiln-version`
+   has `VERSION=` and `COMMIT=` (the whole commit), and
+   `/etc/kiln/device.json` comes from the same `device.toml`
+   (`kiln_device.py json`). An ext4 image has no journal ("Root agent").
+4. Name the update file
+   `kiln-os-VERSION-ASSET_PREFIX-update.PACKAGE`, exactly.
+5. Nothing in the files comes from the printer's vendor.
+   `tools/check_vendor_free.sh FILE` says CLEAN. Put the unpacked stock
+   firmware in `firmware/stock-ID/` (git ignores it) and the check of step
+   8 compares the files with it too. It refuses kernel modules and kernel
+   images, and a whole-disk image, which it can't open.
+6. `sources.csv`, `sources/` and `licenses/`: the source code of every
+   package whose licence asks for it, as it was built (patches and
+   config included). Two rows are always asked for: `build-scripts` (your
+   build repository at the commit you built from) and, with
+   `kernel = true`, `linux`. A kernel without its source can't be
+   published. The check can't know a package you didn't list.
+7. In the folder:
+   `find . -type f ! -name SHA256SUMS -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS`
+8. In a kiln-os checkout: `python3 tools/release_device.py check FOLDER`.
+   It runs every check the release runs and says "is fine", or what is
+   wrong.
+9. Install that update file on your printer, through its own installer,
+   and let it start twice. Then hand over the folder, unchanged.
+
+For an experimental printer the owner decides on each release whether its
+files are published, and once more for install files (`--experimental ID`,
+`--experimental-install ID`); the check says when that is needed. The
+release notes then say that the printer is experimental.
+
+A published printer gets, next to its files,
+`kiln-os-VERSION-ASSET_PREFIX-licenses.tar.gz` (the licence texts and the
+list of what is where); its source archives go to the `sources` release.
 
 ## Vendor files
 

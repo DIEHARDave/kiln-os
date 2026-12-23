@@ -1514,7 +1514,7 @@ Plugins. Since v0.0.1.
 | `ad5x_envelope` | `enabled` (bool: jogs and console moves are limited now), `x_min`, `x_max`, `y_min`, `y_max` (numbers, mm: the safe area), `z_floor` (number, toolhead Z a hand move may not go below), `z_floor_source` (`saved_center`, `bed_mesh`, `probe` or `position_min`), `machine_minimum`, `machine_maximum` (`[x, y, z]`, the config limits); null area fields when the module could not start. From the same release `toolhead.axis_minimum`/`axis_maximum` report the safe area (Z maximum unchanged; `docs/plugin-api.md`, "Manual moves: the safe area") | v1.2.2 |
 | `ad5x_log` | `mode` (`short` or `extended`), `until` (Unix time the extended mode ends, or null) | v0.0.53 |
 | `ad5x_nozzle` | `size` (number, running nozzle mm), `saved` (number or null, `nozzle.cfg`), `local` (bool, `local.cfg` sets it), `sizes` (list of allowed sizes) | v0.0.10 |
-| `ad5x_resume` | `available` (bool: a print a power cut ended can continue), `file` (string), `z` (number, mm), `time` (number, Unix time) | v0.0.5 |
+| `ad5x_resume` | `available` (bool: a print a power cut ended can continue), `blocked` (string, unreleased: "", or why it can't any more, `available` false), `file` (string), `z` (number, mm), `time` (number, Unix time) | v0.0.5 |
 | `ad5x_sound` | `speaker` (bool), `enabled` (bool), `volume` (0-100), `events` (event → file, "" off; events `startup`, `start`, `complete`, `error`, `cancelled`, `paused`, `refill`), `files` (list), `playing` (bool) | v0.0.7 |
 | `ad5x_weight` | `connected` (bool), `weight` (number: last raw bed strain-gauge reading) | v0.0.1 |
 | `ad5x_zestimate` | Empty until `Z_OFFSET_ESTIMATE` ran; then `estimate`, `press_in` (mm), `stiffness` (g/mm), `r2`, `points`, `trigger_force` (g or null), `saved` (mm or null), `drift` (g), `first_touch` | v0.0.17 |
@@ -1548,8 +1548,10 @@ are not API and may change in any release. Commands from plugins
 | `TRASH_OFFSET` | `X=` `Y=` or `RESET=1` | Move the purge box spot | v0.0.17 |
 | `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=]` ... | Measure the bed's settling (abort: `/printer/ad5x_soak/abort`) | v0.0.7 |
 | `BED_SOAK_ENABLE` | `[ENABLE=0\|1]` | Soak on/off for every print | v0.0.8 |
-| `RESUME_INTERRUPTED`, `CLEAR_INTERRUPTED` | `CONFIRM=1` | Continue / forget a print a power cut ended; resuming is refused while `printer.ifs.tube_blocked` | v0.0.5 |
+| `RESUME_INTERRUPTED`, `CLEAR_INTERRUPTED` | `CONFIRM=1` | Continue / forget a print a power cut ended; resuming is refused while `printer.ifs.tube_blocked`, and (unreleased) once Z was homed or moved since the print stopped | v0.0.5 |
 | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` | | Quick actions | v0.0.1 |
+| `PURGE_FILAMENT` | `[MM=30]` `[TEMP=]` `[COOL=]` | AD5X: purge at the purge box, cool, drop and wipe the strand (Discord report #19) | (unreleased) |
+| `KILN_BED_MESH` | `[PROFILE=default]` `[BED_TEMP=60]` `[ADAPTIVE=0\|1]` | One bed mesh: heat, home, mesh, save (Discord idea #10); `ADAPTIVE=1` only the last print's area, never saved as `default` | (unreleased) |
 | `BED_LEVEL_SCREWS_TUNE`, `SCREWS_TILT_CALCULATE` | `BED_TEMP=` `EXTRUDER_TEMP=` `DIRECTION=CW\|CCW` / upstream's | Bed screw levelling (zMod's name): heat, home, probe at each screw, show the turns; `SCREWS_TILT_CALCULATE` alone tares over the first screw, makes one uncounted touch there, and doesn't heat (issue #69) | (v1.0.0) |
 | `WEIGHT_TARE`, `LOAD_CELL_TARE` | | Zero the bed strain gauges | v0.0.1 |
 | `Z_OFFSET_ESTIMATE` | `[X= Y=] [SAVE=1]` | Z offset from the load cells (`printer.ad5x_zestimate`) | v0.0.17 |

@@ -31,7 +31,9 @@
 # on, naming the file that set its gcode; and when [save_variables] reads
 # another file than Kiln's variables.cfg (Happy Hare's mmu_vars.cfg, for
 # example): Kiln's saved values (Z offset, bed centre, Z mode, IFS state,
-# ...) are read from and saved to that file then.
+# ...) are read from and saved to that file then; and when a section's
+# name has other capitals than Klipper's ([Ifs] for [ifs]): Klipper
+# ignores its options without an error then.
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
@@ -170,6 +172,23 @@ def save_variables_message(filename, kiln_file, where=None):
            VARIABLES_FILE, VARIABLES_FILE, kiln_file))
 
 
+def miscased_sections(sections):
+    """(name, right name) of the config sections Klipper reads nothing
+    from because of their capitals: [Ifs] beside [ifs]. Its check for
+    unknown sections and options ignores capitals, so it stays silent.
+    Only the module name counts (the first word): the rest is a name of
+    the user's ([bed_mesh Auto], [gcode_macro PRINT_START]). A module with
+    capitals of its own (AFC) has no lower-case section and is left alone."""
+    names = set(sections)
+    out = []
+    for name in sections:
+        module, sep, rest = name.partition(' ')
+        right = module.lower() + sep + rest
+        if right != name and (right in names or right.lower() in names):
+            out.append((name, right))
+    return out
+
+
 class AD5XConfig:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -238,6 +257,10 @@ class AD5XConfig:
             warnings += self.save_variables_warnings()
         except Exception:
             logging.exception("ad5x_config: save_variables check")
+        try:
+            warnings += self.miscased_warnings()
+        except Exception:
+            logging.exception("ad5x_config: section name check")
         if not warnings:
             return
         pconfig = self.printer.lookup_object('configfile', None)
@@ -296,7 +319,7 @@ class AD5XConfig:
             self._set_marks({STEP[cmd]: float(st.get('total_duration', 0.))})
     def forget_marks(self):
         try:
-            self._set_marks({'mesh': -1., 'line': -1.})
+            self._set_marks({'mesh': -1., 'line': -1., 'start': -1.})
         except Exception:
             logging.exception("ad5x_config: forget start marks")
     def skip_reason(self, cmd, params):
@@ -391,6 +414,17 @@ class AD5XConfig:
             return []
         where = self._origin('save_variables', None, 'filename')
         return [save_variables_message(filename, kiln_file, where)]
+    def miscased_warnings(self):
+        """A warning per section name with the wrong capitals."""
+        pconfig = self.printer.lookup_object('configfile', None)
+        if pconfig is None:
+            return []
+        reactor = self.printer.get_reactor()
+        config = pconfig.get_status(reactor.monotonic()).get('config', {})
+        return ["[%s] in the config is ignored, with its settings (%s):"
+                " Klipper wants the name in small letters. Write [%s]."
+                % (name, ", ".join(config[name]) or "none", right)
+                for name, right in miscased_sections(list(config))]
     def _origin(self, section, kamp_file, option='gcode'):
         """The file whose option (gcode) Klipper uses for section, as the
         config directory shows it; else a general description (kamp_file

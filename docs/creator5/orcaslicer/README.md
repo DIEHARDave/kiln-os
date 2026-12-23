@@ -10,12 +10,12 @@ straight from OrcaSlicer and follow its updates.
 1. In OrcaSlicer, add Flashforge's **Creator 5 Pro** with the 0.4 nozzle (the printer
    selection, under Flashforge). The Kiln presets build on it; without it OrcaSlicer
    refuses them ("can not find parent").
-2. **File > Import > Import Configs...**, pick the three JSON files (or a zip of the
+2. **File > Import > Import Configs...**, pick the five JSON files (or a zip of the
    `machine/`, `process/` and `filament/` folders).
 3. Choose the printer **Creator 5 Pro 0.4 nozzle (Kiln)**.
 
 Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up with it
-(PLA, PETG, ABS, TPU...), as well as the two Kiln presets below.
+(PLA, PETG, ABS, TPU...), as well as the Kiln presets below.
 
 ## What differs from Flashforge's presets
 
@@ -23,10 +23,25 @@ Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up wi
 |---|---|---|---|
 | `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 30,000 mm/s² (Kiln limits each motor, so diagonals run slower than the slicer estimates). Tool change time 45 s (measured with the docked tools at their idle temperature). |
 | `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Prime tower off. Everything else, accelerations included (up to 10,000 mm/s²), is Flashforge's. |
-| `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C and a 75 C bed, as PETG printed on the bench printer (Flashforge's: 235 C, 85 C). |
+| `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C (Flashforge's: 235 C), the bed at 85 C for the first layer and 75 C after, pressure advance 0.095 (Flashforge's: 0.0325). |
+| `process/` | `0.20mm PETG Slow @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | As Kiln's Standard, and slow: walls 40/60 mm/s, first layer 20, accelerations 500-2,000 mm/s², a 5 mm brim, travel kept inside the part where it can be. |
+| `filament/` | `Flashforge HS PETG Slow @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | As Kiln's PETG, with 230 C (240 C first layer), at most 6 mm³/s, layers of at least 15 s and 0.8 mm retraction. For the slow process: too cold for the fast ones. |
 
 Flashforge's other processes work too, with their labels off: the mesh then covers the
 whole plate and the prime line runs along its edge.
+
+## PETG
+
+Use the two **PETG Slow** presets together when a part has to succeed. They took a small part from
+28 to 64 minutes, and are what worked on the bench printer (2026-12-21/22): one tool (T1), one
+filament (Flashforge HS PETG, dried), textured plate, about 7 hours of printing.
+
+- **230 C** strung less than 235-245 C.
+- **Pressure advance 0.095** came from towers at 40/60 mm/s and 230-235 C. It is high for a direct
+  extruder; why isn't known. At the Standard process's speeds, and on other tools, it is untested.
+- **0.8 mm retraction** strung least; longer didn't help.
+- The values go with Kiln's extruder driver setup and `rotation_distance` 18.2
+  ([../klipper.md](../klipper.md)).
 
 ## Things to know
 
@@ -40,4 +55,5 @@ whole plate and the prime line runs along its edge.
   `KILN_XY_OFFSET`, the printed alignment); nothing here sets offsets.
 
 Checked with kiln-orca's `validate.py` against OrcaSlicer's option lists (main, after 2.5.4,
-2026-12-14): every key known.
+2026-12-14): every key known. The PETG presets: sliced with OrcaSlicer 2.5.4 (2026-12-22), every
+value in the G-code as set here.

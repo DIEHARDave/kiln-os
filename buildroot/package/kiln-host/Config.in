@@ -6,7 +6,7 @@ config BR2_PACKAGE_KILN_HOST
 	select BR2_PACKAGE_HOST_KILN_RUST
 	help
 	  /usr/bin/kiln-host, the Rust Klipper host, built from its
-	  public source (github.com/djvalic/kiln-host) with the pinned
+	  public source (github.com/kilnos-labs/kiln-host) with the pinned
 	  Rust nightly (host-kiln-rust). Used only with the switch file
 	  /data/ad5x/kiln-host.enable (docs/kiln-host.md).
 

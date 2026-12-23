@@ -342,11 +342,11 @@ from Kiln OS:
 
 | Plugin | Repository | What |
 |---|---|---|
-| `spoolman` | [kiln-spoolman](https://github.com/djvalic/kiln-spoolman) | A Spoolman spool per IFS slot: the loaded slot's spool is the active one, and the slot takes the spool's material, colour and temperature (plugin API 1.3, `ifs:loaded`, Moonraker component `spoolman_slots`) |
-| `notify` | [kiln-notify](https://github.com/djvalic/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
-| `timelapse` | [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
-| `macro-pack` | [kiln-macro-pack](https://github.com/djvalic/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
-| `webslicer` | [kiln-webslicer](https://github.com/djvalic/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
+| `spoolman` | [kiln-spoolman](https://github.com/kilnos-labs/kiln-spoolman) | A Spoolman spool per IFS slot: the loaded slot's spool is the active one, and the slot takes the spool's material, colour and temperature (plugin API 1.3, `ifs:loaded`, Moonraker component `spoolman_slots`) |
+| `notify` | [kiln-notify](https://github.com/kilnos-labs/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
+| `timelapse` | [kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
+| `macro-pack` | [kiln-macro-pack](https://github.com/kilnos-labs/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
+| `webslicer` | [kiln-webslicer](https://github.com/kilnos-labs/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
 
 Community plugins in the catalog (next section) are listed there too.
 
@@ -376,7 +376,7 @@ folder in Klipper's own loop, which could hold up the print's moves. A
 refresh in Fluidd or Mainsail during a print shows that message as the
 check's error.
 
-- **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
+- **What is fetched.** `https://raw.githubusercontent.com/kilnos-labs/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
   catalog names (`"1.2"` on v1.2.x, `"1.3"` from v1.3.0-rc3): a 1.2
   printer only ever takes a 1.2 list, the one tested with 1.2 builds. The

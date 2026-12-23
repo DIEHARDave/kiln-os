@@ -62,8 +62,8 @@ plugins' root scripts, Moonraker's restart for plugins and, with [updates]
 package, Kiln OS updates through the device's own installer
 (/usr/lib/kiln/device/os-update). The AD5X's agent always runs in full and
 doesn't set it. [updates] package names the format of the device's Kiln OS
-update file, published as kiln-os-<version>-<id>-update.<package> (only
-"squashfs" today: a system image for the slot that isn't running); it needs
+update file, published as kiln-os-<version>-<id>-update.<package> ("squashfs" or
+"ext4.xz": a system image for the slot that isn't running); it needs
 root_agent. device.json has it as updates.package, only when set, so the
 AD5X's device.json stays as it was.
 
@@ -85,7 +85,9 @@ case words joined by "-", ending in "-<id>", one per printer. Required
 for a device in Kiln's tree, like [soc] platform; tools/release.sh reads
 it with get, and device.json has it as release.asset_prefix, which
 Moonraker's kiln_os reads to find the printer's update file
-(docs/releasing.md, "File names").
+(docs/releasing.md, "File names"). [release] notes, optional: one line the
+release notes add for this printer (where its guide is), for a printer
+built elsewhere (tools/release_device.py); not in device.json.
 
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
@@ -131,7 +133,7 @@ CONFIRMS = ("ssh", "printer-stack")
 STATUSES = ("official", "community", "experimental")
 # [updates] package: the formats a device's Kiln OS update file may have
 # (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
-PACKAGES = ("squashfs",)
+PACKAGES = ("squashfs", "ext4.xz")
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
 # [release] asset_prefix: maker and model, "flashforge-ad5x"
 ASSET_PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
@@ -409,6 +411,10 @@ def release_errors(path, data):
     rel = data.get("release", {})
     if not isinstance(rel, dict):
         return ["[release]: a table"]
+    notes = rel.get("notes")
+    if notes is not None and not (isinstance(notes, str) and notes
+                                  and notes.isprintable()):
+        return [f"[release] notes {notes!r}: one line of text"]
     pre = rel.get("asset_prefix")
     if pre is None:
         return ["[release] asset_prefix missing: maker and model for the "

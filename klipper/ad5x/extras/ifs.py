@@ -107,6 +107,34 @@ FILAMENT_SCAN_BYTES = 128 * 1024
 FIRST_TOOL_SCAN_LINES = 3000
 FIRST_TOOL_SCAN_BYTES = 1024 * 1024
 FIRST_TOOL_RE = re.compile(r'[Tt](\d+)$')
+# The slicer's own settings in the file ('; key = value', OrcaSlicer's and
+# PrusaSlicer's names) that the print start's "nobody purges" warning reads
+# (_warn_no_flush): the G-code run at a filament change, the start G-code,
+# the prime tower and the number of changes
+CHANGE_CODE_KEYS = ('change_filament_gcode', 'toolchange_gcode')
+FILAMENT_CODE_KEYS = ('filament_start_gcode', 'filament_end_gcode',
+                      'start_filament_gcode', 'end_filament_gcode')
+START_CODE_KEYS = ('machine_start_gcode', 'start_gcode')
+TOWER_KEYS = ('enable_prime_tower', 'wipe_tower')
+CHANGE_COUNT_KEYS = ('total filament change', 'total toolchanges')
+SLICER_KEYS = frozenset(
+    CHANGE_CODE_KEYS + FILAMENT_CODE_KEYS + START_CODE_KEYS + TOWER_KEYS
+    + CHANGE_COUNT_KEYS + ('purge_in_prime_tower',))
+# In that G-code (code_flushes): zMod's purge box macros flush; these
+# extrude nothing, nor does a G or M code but G0-G3 (E) and the pauses and
+# changes by hand; any other macro may
+FLUSH_MACROS = ('_GOTO_TRASH', '_SBROS_TRASH')
+NO_FLUSH_RE = re.compile(
+    r'SET_\w+|SAVE_VARIABLE|SAVE_GCODE_STATE|RESTORE_GCODE_STATE|RESPOND'
+    r'|TEMPERATURE_WAIT|EXCLUDE_OBJECT\w*|TIMELAPSE_TAKE_FRAME'
+    r'|_(?:DIS|EN)ABLE_SENSOR|BED_MESH_PROFILE|T\d*|[GM]\d+(?:\.\d+)?')
+MAY_FLUSH_CODES = ('M0', 'M1', 'M25', 'M226', 'M600', 'M601', 'M701', 'M702')
+MOVE_RE = re.compile(r'G[0-3](?:\.\d+)?')
+E_WORD_RE = re.compile(r'\bE\s*([-+]?)\s*(\d*\.?\d+|[\[{(]\s*-?)', re.I)
+# A slicer's template tags, and its lines that only set a variable
+TEMPLATE_TAG_RE = re.compile(r'\{\s*(?:if|elsif|else|endif)\b[^}]*\}')
+TEMPLATE_SET_RE = re.compile(
+    r'\{\s*(?:(?:local|global)\s+)?\w+(?:\[\w+\])?\s*=[^=]')
 PRINT_END_STATES = ("complete", "cancelled", "error", "standby")
 
 # prime_at_print: the print position must be at least this far (mm) outside
@@ -163,6 +191,64 @@ TUNE_VARS = ("ifs_speed", "ifs_unload_dist", "ifs_tube_unload", "ifs_flush")
 
 def load_dist_var(chan):
     return "ifs_load_dist_%d" % (chan,)
+
+def slicer_lines(value):
+    """A slicer setting's G-code (one line in the file: newlines as
+    backslash n, a list as "..";"..") as its lines."""
+    value = re.sub(r'\\(.)', lambda m: {'n': '\n', 'r': '\n', 't': ' '}.get(
+        m.group(1), m.group(1)), value.replace('";"', '"\\n"'))
+    return [line.strip().strip('"').strip() for line in value.split('\n')]
+def code_flushes(lines):
+    """Whether the G-code of a filament change (still with the slicer's
+    placeholders) flushes: True (a purge box macro, or a move with a
+    positive E), False (nothing in it extrudes), None (a macro or a
+    placeholder that may)."""
+    known = False
+    for line in TEMPLATE_TAG_RE.sub('\n', '\n'.join(lines)).split('\n'):
+        line = line.split(';', 1)[0].strip()
+        if not line or TEMPLATE_SET_RE.match(line):
+            continue
+        m = re.match(r'[A-Za-z_][\w.]*', line)
+        cmd = m.group(0).upper() if m else ''
+        if cmd in FLUSH_MACROS:
+            return True
+        if MOVE_RE.fullmatch(cmd):
+            e = E_WORD_RE.search(line, len(cmd))
+            if e is None or e.group(1) == '-':
+                continue
+            amount = e.group(2)
+            if amount[0] in '[{(':
+                if not amount.endswith('-'):
+                    return True
+            elif float(amount) > 0.:
+                return True
+        elif cmd in MAY_FLUSH_CODES or not NO_FLUSH_RE.fullmatch(cmd):
+            known = None
+    return known
+def file_purge_mode(slicer, variable):
+    """The purge mode a file's start G-code sets, as text: its first
+    SAVE_VARIABLE of variable (or zMod's SAVE_ZMOD_DATA) in the G-code read
+    from the top, else the one in the slicer's start G-code setting. ''
+    when it sets none, None when that isn't clear (two values)."""
+    q = r'["\\\']*'
+    pats = [r'SAVE_VARIABLE\b.*\bVARIABLE\s*=\s*%s%s%s\s+VALUE\s*=\s*%s'
+            r'([^\s"\\\';]+)' % (q, re.escape(variable), q, q)]
+    if variable == 'use_trash_on_print':
+        pats.append(r'SAVE_ZMOD_DATA\b.*\bUSE_TRASH_ON_PRINT\s*=\s*%s'
+                    r'([^\s"\\\';]+)' % (q,))
+    def values(lines):
+        for line in lines:
+            for pat in pats:
+                m = re.match(pat, line.strip(), re.I)
+                if m:
+                    yield m.group(1)
+    for value in values(slicer.get('saves', [])):
+        return value
+    for key in START_CODE_KEYS:
+        found = set(values(slicer_lines(slicer.get(key, ''))))
+        if found:
+            return found.pop() if len(found) == 1 else None
+    return ''
 
 class IfsError(Exception):
     """fault: a motor, homing or feed failure (printer.ifs.activity reads
@@ -678,12 +764,16 @@ class IFS:
                     "IFS_FIND_HEAD_SLOT", "IFS_LED", "IFS_FILE_FIRST_TOOL"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help" % cmd))
-        # Internal: ifs.cfg's IFS_PURGE_TEST, ad5x.cfg's _KILN_RESUME
+        # Internal: ifs.cfg's IFS_PURGE_TEST, ad5x.cfg's _KILN_RESUME,
+        # print_start.cfg's PRINT_START
         self.gcode.register_command("_IFS_HEAT_GUARD", self.cmd_HEAT_GUARD,
                                     desc=self.cmd_HEAT_GUARD_help)
         self.gcode.register_command("_IFS_RESUME_CHECK",
                                     self.cmd_RESUME_CHECK,
                                     desc=self.cmd_RESUME_CHECK_help)
+        self.gcode.register_command("_IFS_FIRST_LOADED",
+                                    self.cmd_FIRST_LOADED,
+                                    desc=self.cmd_FIRST_LOADED_help)
     def _sync_tools(self):
         """T4..T<n-1> while the channel count covers them (T0-T3 are macros
         in ifs.cfg): registered when the count grows, removed when it
@@ -1234,6 +1324,11 @@ class IFS:
             if self.map_mode == "loaded":
                 self._map_loaded()
             self._warn_shared_slots()
+            try:
+                self._warn_no_flush()
+            except Exception:
+                # Only a warning: never the end of a print
+                logging.exception("ifs: filament change check")
         self.print_state = state
         if ended:
             self.file_filaments_cache = self.file_filaments_warned = None
@@ -2502,6 +2597,16 @@ class IFS:
         if self._print_holds_printer():
             raise gcmd.error("IFS: home the printer first (G28); it is not "
                              "homed by itself during a print or a pause")
+        resume = self.printer.lookup_object('ad5x_resume', None)
+        if resume is not None and resume.get_status(
+                self.reactor.monotonic()).get('available'):
+            # Homing sends the bed down: the interrupted print's place is
+            # lost (ad5x_resume.py)
+            raise gcmd.error(
+                "IFS: this would home the printer, and the interrupted print "
+                "could not be continued any more. Continue it first "
+                "(RESUME_INTERRUPTED CONFIRM=1) or give it up "
+                "(CLEAR_INTERRUPTED)")
         return True
     def _home_printer(self):
         """G28 at the start of an operation (home=True): printer.ifs phase
@@ -3128,12 +3233,14 @@ class IFS:
         gcmd.respond_info("IFS: T%d -> slot %d" % (tool, slot))
     @staticmethod
     def _parse_file_filaments(path, size):
-        """(types, colours, used) per tool from the first and last
-        FILAMENT_SCAN_BYTES of the file, the last winning. used is the
-        '; filament used [mm]' line as text (Orca and PrusaSlicer write it
-        in the footer, comma separated)."""
+        """(types, colours, used, slicer) from the first and last
+        FILAMENT_SCAN_BYTES of the file, the last winning. The first three
+        are per tool; used is the '; filament used [mm]' line as text (Orca
+        and PrusaSlicer write it in the footer, comma separated). slicer:
+        the SLICER_KEYS lines as text, and 'saves', the G-code lines near
+        the top that may set a save variable."""
         chunk = FILAMENT_SCAN_BYTES
-        found = {}
+        found, slicer = {}, {}
         with open(path, 'rb') as f:
             if size <= 2 * chunk:
                 blocks = [f.read()]     # one block: no line is cut
@@ -3147,8 +3254,11 @@ class IFS:
                 nl = tail.find(b'\n')
                 blocks = [head[:head.rfind(b'\n') + 1],
                           tail[nl + 1:] if nl >= 0 else b'']
-        for block in blocks:
-            for line in block.decode('utf-8', 'replace').splitlines():
+        texts = [block.decode('utf-8', 'replace') for block in blocks]
+        slicer['saves'] = [line for line in texts[0].splitlines()
+                           if 'SAVE_' in line and not line.startswith(';')]
+        for text in texts:
+            for line in text.splitlines():
                 if not line.startswith(';'):
                     continue
                 key, sep, value = line[1:].partition('=')
@@ -3158,9 +3268,11 @@ class IFS:
                                   for v in value.split(';')]
                 elif sep and key == 'filament used [mm]':
                     found[key] = [v.strip() for v in value.split(',')]
+                elif sep and key in SLICER_KEYS:
+                    slicer[key] = value.strip()
         return (found.get('filament_type', []),
                 found.get('filament_colour', []),
-                found.get('filament used [mm]', []))
+                found.get('filament used [mm]', []), slicer)
     @staticmethod
     def _parse_first_tool(path):
         """The tool of the file's first tool change line (T<n>, as zMod's
@@ -3226,19 +3338,20 @@ class IFS:
                 return True
         return [t for t in self.tools if not used or prints(t)]
     def _file_filaments(self):
-        """(types, colours, used) per tool from the header or footer of the
+        """(types, colours, used, slicer) from the header or footer of the
         file printing now ('; filament_type', '; filament_colour' and
-        '; filament used [mm]', as Orca and PrusaSlicer write them), so files
-        made before this change work too. ([], [], []) when there is no file
-        or it has no such lines. Runs on the reactor: a whole-file read
+        '; filament used [mm]' per tool, as Orca and PrusaSlicer write them;
+        slicer as in _parse_file_filaments), so files made before this
+        change work too. ([], [], [], {}) when there is no file; empty where
+        it has no such lines. Runs on the reactor: a whole-file read
         stalled the MCU at print start (issue #22), so this reads at most
-        2 * FILAMENT_SCAN_BYTES, once per print (print start asks twice:
-        _map_loaded and _warn_shared_slots). An unreadable file gives one
-        console warning per print."""
+        2 * FILAMENT_SCAN_BYTES, once per print (print start asks
+        three times: _map_loaded, _warn_shared_slots, _warn_no_flush). An
+        unreadable file gives one console warning per print."""
         vsd = self.printer.lookup_object('virtual_sdcard', None)
         path = vsd.file_path() if vsd is not None else None
         if not path:
-            return [], [], []
+            return [], [], [], {}
         try:
             st = os.stat(path)
             key = (path, st.st_size, st.st_mtime_ns)
@@ -3254,7 +3367,7 @@ class IFS:
                 self.gcode.respond_info(
                     "IFS: warning: cannot read %s for filament colours: %s"
                     % (os.path.basename(path), e))
-            return [], [], []
+            return [], [], [], {}
         self.file_filaments_cache = (key, res)
         return res
     def _warn_shared_slots(self):
@@ -3262,7 +3375,7 @@ class IFS:
         different filament for them (type or colour), print with that slot's
         filament. Only tools the file prints with (_used_tools). Shown once,
         when a print starts."""
-        types, colours, used = self._file_filaments()
+        types, colours, used, _ = self._file_filaments()
         if not types and not colours:
             return
         printing = self._used_tools(used)
@@ -3283,6 +3396,75 @@ class IFS:
                             "IFS: warning: T%d (%s) and T%d (%s) both use "
                             "slot %d; the print uses that slot's filament "
                             "for both" % (a, label(a), b, label(b), slot))
+    def _tools_purge_here(self):
+        """T0 is Kiln's own (ifs.cfg: an IFS_SWAP with no PURGE=), so a
+        change purges as purge_mode_variable says. A plugin's (AFC,
+        bambufy-compat) may purge by itself. No T0 macro: unknown, no."""
+        macro = self.printer.lookup_object('gcode_macro T0', None)
+        pconfig = self.printer.lookup_object('configfile', None)
+        if macro is None or pconfig is None:
+            return False
+        handler = getattr(self.gcode, 'ready_gcode_handlers', {}).get('T0')
+        if handler is not None and getattr(
+                handler, '__self__', None) is not macro:
+            return False        # another module took the command over
+        gcode = str(pconfig.get_status(self.reactor.monotonic())[
+            'settings'].get('gcode_macro t0', {}).get('gcode', ''))
+        return 'IFS_SWAP' in gcode and 'PURGE=' not in gcode
+    def _warn_no_flush(self):
+        """Message only, at a print's start: purge mode 2 leaves the purge
+        of a colour change to the slicer, and the G-code the file's slicer
+        runs at a change (its setting in the header or footer) flushes
+        nothing, nor is there a prime tower that does. Nobody purges then.
+        Silent when any of it isn't known: no such setting in the file, a
+        macro in it that may flush, T<n> handled by a plugin, a mode or a
+        number of changes that isn't clear."""
+        if not self.purge_mode_variable:
+            return
+        _, _, used, slicer = self._file_filaments()
+        codes = [slicer[k] for k in CHANGE_CODE_KEYS if k in slicer]
+        if not codes:
+            return
+        mode = file_purge_mode(slicer, self.purge_mode_variable)
+        in_file = bool(mode)
+        if mode == '':
+            mode = self._purge_mode()
+        if str(mode) != '2':
+            return
+        # The prime tower takes the flush, unless the printer's profile
+        # keeps it out of there (purge_in_prime_tower 0)
+        if (any(slicer.get(k) == '1' for k in TOWER_KEYS)
+                and slicer.get('purge_in_prime_tower') != '0'):
+            return
+        codes += [slicer[k] for k in FILAMENT_CODE_KEYS if k in slicer]
+        if code_flushes([line for code in codes
+                         for line in slicer_lines(code)]) is not False:
+            return
+        changes = next((slicer[k] for k in CHANGE_COUNT_KEYS
+                        if slicer.get(k, '').isdigit()), None)
+        if changes is None:
+            # Only the tools the line names (_used_tools counts the others
+            # as used): one filament, no change
+            if len([t for t in self._used_tools(used)
+                    if t < len(used)]) < 2:
+                return
+            many = "the colour changes"
+        elif int(changes) == 0:
+            return
+        else:
+            many = "the %s colour change%s" % (
+                changes, "" if int(changes) == 1 else "s")
+        if not self._tools_purge_here():
+            return
+        name = self.purge_mode_variable
+        self.gcode.respond_info(
+            "IFS: warning: nobody purges at %s of this print: %s is 2 (the "
+            "slicer flushes at the purge box), but the file's filament "
+            "change G-code has no flush. Set %s to 1 %s, so the printer "
+            "purges at the box." % (
+                many, name, name,
+                "in the slicer's start G-code" if in_file
+                else "(SAVE_VARIABLE VARIABLE=%s VALUE=1)" % (name,)))
     def _match_slot(self, mtype, color, present):
         """The loaded slot for one tool's filament: a slot with the same
         material and the nearest colour; if no loaded slot has that material,
@@ -3307,7 +3489,7 @@ class IFS:
         loaded = self._mask(self.last_status.get('silk_state', 0))
         if not loaded:
             return loaded
-        types, colours, _ = self._file_filaments()
+        types, colours, _, _ = self._file_filaments()
         new = []
         for t in self.tools:
             fallback = loaded[t % len(loaded)]
@@ -3627,6 +3809,16 @@ class IFS:
         ps = self.printer.lookup_object('print_stats', None)
         return ps is not None and ps.get_status(
             self.reactor.monotonic()).get('state') == "printing"
+    def _current_layer(self):
+        """The layer the slicer last reported (SET_PRINT_STATS_INFO), 0
+        without one."""
+        ps = self.printer.lookup_object('print_stats', None)
+        info = ps.get_status(self.reactor.monotonic()).get('info') \
+            if ps is not None else None
+        try:
+            return int((info or {}).get('current_layer'))
+        except (TypeError, ValueError):
+            return 0
     def _at_print_ok(self):
         """Whether a swap without purge may prime at the print position
         (prime_at_print, as zMod's mode 0): in a print, mode 0, layer 2 or
@@ -3638,15 +3830,9 @@ class IFS:
             return False
         if self._purge_mode() != 0:
             return False
-        now = self.reactor.monotonic()
-        info = self.printer.lookup_object('print_stats').get_status(
-            now).get('info') or {}
-        try:
-            layer = int(info.get('current_layer'))
-        except (TypeError, ValueError):
-            layer = 0
-        if layer < 2:
+        if self._current_layer() < 2:
             return False
+        now = self.reactor.monotonic()
         gmove = self.printer.lookup_object('gcode_move', None)
         excl = self.printer.lookup_object('exclude_object', None)
         why = None
@@ -3682,10 +3868,16 @@ class IFS:
         purges unless purge_mode_variable is 0 (prime tower); else PURGE=
         if given; else, while a print runs and purge_mode_variable is set,
         its save variable (zMod use_trash_on_print: 0 and 2 = the slicer
-        purges, anything else = purge); else purge."""
+        purges, anything else = purge); else purge. A swap from layer 1 on
+        is never the first load: that one was already in the nozzle, or
+        loaded by something Kiln didn't see (AFC's own T<n>). Without layer
+        info (or before it, as after RESUME_INTERRUPTED) it still counts as
+        the first: one purge too many rather than the old colour in the
+        print."""
         purge = gcmd.get_int('PURGE', None, minval=0, maxval=1)
-        if self.first_swap_pending and self._in_print():
-            self.first_swap_pending = False
+        # Any swap ends the wait for the first load, one in a pause too
+        first, self.first_swap_pending = self.first_swap_pending, False
+        if first and self._in_print() and self._current_layer() < 1:
             if purge is None and self._purge_mode() == 0:
                 # The slicer's prime tower on the bed does the purge, so the
                 # first load only primes (no purge at the box). The colour
@@ -3704,6 +3896,16 @@ class IFS:
         if not self.purge_mode_variable or not self._in_print():
             return True
         return not self._purge_mode_says_slicer()
+    cmd_FIRST_LOADED_help = ("Internal (PRINT_START): the print's first "
+                             "colour, slot CHANNEL=, is in the nozzle "
+                             "already: the next swap is not its first load")
+    def cmd_FIRST_LOADED(self, gcmd):
+        # Moves, heats and says nothing. IFS_SWAP to that slot would clear
+        # it too, but it refuses a blocked tube, and swaps for real when the
+        # slot changed after PRINT_START was rendered.
+        chan = gcmd.get_int('CHANNEL', 0)
+        if chan and chan == self.channel and self.channel_source != "adopted":
+            self.first_swap_pending = False
     def _purge_mode(self):
         """purge_mode_variable's save variable as a number, else None."""
         if not self.purge_mode_variable:

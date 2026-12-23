@@ -33,6 +33,11 @@
 #                                        built web files)
 #   src-mainsail-source-<version>.tar.gz Mainsail's source (the same)
 #   src-buildroot-<version>.tar.gz       Buildroot itself
+#   src-<sha256's first 12>-<name>       a printer built elsewhere
+#                                        (release.sh --device-files): the
+#                                        archives in DIST/sources; what is
+#                                        what is in that printer's own
+#                                        kiln-os-TAG-...-licenses.tar.gz
 # Our own packages (ad5x-*, local source) are this repository at TAG.
 # SOURCES_DRY=DIR: nothing on GitHub; the archives are written to DIR
 # (SOURCES_HAVE=FILE: names already on GitHub, one per line, not written;
@@ -102,6 +107,12 @@ if [ -n "$FROM" ]; then
 	echo "publish_sources: $up new source archive(s) from $FROM; $DIST/kiln-os-$TAG-licenses.tar.gz as staged"
 	exit 0
 fi
+# The archives of printers built elsewhere (tools/release_device.py put them
+# there); a stage's DRY is that folder itself, so it has them already
+for f in "$DIST"/sources/src-*; do
+	[ -f "$f" ] || continue
+	have "$(basename "$f")" || upload "$f"
+done
 LIST=$work/list	# PACKAGE VERSION LICENCE -> archive, for README.txt
 : > "$LIST"
 

@@ -46,6 +46,11 @@
         1
       ],
       [
+        "PURGE_FILAMENT",
+        "Purge",
+        1
+      ],
+      [
         "CLEAR_NOZZLE",
         "Clean nozzle",
         1
@@ -107,6 +112,11 @@
       [
         "SETUP_WIZARD",
         "Setup wizard",
+        1
+      ],
+      [
+        "KILN_BED_MESH",
+        "Bed mesh",
         1
       ],
       [

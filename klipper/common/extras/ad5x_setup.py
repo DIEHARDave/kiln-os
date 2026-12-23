@@ -1937,9 +1937,10 @@ class AD5XSetup:
         self._set("Review the results, then Save", 1.)
     def _step_finish(self, params):
         cf = self.printer.lookup_object('configfile')
+        self._act("saving")
+        self._save_ready()
         moved = {s: self._autosave(s) for s in self.tuning_sections}
         moved = {s: v for s, v in moved.items() if v}
-        self._act("saving")
         if moved:
             self._set("Writing %s" % (os.path.basename(self.tuning_file),), .3)
             self._write_tuning(moved)
@@ -1979,6 +1980,8 @@ class AD5XSetup:
         instead (probe z_offset stays ad5x.cfg's): the same first layer,
         offset = old z_offset - new z_offset."""
         cf = self.printer.lookup_object('configfile')
+        if not self._save_ready():
+            return
         # The AD5X only: another printer keeps its probe's z_offset
         probe = {} if self.kiln else self._autosave('probe')
         if 'z_offset' in probe:
@@ -2009,6 +2012,18 @@ class AD5XSetup:
             self.save_config(gcmd)
         elif moved:
             self.gcode.run_script_from_command("RESTART")
+    def _save_ready(self):
+        """False with nothing to save; else the queued moves finish first
+        (as M400), as in Klipper's own SAVE_CONFIG (patch 0015): the files
+        read and written next block the reactor, and a move still running
+        would get its next steps late."""
+        fc = self.printer.lookup_object('configfile').autosave.fileconfig
+        if fc is None or not fc.sections():
+            return False
+        toolhead = self.printer.lookup_object('toolhead', None)
+        if toolhead is not None:
+            toolhead.wait_moves()
+        return True
     def _write_tuning(self, moved):
         """Merge moved {section: {option: value}} into tuning_file."""
         sections = {}

@@ -9,7 +9,7 @@ config BR2_PACKAGE_KILN_METADATA
 	help
 	  /usr/bin/kiln-metadata, Moonraker's G-code metadata and 3MF
 	  reader in Rust, built from its public source
-	  (github.com/djvalic/kiln-metadata) with the pinned Rust
+	  (github.com/kilnos-labs/kiln-metadata) with the pinned Rust
 	  nightly (host-kiln-rust). Moonraker patches 0012 and 0013 try
 	  it first, with the Python code after any error.
 

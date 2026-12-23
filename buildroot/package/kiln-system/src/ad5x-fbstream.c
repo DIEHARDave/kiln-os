@@ -359,22 +359,53 @@ static int range[4];				// min_x max_x min_y max_y
 static int range_valid;
 static int range_swap;				// touch_range swap_axes
 
-// Number after "key": inside the object that follows "section": (enough
-// for HelixScreen's settings.json; not a general JSON parser)
+// Number after "key": directly inside the object that follows "section":
+// (enough for HelixScreen's settings.json; not a general JSON parser).
+// Objects nested in it are skipped, with their keys: HelixScreen saves some
+// in "display" ahead of "rotate" (gcode_preview_rate).
 static int json_num(const char *js, const char *section, const char *key,
 		    double *out)
 {
 	char pat[64];
-	const char *p, *end;
+	const char *p = js, *s;
+	size_t n = strlen(key);
+	int depth = 0;
 	snprintf(pat, sizeof(pat), "\"%s\"", section);
-	if (!(p = strstr(js, pat)) || !(p = strchr(p, '{')))
+	while ((p = strstr(p, pat))) {
+		p += strlen(pat);
+		p += strspn(p, " \t\r\n");
+		if (*p != ':')
+			continue;
+		p++;
+		p += strspn(p, " \t\r\n");
+		if (*p == '{')
+			break;
+	}
+	if (!p)
 		return -1;
-	end = strchr(p, '}');
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	if (!(p = strstr(p, pat)) || (end && p > end) || !(p = strchr(p, ':')))
-		return -1;
-	*out = strtod(p + 1, NULL);
-	return 0;
+	for (; *p; p++) {
+		if (*p == '{' || *p == '[') {
+			depth++;
+		} else if (*p == '}' || *p == ']') {
+			if (--depth == 0)
+				return -1;
+		} else if (*p == '"') {
+			for (s = ++p; *p && *p != '"'; p++)
+				if (*p == '\\' && p[1])
+					p++;
+			if (!*p)
+				return -1;
+			if (depth != 1 || (size_t)(p - s) != n
+			    || strncmp(s, key, n))
+				continue;
+			s = p + 1 + strspn(p + 1, " \t\r\n");
+			if (*s != ':')
+				continue;	// a value, not a key
+			*out = strtod(s + 1, NULL);
+			return 0;
+		}
+	}
+	return -1;
 }
 
 static void load_calibration(void)

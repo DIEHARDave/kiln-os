@@ -27,7 +27,7 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 | `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
 | `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0, none: no probing); no mode saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check; in mode none too) |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
-| `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile: the full `default` mesh stays |
+| `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile, with labels or without: the full `default` mesh and its bed centre stay |
 
 ## Steps (stock order: the factory start)
 
@@ -153,6 +153,11 @@ runs; bambufy-compat's `_NOPOOP` only marks later tool changes):
 | 1, not set, no plugin | 4a with the full purge rounds at the box; 3 mm put back in the prime line | 4b: no purge, prime line |
 | 0 ("nopoop") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in mode 0), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
 | 2 ("slicer-controlled purge") | 4a with the full purge rounds at the box, as mode 1 (the file has no prime tower and the slicer doesn't flush before the first tool); 3 mm put back in the prime line. Console: "Slicer purges (use_trash_on_print 2): the first colour change purges in full at the box (no prime tower)" | 4b, as mode 1. Console: "... no purge at the box" |
+
+In column 4b `PRINT_START` also tells ifs.py that the print's first load is
+done (`_IFS_FIRST_LOADED`, which moves and heats nothing), so the next swap
+is purged as a colour change, not as the first load. A swap from layer 1 on
+is a colour change in any case.
 
 zmod-compat's `START_PRINT` (zMod and Bambufy files) runs this same
 `PRINT_START` (after `IFS_MAP_MODE MODE=loaded ZMOD=1`), so it takes the

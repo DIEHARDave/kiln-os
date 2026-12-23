@@ -1,7 +1,7 @@
 # Kiln OS device profile: Flashforge Creator 5 / Creator 5 Pro.
 #
 # The format is djvalic's kiln-port-kit (profile/,
-# https://github.com/djvalic/kiln-port-kit, profile/devices/template.toml
+# https://github.com/kilnos-labs/kiln-port-kit, profile/devices/template.toml
 # has every field), version 2 (docs/devices.md): the device table adds
 # codename, status and maintainers, the features table is the fixed
 # feature names (true, false or "runtime"), version 1's descriptions are
@@ -395,11 +395,11 @@ camera = true
 camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "chamber.heater" = "optional (Pro), found at run time: main board PE13 heater, PC1 chamber thermistor; its PTC thermistor input PC0 reads open when no heater is fitted (so on the tested Pro). Careful: the stock main-board firmware hangs on Klipper's ADC range check for an open input, so PC0 must not be configured as a Klipper thermistor there (docs/creator5/bring-up.md)"
 "chamber.door" = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
-"fan.exhaust" = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling)"
+"fan.exhaust" = "optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (exhaust, heater, loop, cooling)"
 "fan.circulation" = "optional (Pro), found at run time with the chamber heater (the fans above)"
 "filament.runout" = "per tool: filament present and filament motion (heater board)"
 "filament.lanes" = "one spool per tool: T0..T3 as lane1..lane4 in lane_data (kiln_lanes, from [kiln_materials])"
-"bed.mesh" = "10x10"
+"bed.mesh" = "6x6 (stock 10x10)"
 "motion.accelerometer" = "LIS2DW on the toolhead board (SPI1)"
 "light.chamber" = "optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg)"
 "sound.buzzer" = "the main board's buzzer on PC12, PWM 13 (as the AD5X's piezo): [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md)"

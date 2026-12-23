@@ -210,8 +210,9 @@ new file under `/data/ad5x` goes into
 - The body, if any, says why and what you checked.
 - No tool or AI attribution lines (`Co-Authored-By:` for tools,
   session links and the like). Credit people, not tools.
-- A port of a GitHub pull request ends with a `Pull-request: #N` trailer
-  (one per PR, in the last paragraph). The release then merges the PR's
+- A port of a GitHub pull request ends with a `Pull-request: #N@COMMIT`
+  trailer (one per PR, in the last paragraph; COMMIT is the PR's last commit
+  you ported). The release then merges the PR's
   own commits onto the public branch, so its author shows in GitHub's
   Contributors list (docs/releasing.md, "Credit"). Writing "PR #N" in the
   text does not count.

@@ -79,18 +79,21 @@ has two holes and a magnet to match: it slides onto the pins (about 20 mm, where
 opens) and the magnet holds it, its coupling face (three rollers and a center socket) toward -X,
 where the carriage meets it head-on; its nozzle hangs below. A latch lever sticks out on the
 tool's +Y side only. Past each end dock the wall steps forward
-toward -X, about flush with a docked tool's coupling face and a few mm from its side (seen at T3;
+toward -X, about flush with a docked tool's coupling face and close to its side (seen at T3;
 the wall is symmetric, so the same at T0). What this gives Kiln, in the carriage's X/Y:
 
-- A docked tool reaches about 43 mm behind its dock's Y (+Y): measured at T3 (the head a few mm
-  from it at Y 250, near X 263-276, 2026-12-19), the latch lever included. Toward the front
-  (-Y) it reaches less, with no lever on that side: Kiln takes 43 mm there too (T0: to about
-  Y 13) as an upper bound. With docks 50 mm apart, past X 256 the carriage is clear of the docked
+- A docked tool, its latch handle included, meets a held tool about 44 mm behind its dock's Y
+  (+Y): measured at T3, whose handle is 1 mm or less from the held T1's cover at X 274, Y 250
+  (cold, 2026-12-22; an earlier look on 12-19 had put it at a few mm). The handle rests out;
+  pushed in, it cuts the filament and opens the drive gears. Toward the front
+  (-Y) a tool reaches less, with no handle on that side: Kiln takes 44 mm there too (T0: to about
+  Y 12) as an upper bound. With docks 50 mm apart, past X 256 the carriage is clear of the docked
   tools only at a dock's own Y.
 - Deeper than the point where the dock switch opens (about X 277), the carriage is among the
   pins and the wall: only in line with a dock. Stock's purge spot (X 273-275, Y 246-255) shows
-  the corner in front of the back step clear up to there.
-- `[creator5_dock_zone]` covers X 256 and beyond from Y -10 (past Y's minimum, -5) to Y 250,
+  the corner in front of the back step clear up to there. Its lower Y values don't fit the
+  measured gap to T3: don't copy them.
+- `[creator5_dock_zone]` covers X 256 and beyond from Y -10 (past Y's minimum, -5) to Y 255,
   and X 276 and beyond from Y 240 to 270: behind the purge spot the back step reaches a held
   tool past about X 276. kiln-sim models the same bodies and reports a move into them as a
   collision.

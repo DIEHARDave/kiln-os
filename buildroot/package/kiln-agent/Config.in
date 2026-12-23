@@ -7,7 +7,7 @@ config BR2_PACKAGE_KILN_AGENT
 	help
 	  /usr/bin/kiln-agent, the root update agent's request loop in
 	  Rust, built from its public source (crate rust/kiln-agent of
-	  github.com/djvalic/kiln-host) with the pinned Rust nightly
+	  github.com/kilnos-labs/kiln-host) with the pinned Rust nightly
 	  (host-kiln-rust). S68ad5x-update-agent runs it only with the
 	  switch file /data/ad5x/kiln-agent.enable (docs/kiln-agent.md);
 	  the shell loop runs otherwise and after any abnormal exit.

@@ -55,12 +55,13 @@ plugin. Not checked against real zMod files for the Creator 5 yet.
 | `_DISABLE_SENSOR` / `_ENABLE_SENSOR` | 81 / 81 | toolhead runout sensor (`toolhead`) off / back on, only if it was on | zmod-compat |
 | `_NOPOOP` | 1,962 | next tool change: prime only (the prime tower purges) | bambufy-compat |
 | `_M106 FAN_MAX_SPEED=` | | part fan at the percentage x 0.5 | bambufy-compat |
-| `TIMELAPSE_TAKE_FRAME` | 9,469 | nothing; the `timelapse` plugin ([kiln-timelapse](https://github.com/djvalic/kiln-timelapse)) replaces it | zmod-compat |
+| `TIMELAPSE_TAKE_FRAME` | 9,469 | nothing; the `timelapse` plugin ([kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse)) replaces it | zmod-compat |
 | `SET_ACTIVE_SPOOL ID=` / `CLEAR_ACTIVE_SPOOL` | 9 | Spoolman through Moonraker once `variable_spoolman: 1` (otherwise a message; without Moonraker's `[spoolman]` Klipper would stop the print) | zmod-compat |
 | `SET_PRINT_STATS_INFO` | 138 | Klipper's, plus pause at a layer | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
 | `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | | pause when the layer starts (`MACRO=` default `PAUSE`); Mainsail's and Fluidd's names, not zMod's own | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
 | `M600` | | filament change: `PAUSE`, Z +50 mm (the bed lowers; zMod's park lift, at most to 5 mm under the top of Z; `variable_lift` in `local.cfg`), then `_GOTO_TRASH` into the purge box. `RESUME` goes back like the IFS swap: still lifted, Y first (out of the box), then X, then Z down over the print position, ending in the same G-code state (modes, speed, E) as before; a filament purged by hand at the box no longer gets dragged onto the bed or the print. `T=`/`TRASH=` do nothing on the AD5X, as in zMod. Not homed: pauses only. The plugin's `PAUSE`/`RESUME` call `ad5x.cfg`'s (`_KILN_PAUSE`/`_KILN_RESUME`): since 1.5.0 every pause parks in the purge box (`M600` then lifts to its 50 mm there, only up: a park already lower near the bottom switch stays) and `RESUME` heats, primes and brushes at the box and goes back lifted, Y then X, then Z, at `M600`'s height after an `M600`. A print that stopped inside the box column (past Y 220, a slicer purge at the box) goes back X first at Y 220, then along Y. With the pause park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as above and a pause without `M600` resumes with Klipper's single move. Since 1.6.1 the travel height is also at least 10 mm (`_KILN_PRINT_TOP` `clearance`) above a part printed earlier that is taller (a print by object, Discord report #15), within the same cap | zmod-compat |
 | `LINE_PURGE` | | `_PRIME_LINE FORCE=1` (line in front of the labelled objects; the printer's `macros/prime_line.cfg`, a message without it). During a print, skipped with a console line once `PRINT_START` has drawn its prime line; `LINE_PURGE FORCE=1` draws anyway ("KAMP" below) | zmod-compat |
+| `BED_MESH_PROFILE LOAD=auto` | | zMod's nopoop profile runs it after `START_PRINT`: `auto` is the profile zMod saves its bed mesh under. In a print after a print start (`PRINT_START`, `START_PRINT`, or a start of a plugin's that calls `_KILN_START_DONE RESET=1`) the mesh in use stays, with one console line, also when a profile `auto` is saved here: that one is older than the start's mesh, and with `KILN_Z_MODE` auto or stock the Z check compared with the `default` one. In a print with a start of your own, a saved `auto` is loaded; none saved: the mesh in use stays, no error. Everything else (outside a print, in a pause, other names, `SAVE=`, `REMOVE=`) is Klipper's own (1.7.1) | zmod-compat |
 | `LED_ON`, `LED_OFF`, `LED S=0-100` | | chamber light | zmod-compat |
 | `NOZZLE_CONTROL WEIGHT=<g>` | | the nozzle-guard plugin's limit, saved, and the guard on: `NOZZLE_GUARD ENABLE=1 THRESHOLD=<g>` (no `WEIGHT=`: only the report, `NOZZLE_GUARD`; zMod would set its default 1500 g); `WEIGHT=0`: `NOZZLE_GUARD ENABLE=0`. No restart (zMod restarts Klipper or the printer). zMod's usual 800-1500 g are far less sensitive than the guard's 300 g; the value is used as given. Not a number or under 20 g: a line, nothing changed ("Nozzle control" below) | zmod-compat + nozzle-guard |
 | `ZCONTROL_ON`, `ZCONTROL_PAUSE`, `ZCONTROL_AUTO` / `ZCONTROL_OFF` | | `NOZZLE_GUARD ARM=1` / `ARM=0`: watch / stop watching for the rest of the print (arming works during a print only) | zmod-compat + nozzle-guard |
@@ -233,6 +234,17 @@ there, and one already in the nozzle isn't touched. The prime line
 flushes the nozzle, as zMod's line purge (`docs/print-start.md`, "Purge
 modes"). With 2 that first change purges in full at the box: the file
 has no prime tower, and the slicer doesn't flush before the first tool.
+
+With 2 the file must flush by itself. When a print starts, `ifs.py` reads
+the slicer's settings in the file (`; change_filament_gcode`, PrusaSlicer's
+`; toolchange_gcode`, and the filament start and end G-code, in the first
+and last 128 KB) and warns on the console, once, when they have no flush:
+no `_GOTO_TRASH` or `_SBROS_TRASH` and no `G1` with a positive `E`. The
+mode is the one the file's start G-code sets, else the saved one. It says
+nothing when that isn't certain: no such setting in the file, a macro in
+it that may flush, a prime tower that takes the purge, one colour only, or
+`T0` handled by a plugin (AFC, bambufy-compat). It only warns; use
+`use_trash_on_print` 1 for such files.
 
 - Outside a print (console, screen, `IFS_LOAD`) every swap purges, as on
   zMod.
@@ -407,7 +419,9 @@ slicer doesn't flush before the first tool. On 2026-10-17 a nopoop print started
 colour in its first layer, which is why the box purge existed; in trash mode
 (`use_trash_on_print` 1) that box purge still runs. Later changes follow
 `use_trash_on_print`. A resume from pause is not
-a new print. A first tool that is already in the nozzle is not purged
+a new print. A change from layer 1 on (`SET_PRINT_STATS_INFO`) is never the
+first load, whatever Kiln saw before it (AFC may have loaded the first
+colour), and any swap, one in a pause too, ends the first load. A first tool that is already in the nozzle is not purged
 in any mode (v1.2: `PRINT_START` no longer purges at the box first; the
 prime line flushes the nozzle). One `PRINT_START` has to change is
 changed at the box while the bed heats: in modes 1 and 2 with the full
