@@ -834,6 +834,16 @@ printer` before calling one.
 
 ## G-code commands and macros
 
+The AD5X's `CLEAR_NOZZLE` now heats and brushes at the purge box, cools to
+140 C and brushes again, without extrusion or a build-plate scrub.
+`TEMP=` and `STANDBY=` select the temperatures; `HEAT=0` retains the former
+unheated double brush. It is refused during a running or paused print.
+`BED_SOAK_CALIBRATE` uses the same preparation by default, with the bed
+heater off; `CLEAN=0` is for an already clean nozzle. Its Stop endpoint
+also interrupts preparation, turns both heaters and the part fan off,
+and keeps the previous calibration. The private `_PREPARE_NOZZLE` helper
+is not a new stable plugin interface.
+
 "macros/": a macro in the printer's editable `macros/` files (1.1).
 
 ### Print

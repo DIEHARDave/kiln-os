@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **Bed heat-soak calibration cleans the nozzle before measuring.** It now shares warm brushing and cooling at the purge box with the print start and Clear Nozzle, without scrubbing the build plate or preheating the bed. Stop also works during cleaning. `CLEAN=0` skips preparation only for an already clean nozzle; `CLEAR_NOZZLE HEAT=0` keeps the former unheated brush action.
+
 ## v1.3.0 (2026-12-20)
 
 - **OrcaSlicer "Send and Print" with "Use 3MF instead of G-code" on failed with "Unable to open file"; it now prints.** OrcaSlicer sends the `.gcode.3mf` first and then starts the print by that name. Kiln unpacks the upload to a `.gcode` and doesn't keep the `.3mf`, so the start found no file. A print started by the name of a `.3mf` Kiln unpacked now starts its `.gcode`. When the `.3mf` had several sliced plates, nothing is guessed: the start is refused with a message naming the `<name>_plate<N>.gcode` files to start one of.

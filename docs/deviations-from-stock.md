@@ -5,6 +5,8 @@ for when something misbehaves on the real printer. Each entry gives the symptom 
 to go back to stock behaviour. Keep this list current: add an entry whenever a change from stock is
 made.
 
+Last updated: 2026-12-24 (shared purge-box nozzle preparation for PRINT_START, CLEAR_NOZZLE and bed-soak calibration; no build-plate scrub in that preparation, and Stop interrupts its heating waits)
+
 Risk: **High** = could damage hardware or stop a print, **Med** = could stop startup, a swap or a
 feature, **Low** = cosmetic or easy to spot.
 
@@ -139,6 +141,7 @@ Last updated: 2026-11-13 (Kiln API errors: Kiln's endpoints answer an HTTP statu
 
 | Risk | Change | Stock | Ours | If it bites | Revert |
 |---|---|---|---|---|---|
+| Med | Shared thermal nozzle preparation | Stock prepares the nozzle inside its print/levelling flows | `PRINT_START`, `CLEAR_NOZZLE` and `BED_SOAK_CALIBRATE` share warm brushing, cooling and a final brush at the purge box, without a plate scrub or extrusion. Soak keeps the bed heater off until nozzle preparation and settling finish; Stop interrupts cleaning too. Clear Nozzle refuses a running or paused print | A dirty brush can leave residue; preparation takes longer and heats the nozzle even for the standalone action | `CLEAR_NOZZLE HEAT=0` restores the unheated brush; `BED_SOAK_CALIBRATE CLEAN=0` only with an already clean nozzle; restore the previous print-start template |
 | Low | Half-duplex (RS-485) serial keep-alive (`buildroot/patches/shared/klipper/0001-serialhdl-...patch`) | Upstream `serialhdl.py` | Only for an MCU that advertises `SERIAL_RS485_TDD` (the IFS on Klipper firmware, opt-in). Sends `debug_nop` after 20 ms of silence, and no sooner than 20 ms after any send or received block | A stalled IFS link if the keep-alive is too frequent for the bus | Remove the patch from the package (the MCU does not advertise the constant without the opt-in) |
 | Low | Homing and probing step buffer (`buildroot/patches/shared/klipper/0002-motion_queuing-...patch`, issue #40) | `DRIP_TIME` 0.100 s (stock fork `toolhead.py`, and mainline) | `DRIP_TIME` 0.300 s: 300 ms of steps queued ahead of the MCU during `G28`, probes and `BED_MESH_CALIBRATE`, so a host stall up to ~0.3 s (after a large upload) no longer empties the queue | About 0.2 s more pause after each homing or probe trigger; "Timer too close" during homing still means a stall longer than 0.3 s | Remove the patch from the package and rebuild `klipper` |
 | Low | LED, pin and fan changes after a host stall, temperature-driven fans included (`buildroot/patches/shared/klipper/0003-led-output_pin-...patch`, issue #40; the fan part as Klipper PR #7447) | Sent for the time they were given, even if that is already past ("Timer too close", MCU shutdown) | Sent for now + 0.1 s when their time is less than 0.1 s ahead at sending | A light, pin or fan change after a host stall lands late (by up to the stall) | Remove the patch and rebuild `klipper` |

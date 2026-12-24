@@ -325,6 +325,28 @@ cancelled" once per macro level.
 
 ## Bed heat soak (`klipper/ad5x/extras/ad5x_soak.py`)
 
+Before measuring, `BED_SOAK_CALIBRATE` now prepares the nozzle automatically:
+home, warm brushing at the purge box, cooling to `NOZZLE` (140 C by
+default), and a final brush at that temperature. It does not scrape the
+front edge of the plate, extrude, or heat the bed during preparation.
+The existing five-minute nozzle settling wait starts after cleaning.
+The bed is checked again before heating: if preparation warmed it above
+40 C, the calibration stops rather than measuring a warm start. `CLEAN=0`
+skips cleaning only when the nozzle is already clean; `NOZZLE=0` requires
+that explicit opt-out. A running or paused print refuses the calibration.
+
+The shared `_PREPARE_NOZZLE` uses `[gcode_macro _PREPARE_NOZZLE]`
+`variable_temp: 170` for standalone preparation and
+`variable_standby_temp: 140`, overridable in `local.cfg`. `PRINT_START`
+uses that warm temperature without a first-colour change, and `brush_temp`
+when cooling after one; mode none keeps standby-only preparation without
+a first-colour change. A hot nozzle is not reheated. The part fan helps
+cool it at the box and is off before measurement; enclosure fans are not
+changed. `CLEAR_NOZZLE` now uses this preparation too (`TEMP=`, `STANDBY=`);
+`HEAT=0` keeps the former double brush without heating. Clear Nozzle is
+refused during a running or paused print. This does not replace the setup
+wizard's separate mesh-step edge scrub.
+
 The bed sensor reaches its target minutes before the plate's surface
 stops warming and growing; a Z check made at once is off by what is still
 to come. `BED_SOAK_CALIBRATE BED=80` measures it on this printer: from a
