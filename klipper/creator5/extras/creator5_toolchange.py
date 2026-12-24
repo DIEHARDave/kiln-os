@@ -112,6 +112,8 @@ TOOLS = 4
 STATE_NAME = "creator5_toolchange"
 # What a tool's two switches say (dock: tool in its dock; grip: tool seated
 # against the carriage, which closes before the grip motor moves)
+# mm of filament a picked-up tool's motion sensor always lets through
+SENSOR_LEFT_MIN = 5.
 DOCKED, CARRIAGE, AWAY, CONFLICT = "docked", "carriage", "away", "conflict"
 # Both switches closed: normal only with the carriage at that tool's dock
 # (gripped, not yet out; or back in, not yet released). A check step's
@@ -198,6 +200,10 @@ class Creator5Toolchange:
             config, 'extruders', "extruder, extruder1, extruder2, extruder3")
         self.fans = self._names(config, 'fans', "fan, fan, fan, fan")
         self.extruder_motor = config.get('extruder_motor', 'extruder')
+        # Per tool, at its last drop: how much filament its motion sensor
+        # would still have let through without a pulse, and the runout
+        # position that was measured against (_note_sensor)
+        self.sensor_left = {}
         self.motion_sensors = self._names(
             config, 'motion_sensors',
             "motion_t0, motion_t1, motion_t2, motion_t3")
@@ -490,7 +496,8 @@ class Creator5Toolchange:
         return ('move', self.approach_x, docks[1][n], None, self.dock_speed)
 
     def _drop_steps(self, docks, n, lane=False):
-        return ([('phase', 'dropping', n), self._sensor_step(n, False)]
+        return ([('phase', 'dropping', n), ('sensor_note', n),
+                 self._sensor_step(n, False)]
                 + self._to_dock(docks, n, lane)
                 + [('check', n, IN_DOCK)]
                 + self._release_steps()
@@ -601,16 +608,38 @@ class Creator5Toolchange:
             return "MOVE %s SPEED=%.1f" % (axes, step[4])
         if kind == 'check':
             return "CHECK T%d %s" % (step[1], step[2])
+        if kind == 'sensor_note':
+            return "NOTE SENSOR T%d" % (step[1],)
         if kind == 'sensor_reset':
             return "RESET SENSOR T%d" % (step[1],)
         return "PHASE %s" % (step[1] or "done",)
 
     # Running a plan
+    def _note_sensor(self, n):
+        """Before a drop: remember how far the tool's filament may still
+        go without a pulse. A visit shorter than detection_length would
+        otherwise never see a stopped spool: 2026-12-23, a tangle, 48 mm
+        a visit against 50"""
+        self.sensor_left.pop(n, None)
+        if n >= len(self.motion_sensors):
+            return
+        sensor = self._motion_sensor(self.motion_sensors[n])
+        runout_pos = getattr(sensor, 'filament_runout_pos', None)
+        if runout_pos is None:
+            return
+        # The position is read at the current time: the print's last moves
+        # must be over
+        self.printer.lookup_object('toolhead').wait_moves()
+        runout_pos = sensor.filament_runout_pos
+        self.sensor_left[n] = (runout_pos - sensor._get_extruder_pos(),
+                               runout_pos)
+
     def _reset_sensor(self, n):
-        """The picked-up tool's motion sensor starts fresh: filament
-        present, its runout distance counted from here (enabling it alone
-        keeps a stale runout from when it was off, and a runout then is
-        never seen)"""
+        """The picked-up tool's motion sensor: filament present, its runout
+        distance counted from here (enabling it alone keeps a stale runout
+        from when it was off, and a runout then is never seen), less what
+        the tool had used without a pulse before its drop. Whole when the
+        wheel turned in between (filament loaded or freed by hand)"""
         if n >= len(self.motion_sensors):
             return
         sensor = self._motion_sensor(self.motion_sensors[n])
@@ -618,7 +647,15 @@ class Creator5Toolchange:
             return
         update = getattr(sensor, '_update_filament_runout_pos', None)
         if update is not None:
+            left, noted = self.sensor_left.pop(n, (None, None))
+            turned = noted != getattr(sensor, 'filament_runout_pos', None)
             update()
+            if left is not None and not turned:
+                # Never used up already: a runout during the change is not
+                # acted on, and is reported only once
+                left = min(max(left, SENSOR_LEFT_MIN),
+                           sensor.detection_length)
+                sensor.filament_runout_pos -= sensor.detection_length - left
         sensor.runout_helper.filament_present = True
 
     def _check(self, number, want):
@@ -661,6 +698,8 @@ class Creator5Toolchange:
                 gcode_move.reset_last_position()
             elif kind == 'check':
                 self._check(step[1], step[2])
+            elif kind == 'sensor_note':
+                self._note_sensor(step[1])
             elif kind == 'sensor_reset':
                 self._reset_sensor(step[1])
             else:

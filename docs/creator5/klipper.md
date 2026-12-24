@@ -186,7 +186,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | (none: stock's toolhead firmware sets the extruder's TMC2209 up itself) | `[tmc2209 extruder]` in `probe-kiln.cfg`, so only with Kiln's toolhead firmware | UART PB11/PB10, address 0; 16 microsteps, 0.70 A, about stock's current ([../borrowed.md](../borrowed.md)) |
 | `[led chamber_led]` PB5 | `[led chamber_led]` (Pro file), the same name as stock and the AD5X | Off at start, as the AD5X's (HelixScreen's "LED on at start" turns it on), off on a shutdown |
 | Doors, docks (`gcode_button`) | Same pins; doors in the Pro file | Names `dock_t0`-`dock_t3`, `grip_t0`-`grip_t3` (the tool's 0-based index), `door_front`, `door_top`; `creator5_toolchange` reads the docks. The doors call `_KILN_DOOR` (`klipper/common/kiln-macros.cfg`): during a print an opened door shows a notice on the screen and beeps once; which switch state is open is still to be checked on the printer |
-| `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; `runout_gcode` pauses on the mounted tool's runout or clog ([Print start and end](#print-start-and-end)), untested on the printer |
+| `[filament_switch_sensor fd_exN]`, `[filament_motion_sensor fm_exN]` | Same pins, all following `extruder` | Names `filament_tN`, `motion_tN`; `runout_gcode` pauses on the mounted tool's runout or clog ([Print start and end](#print-start-and-end)), untested on the printer. A tool's distance without a pulse (`detection_length`, 50 mm) carries over from one visit to the next, so a stopped spool is seen with short visits too |
 | `[lis2dw]`, `[resonance_tester]` | Same chip, bus and axes map | None |
 | `[manual_stepper gear_stepper]`, `[output_pin A4988_REF]` (0.25) | `creator5.cfg` (`grip_motor_vref`); reference starts at 0 | Driven by `creator5_toolchange` with stock's values; the sequence is unchecked |
 | (stock app: the tool change itself) | `[creator5_toolchange]` in `creator5.cfg`, changes off | Ours ([Tool change](#tool-change)) |
@@ -1243,8 +1243,20 @@ of it heating the new tool from cold to 240 C.
 **Preheat in the dock.** A docked tool given a temperature (the file's `M104 T<n> S<C>` before
 its change, OrcaSlicer's preheat, or the screen) heats to it in its dock, whose nozzle holder
 stops the ooze, so the change finds it hot and skips the purge spot. Kiln doesn't time it out
-or turn it back down; the slicer's `M104` does (`S0`, or its standby temperature). Not yet tried
-on the printer.
+or turn it back down; the slicer's `M104` does (`S0`, or its standby temperature).
+
+**OrcaSlicer's ooze prevention** sends two of its commands to the tool still in use, and
+`kiln_tools` reads them when that tool leaves. `M104 S165 T1` just before `T3`, nothing printed
+since: T1's standby temperature, not its print temperature (kept, it made T1's next pick-up wait
+until the nozzle had cooled to 165 C, then heat again). `M104 S245 T3` while T3 prints at 245, up
+to two minutes before it leaves: the preheat for its next turn, sent early because the tool in
+between prints for less than `preheat_time`; T3 stays hot in its dock.
+
+**The wait** ends `within` (3 C) of the new tool's temperature, and the file's own `M109` to the
+same temperature after the change adds none. Klipper's `M109` waits until the PID has settled
+(1 C and almost no slope): on the bench printer about 35 s after the nozzle was hot. With all
+three (2026-12-23, a four-color print, PETG at 245 C, idle 170 C): 13-15 s a change instead of
+67 s, 9 s with `dock_speed` 40 (cold).
 
 **Heat for cleaning.** Take a tool out of its dock and set its temperature on the screen (tap
 the nozzle temperature, pick the tool in the temperature graph's tool row, then a preset or a

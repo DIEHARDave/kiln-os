@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.3",
-  "serial": 2026122202,
+  "serial": 2026122400,
   "plugins": [
     {
       "name": "notify",
@@ -12,6 +12,28 @@
       "requires_os": "1.3",
       "devices": ["*"],
       "components": ["kiln_notify"]
+    },
+    {
+      "name": "mobileraker",
+      "title": "Mobileraker notifications",
+      "description": "Push notifications for the Mobileraker phone app: print started, progress, paused, finished, errors, filament (the printer needs internet)",
+      "url": "https://github.com/djvalic/kiln-mobileraker.git",
+      "commit": "febd5f49677458b756c08fe0c7ae938cd7839602",
+      "author": "djvalic (Kiln OS)",
+      "requires_os": "1.3",
+      "devices": ["*"],
+      "components": ["mobileraker"]
+    },
+    {
+      "name": "report",
+      "title": "Report a problem",
+      "description": "One file with the logs, versions and settings a bug report needs, private data masked; nothing is sent, you attach it yourself (REPORT_PROBLEM, or Report a problem in Mainsail's menu)",
+      "url": "https://github.com/djvalic/kiln-report.git",
+      "commit": "7d9f910cf5808dfe524f0e08c25bb0e02f9819f9",
+      "author": "djvalic (Kiln OS)",
+      "requires_os": "1.9",
+      "devices": ["*"],
+      "components": ["report_problem"]
     },
     {
       "name": "timelapse",
@@ -26,13 +48,13 @@
     },
     {
       "name": "spoolman",
-      "title": "Spoolman",
-      "description": "A Spoolman spool per IFS slot: the loaded slot's spool is the active one (needs a Spoolman server: Spool inventory below, or Spoolman on another computer)",
+      "title": "Spoolman for the IFS",
+      "description": "A Spoolman spool per IFS slot: the loaded slot's spool is the active one. For printers with a Flashforge IFS; Spoolman itself works without it. Needs a Spoolman server: Spool inventory below, or Spoolman on another computer",
       "url": "https://github.com/djvalic/kiln-spoolman.git",
       "commit": "7ca4caabdd9a4405dcf31b450dd55eadf4408e94",
       "requires_os": "1.3",
       "devices": ["*"],
-      "hardware": ["filament.lanes"],
+      "hardware": ["filament.ifs"],
       "components": ["spoolman_slots"]
     },
     {

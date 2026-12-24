@@ -11,6 +11,14 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc3 (2026-12-24)
+
+- **The rescue kit puts back a printer's own partition table on boards where it was made for a larger eMMC** (AD5X; found with Destro706's printer, issue #68, thanks!). `ad5x_emmc_repair.py restore` refused such a backup as one from another printer. It now takes it when every partition fits and the eMMC still has the same partition entries. `check` no longer calls the table bad.
+- **Moonraker v0.11.0-19** (from v0.11.0-11), with security fixes: another website open in your browser can no longer send commands to the printer, an upload can't end up in a folder next to the one it was meant for, and links Moonraker forwards to are checked.
+- **Security fixes in the base system**: OpenSSL 3.5.10, Python 3.14.11, and fixes in glibc, zlib, zstd, expat, busybox and Pillow. v1.3.1-rc1 and -rc2 were built with the older build system and missed v1.3.0's updates of these parts; this version has them again. The Neptune 4 Max's kernel is 7.3.11 (7.3.9 in v1.3.0).
+- Creator 5 (experimental, jolting's PR #125, thanks!): **tool changes in a print take about 14 seconds instead of 67**, as measured on a Creator 5 Pro in a four-color PETG print. A change waited half a minute longer than the nozzle needs to heat, and it misread OrcaSlicer's ooze prevention: a tool cooled to its standby temperature and heated again, or lost its early preheat. A new tool now goes on within 3 °C of its temperature.
+- Creator 5 (experimental, PR #125): **a stopped spool pauses the print even when each tool visit is short**. A tool that used less than 50 mm of filament per visit never paused, because its motion sensor started counting again at every pick-up; seen with a tangled spool and 48 mm per visit. The count now carries on from one visit to the next.
+
 ## v1.3.1-rc2 (2026-12-23)
 
 - **Files where the slicer does the purging (`use_trash_on_print` 2) no longer purge twice at their first colour change** (new in v1.3.1-rc1; reported by goldfinv on Discord, thanks!). rc1 purges the first colour in full when it is loaded at the print start. When that colour was in the nozzle already, or AFC loaded it, Kiln took the first real change in the middle of the print for that first load and purged in full, on top of the slicer's own flush. A change from layer 1 on is now always a normal one, and `PRINT_START` settles it when the first colour is already loaded.

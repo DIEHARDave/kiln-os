@@ -10,6 +10,7 @@
 # what the printer's supply gives:
 #
 #   KILN_TOOL_TEMP [T=<n> | HEATER=<extruder name>] S=<C> [WAIT=0|1]
+#                  [WITHIN=<C>]
 #       (kiln-tools.cfg's M104, M109 and SET_HEATER_TEMPERATURE call it).
 #       Sets that hotend's target and keeps S as the tool's temperature
 #       (tool_temps, for a tool change in a print). No T or HEATER: the tool
@@ -17,14 +18,23 @@
 #       Klipper's M104 (T0 after a start). S outside the hotend's min_temp
 #       to max_temp is refused at once, as Klipper refuses it, never queued.
 #       WAIT=1 waits as M109 does; a cancel during the print start ends the
-#       wait.
+#       wait. WITHIN: only until the hotend is at most that far under S (a
+#       tool change: Klipper's M109 waits for a settled PID, half a minute
+#       more than the nozzle takes to heat). The slicer's own M109 to the
+#       same temperature after it then doesn't wait again.
 #   KILN_TOOL_TEMP T=<n> S=<C> STORE=1   keeps S as tool n's temperature
 #       only (PRINT_START's per-tool temperatures); RESET=1 forgets them,
 #       the idle temperatures and the heat-up queue.
 #   KILN_TOOL_TEMP T=<n> S=<C> IDLE=1   tool n's idle temperature, for a
 #       print's tool changes: its hotend held at S while the tool waits, so
 #       a change heats it from there, not from cold. S=0 drops it and turns
-#       the hotend off.
+#       the hotend off. For the tool in use (the change that puts it away),
+#       two things a slicer sent it before the change count (_leaving()):
+#       a lower M104 with nothing printed since was its standby temperature,
+#       not its print temperature (OrcaSlicer's ooze prevention sends it
+#       just before T<n>); an M104 to the target it already had was the
+#       preheat for its next turn (sent early when the tool in between
+#       prints for less than the preheat time): it stays hot.
 #   KILN_REQUIRE_TOOL T=<n> [WHAT=<name>]   stops with an error unless tool
 #       n is in use and every other tool parked (T=-1: none in use, all
 #       parked). Rendered macros see the tools as they were when the macro
@@ -81,6 +91,9 @@ import json
 import logging
 
 DEVICE_FILE = "/etc/kiln/device.json"
+# s an M104 to the tool in use, at the target it has, counts as the preheat
+# for its next turn (slicers preheat up to two minutes ahead)
+PREHEAT_AHEAD = 120.
 
 
 def device_params(path):
@@ -126,6 +139,7 @@ class KilnTools:
         self.heat_timer = None
         self.tool_temps = [0.] * self.count
         self.idle_temps = [0.] * self.count
+        self._forget()
         # Pressure advance per tool, when the tools share an extruder motor
         # (each nozzle and filament wants its own): None = the motor's own
         # setting at start
@@ -386,6 +400,45 @@ class KilnTools:
             return self.reactor.NEVER
         return eventtime + 1.
 
+    # What a slicer's M104 to the tool in use meant, known when it leaves
+    def _forget(self):
+        # Per tool: (print temperature, extruder position) before a lower
+        # M104; when an M104 asked for the target it had; (target, C) a
+        # WITHIN wait was content with
+        self.lowered = [None] * self.count
+        self.preheat = [None] * self.count
+        self.arrived = [None] * self.count
+
+    def _extruded(self):
+        return self.printer.lookup_object('toolhead').get_position()[3]
+
+    def _note_in_use(self, n, temp):
+        """An M104 (no wait) to the tool in use"""
+        now = self.reactor.monotonic()
+        target = self._heater(n).get_temp(now)[1]
+        if temp == target:
+            self.preheat[n] = now
+            return
+        self.preheat[n] = None
+        if temp < self.tool_temps[n]:
+            e = self._extruded()
+            if self.lowered[n] is None or e > self.lowered[n][1]:
+                self.lowered[n] = (self.tool_temps[n], e)
+        else:
+            self.lowered[n] = None
+
+    def _leaving(self, n, temp):
+        """The tool in use is about to be parked at temp: what it is parked
+        at instead, its print temperature put right"""
+        low, self.lowered[n] = self.lowered[n], None
+        if low is not None and self._extruded() <= low[1]:
+            self.tool_temps[n] = low[0]
+        asked, self.preheat[n] = self.preheat[n], None
+        if (asked is not None and temp > 0. and low is None
+                and self.reactor.monotonic() - asked <= PREHEAT_AHEAD):
+            return max(temp, self.tool_temps[n])
+        return temp
+
     # Waits: [kiln_print_start]'s (a cancel ends them) when there is one
     def _batch(self):
         return self.printer.get_start_args().get('debugoutput') is not None
@@ -402,14 +455,15 @@ class KilnTools:
             self._check_cancel(gcmd)
             self.reactor.pause(self.reactor.monotonic() + 1.)
 
-    def _wait(self, gcmd, heater):
+    def _wait(self, gcmd, heater, minimum=None):
         if self.print_start is not None:
-            self.print_start.wait(gcmd, heater)
+            self.print_start.wait(gcmd, heater, minimum=minimum)
             return
         if self._batch():
             return
         from .kiln_print_start import wait_heater
-        wait_heater(self.printer, heater, lambda: None, gcmd.error)
+        wait_heater(self.printer, heater, lambda: None, gcmd.error,
+                    minimum=minimum)
 
     # KILN_TOOL_TEMP
     def _tool_of(self, gcmd):
@@ -445,12 +499,13 @@ class KilnTools:
 
     cmd_KILN_TOOL_TEMP_help = ("Set a hotend's target and keep it as its"
                                " tool's temperature: [T=|HEATER=] S="
-                               " [WAIT=1]")
+                               " [WAIT=1] [WITHIN=<C>]")
 
     def cmd_KILN_TOOL_TEMP(self, gcmd):
         if gcmd.get_int('RESET', 0):
             self.tool_temps = [0.] * self.count
             self.idle_temps = [0.] * self.count
+            self._forget()
             self.clear_queue()
             return
         temp = gcmd.get_float('S', 0., minval=0.)
@@ -469,6 +524,9 @@ class KilnTools:
                                  " only the tool in use (idle_heating)")
             self._check_range(gcmd, n, temp)
             self.idle_temps[n] = temp
+            if n == self.mounted():
+                temp = self._leaving(n, temp)
+            self.arrived[n] = None
             self._set_target(gcmd, n, temp)
             return
         if n is None:
@@ -480,16 +538,26 @@ class KilnTools:
             raise gcmd.error("KILN_TOOL_TEMP: no tool in use and none"
                              " named (T=)")
         self._check_range(gcmd, n, temp)
+        wait = gcmd.get_int('WAIT', 0)
+        if n == self.mounted():
+            if temp <= 0.:
+                self._leaving(n, temp)
+            elif wait:
+                self.lowered[n] = self.preheat[n] = None
+            else:
+                self._note_in_use(n, temp)
         # The tool's print temperature, kept for its pick-up: set for the
         # tool in use, by a wait, or a tool's first one. A later M104 to a
         # parked tool (a slicer's standby temperature, ooze prevention)
         # heats it now and keeps the print temperature as it was
-        if temp > 0. and (n == self.mounted() or gcmd.get_int('WAIT', 0)
+        if temp > 0. and (n == self.mounted() or wait
                           or not self.tool_temps[n]
                           or not self.idle_heating):
             self.tool_temps[n] = temp
         self._set_target(gcmd, n, temp)
-        if gcmd.get_int('WAIT', 0) and temp > 0. and self._may_heat(n):
+        if self.arrived[n] is not None and self.arrived[n][0] != temp:
+            self.arrived[n] = None
+        if wait and temp > 0. and self._may_heat(n):
             self._wait_queue(gcmd, n)
             heater = self._heater(n)
             if not self._batch() and heater.get_temp(
@@ -497,6 +565,14 @@ class KilnTools:
                 # Dropped while it waited: turned off, or its heat-up failed
                 raise gcmd.error("T%d: not heating (its queued heat-up to"
                                  " %.0f C was dropped)" % (n, temp))
+            within = gcmd.get_float('WITHIN', 0., minval=0., maxval=20.)
+            if within > 0.:
+                self._wait(gcmd, heater, temp - within)
+                self.arrived[n] = (temp, within)
+                return
+            if self.arrived[n] is not None and heater.get_temp(
+                    self.reactor.monotonic())[0] >= temp - self.arrived[n][1]:
+                return      # the tool change's wait was enough
             self._wait(gcmd, heater)
 
     cmd_KILN_REQUIRE_TOOL_help = ("Stop unless tool T= is in use and the"

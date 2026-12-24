@@ -190,7 +190,7 @@ Every restore follows the same rules:
 - **Confirmation:** it asks before writing; `--yes` skips the question.
 - **Usershare:** it is written only with `--usershare`, and refused when the eMMC's own usershare is usable and has another `/MAC`. It needs `debugfs` to compare them.
 - **`/data` is kept** unless you give `--new-data`: then the release's new, empty one (grown to its partition with `resize2fs`), or the backup's `userdata.img`. A new `/data` loses settings, configs, G-code files and logs; `boot.img` (below) is put back into it.
-- **Another eMMC size:** a first MiB whose partition table is for an eMMC of another size (a backup of another printer, say) is refused.
+- **Another eMMC size:** a first MiB whose partition table is for an eMMC of another size (a backup of another printer, say) is refused. Some boards come from the factory with a table made for a larger eMMC ([boot-slots.md](../boot-slots.md)). This printer's own backup of such a table goes back as it is, when every partition fits and the eMMC still has the same partition entries, even if the table's header is damaged.
 
 ### The first MiB
 
@@ -406,6 +406,8 @@ It also covers a printer on Flashforge's SPL (the boot loader rules,
 the installer's upgrade check and Return to Flashforge firmware's), and the
 refusals: another kind of disk, two printers, a mounted partition, another
 printer's `/MAC`, no `debugfs`, an eMMC of another size.
+A factory table made for a larger eMMC with a damaged header (issue #68)
+is put back from the printer's own backup.
 `tools/test_ad5x_rescue.py` replays the rescue script against an image
 file. The builder runs both.
 
