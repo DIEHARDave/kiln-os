@@ -254,11 +254,19 @@ class Creator5Toolchange:
         # unhomed) before Klipper stops
         self.homed_z = None
         self.z_timer = None
+        # False while Klipper's Z is not the bed's: Z homing (its start
+        # position is made up) and the lift before homing (counted from 0)
+        self.z_valid = True
+        self.home_hop = None    # [safe_z_home]'s own z_hop, once read
         # The screen's TOOL_RECOVER dialog: shown by this module
         self.prompt_shown = False
         for event, handler in (("klippy:ready", self._handle_ready),
                                ("klippy:disconnect", self._save_z),
-                               ("klippy:shutdown", self._save_z)):
+                               ("klippy:shutdown", self._save_z),
+                               ("homing:home_rails_begin",
+                                self._homing_begin),
+                               ("homing:home_rails_end",
+                                self._homing_end)):
             self.printer.register_event_handler(event, handler)
         self.pid_results = {}
         for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO",
@@ -267,6 +275,8 @@ class Creator5Toolchange:
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "cmd_%s_help"
                                                      % (cmd,)))
+        self.gcode.register_command("_KILN_Z_LIFT", self.cmd_LIFT,
+                                    desc=self.cmd_LIFT_help)
 
     @staticmethod
     def _names(config, option, default):
@@ -933,9 +943,75 @@ class Creator5Toolchange:
         # hop) until Z homes again, so the kept value can only shorten
         # TOOL_RECOVER's first move against a blind one
         toolhead = self.printer.lookup_object('toolhead')
-        if 'z' in toolhead.get_status(eventtime).get('homed_axes', ''):
-            self.homed_z = toolhead.get_position()[2]
+        if (self.z_valid and 'z' in
+                toolhead.get_status(eventtime).get('homed_axes', '')):
+            # Where the bed is now, not where a queued move will take it (an
+            # emergency stop in a long move)
+            report = self.printer.lookup_object('motion_report', None)
+            pos = (report.get_status(eventtime).get('live_position')
+                   if report is not None else None)
+            self.homed_z = (pos or toolhead.get_position())[2]
         return eventtime + 1.
+
+    def known_z(self):
+        """Where the bed is with Z unhomed, as far as known: from this
+        session, else from the last clean stop, else None"""
+        return self.homed_z if self.homed_z is not None else self.saved_z
+
+    # The lift before homing (the bed down, [safe_z_home]'s z_hop) with Z
+    # unhomed: shorter when the bed is known to be near its bottom, so the
+    # motor isn't run against the stop
+    def lift_before_homing(self, zmax, hop):
+        z = self.known_z()
+        if z is None:
+            return hop
+        # recover_min_lift at least: the bed may have been moved by hand
+        return min(hop, max(zmax - self.recover_margin - z,
+                            self.recover_min_lift))
+
+    cmd_LIFT_help = ("Before G28: shorten its lift when the bed is near its"
+                     " bottom")
+
+    def cmd_LIFT(self, gcmd):
+        safe_z = self.printer.lookup_object('safe_z_home', None)
+        if safe_z is None:
+            return
+        if self.home_hop is None:
+            self.home_hop = safe_z.z_hop
+        safe_z.z_hop = self.home_hop
+        toolhead = self.printer.lookup_object('toolhead')
+        st = toolhead.get_status(self.reactor.monotonic())
+        if 'z' in st.get('homed_axes', '') or not self.home_hop:
+            return
+        hop = self.lift_before_homing(st['axis_maximum'][2], self.home_hop)
+        if hop < self.home_hop:
+            gcmd.respond_info("G28: the bed was at Z %.0f, near the bottom:"
+                              " lowering it %.1f mm instead of %.0f"
+                              % (self.known_z(), hop, self.home_hop))
+        self.z_valid = False
+        safe_z.z_hop = hop
+
+    def _homing_begin(self, homing_state, rails):
+        # The lift, if there was one, is over: its height counts, and
+        # [safe_z_home] gets its own z_hop back for the lift after homing
+        safe_z = self.printer.lookup_object('safe_z_home', None)
+        if safe_z is not None and self.home_hop is not None:
+            if not self.z_valid:
+                for name in ('homed_z', 'saved_z'):
+                    z = getattr(self, name)
+                    if z is not None:
+                        setattr(self, name, z + safe_z.z_hop)
+            safe_z.z_hop = self.home_hop
+        self.z_valid = True
+        if 2 in homing_state.get_axes():
+            # Unknown until Z is homed: a homing that is stopped halfway
+            # leaves the bed anywhere
+            self.homed_z = self.saved_z = None
+            self.z_valid = False
+
+    def _homing_end(self, homing_state, rails):
+        if 2 in homing_state.get_axes():
+            self.z_valid = True
 
     def _handle_ready(self):
         # The heater board reports its switches shortly after the start
@@ -984,11 +1060,11 @@ class Creator5Toolchange:
         but always recover_min_lift at least: the saved Z may be stale,
         and the bed resting at the bottom only makes the motor skip),
         else recover_lift blind from wherever it is"""
-        if self.saved_z is None:
+        z = self.known_z()
+        if z is None:
             return 0., self.recover_lift
-        z_to = min(self.saved_z + self.recover_lift,
-                   zmax - self.recover_margin)
-        return self.saved_z, max(z_to, self.saved_z + self.recover_min_lift)
+        z_to = min(z + self.recover_lift, zmax - self.recover_margin)
+        return z, max(z_to, z + self.recover_min_lift)
 
     # The screen's dialog for TOOL_RECOVER (Klipper's action:prompt, which
     # HelixScreen, Mainsail and Fluidd show). Nothing moves until someone
@@ -1101,11 +1177,12 @@ class Creator5Toolchange:
             z_from, z_to = self.recover_plan(status['axis_maximum'][2])
             gcmd.respond_info("%s: bed down %.1f mm (%s)" % (
                 what, z_to - z_from, "from the saved Z %.2f" % (z_from,)
-                if self.saved_z is not None else "blind: no saved Z"))
+                if self.known_z() is not None else "blind: no saved Z"))
             pos = toolhead.get_position()
             pos[2] = z_from
             # Past position_max when the saved Z is near the bottom
             # (recover_min_lift): the limits are lifted for this move
+            known, self.z_valid = self.known_z(), False
             toolhead.set_position(pos, homing_axes="z")
             limits = kin.limits[2] if hasattr(kin, 'limits') else None
             try:
@@ -1118,6 +1195,9 @@ class Creator5Toolchange:
                 if limits is not None:
                     kin.limits[2] = limits
                 kin.clear_homing_state("z")
+                self.homed_z = None if known is None else z_to
+                self.saved_z = None
+                self.z_valid = True
         else:
             # Z homed (a print stopped with its tool on): the bed down
             # recover_lift too, so X/Y homing doesn't drag the nozzle over

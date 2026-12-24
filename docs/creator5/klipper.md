@@ -1351,7 +1351,9 @@ the bed only, then one tool.
 - **Stock's widened limits**: `min_temp: -200`, `min_extrude_temp: -200`, the runaway checks
   at 4000 s, the hotends' 24 V left on after a shutdown.
 - **The stall stop of the lift before homing** (`safe_z_home pin: PJ11`): Kiln has no stall
-  detection yet, so that lift is blind.
+  detection on Z yet. Near the bottom it shortens that lift from the bed's last known Z
+  (`_KILN_Z_LIFT`); with none (a power cut) the lift is blind. Planned:
+  [mainboard-firmware.md](mainboard-firmware.md) "Stage D".
 - **`ff_eddy`**: a GPL module, but it drives Flashforge's own probe commands on the boards'
   stock firmware; the probe gets mapped on mainline instead (open questions).
 

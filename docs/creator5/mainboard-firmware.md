@@ -1107,6 +1107,19 @@ stock is planned in [stagec.md](stagec.md), section 9.
 - **Resonance damping**: mid-band instability damped from the estimated speed (a damping term on
   the current angle); torque ripple (detent and current harmonics) compensated from a table per
   motor measured with the toolhead accelerometer through `motor_capture`, our own calibration.
+- **A slow stall check for Z** (planned, not written). Z runs open loop, and stage C's check needs
+  about 1 motor rev/s; the bed's lift before homing is 3 mm/s = 0.9 rev/s. The back-EMF there is
+  about 1 V by the configured constant (0.1729 x 5.7 rad/s), against 1.7 V over the winding at
+  1.0 A, and it is gone when the rotor stands still. So: the voltage the current control applies,
+  less R x i, in line with the commanded motion, averaged over about 0.1 s (0.3 mm of bed).
+  1. On the motor plant first (kiln-sim's `foc` engine, `stagec`'s test bench): a blocked and a
+     free Z at 1, 3 and 5 mm/s, with R, dead-time and supply errors. It must separate the two
+     with a clear margin at 3 mm/s, else raise the lift's speed to 5 mm/s (1.5 rev/s).
+  2. Report only: a flag and a value in `MOTOR_STATUS`, no action. Log both directions of the bed
+     on the printer, empty and loaded, at normal use: no false flag.
+  3. End the lift before homing on it, as stock does. It never shuts the printer down, and
+     without the flag the lift behaves as now. First test with the bed 5 mm above the bottom.
+  4. Then, separately: the bed blocked on its way up. Z still homes on the probe pin only.
 
 Exit criteria: a blocked carriage (by hand, at low current) detected within one full step in
 every direction and at every speed in the stage C range, with no false detection in 10 hours of

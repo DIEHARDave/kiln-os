@@ -1434,5 +1434,72 @@ check("saved Z: none after a start without a file (a power cut)",
       mod.saved_z is None)
 os.rmdir(tmp)
 
+
+# The lift before homing (_KILN_Z_LIFT, G28 in probe-common.cfg)
+class Homing:
+    def __init__(self, *axes):
+        self.axes = list(axes)
+
+    def get_axes(self):
+        return self.axes
+
+
+def lift_printer(homed_z=None, saved_z=None, homed=''):
+    p, mod = recover_printer(homed=homed, tool=-1, saved_z=saved_z)
+    p.objects['safe_z_home'].z_hop = 10.
+    mod.homed_z = homed_z
+    return p, mod, p.objects['safe_z_home']
+
+
+for z, saved, want in ((None, None, 10.), (30., None, 10.), (252., None, 7.),
+                       (258.5, None, 2.), (262., None, 2.),
+                       (None, 255., 4.), (100., 255., 10.)):
+    p, mod, szh = lift_printer(z, saved)
+    err = run(p, "_KILN_Z_LIFT")
+    check("lift, Z max 260, last known Z %s, saved %s: %.0f mm (%s, %s)"
+          % (z, saved, want, szh.z_hop, err),
+          err is None and abs(szh.z_hop - want) < 1e-6)
+p, mod, szh = lift_printer(255., homed='xyz')
+run(p, "_KILN_Z_LIFT")
+check("lift, Z homed: [safe_z_home]'s own", szh.z_hop == 10.)
+
+p, mod, szh = lift_printer(252.)
+run(p, "_KILN_Z_LIFT")
+p.toolhead.homed, p.toolhead.pos[2] = 'z', 0.
+mod._note_z(0.)
+check("lift: its made-up Z isn't noted", mod.homed_z == 252.)
+p.toolhead.homed = ''
+mod._homing_begin(Homing(0), [])
+check("lift over: added to the known Z, z_hop back to 10",
+      mod.homed_z == 259. and szh.z_hop == 10.)
+run(p, "_KILN_Z_LIFT")
+check("a second G28 X: only recover_min_lift left", szh.z_hop == 2.)
+mod._homing_begin(Homing(0), [])
+mod._homing_begin(Homing(2), [])
+p.toolhead.homed, p.toolhead.pos[2] = 'z', 393.
+mod._note_z(0.)
+check("Z homing: the bed's Z is unknown until it ends",
+      mod.known_z() is None)
+p.toolhead.homed = ''
+run(p, "_KILN_Z_LIFT")
+check("after a Z homing stopped halfway: the full lift", szh.z_hop == 10.)
+mod._homing_begin(Homing(2), [])
+mod._homing_end(Homing(2), [])
+p.toolhead.homed, p.toolhead.pos[2] = 'xyz', 7.
+mod._note_z(0.)
+check("Z homed: noted again", mod.homed_z == 7.)
+
+
+class Report:
+    def get_status(self, eventtime):
+        return {'live_position': (1., 2., 33., 4.)}
+
+
+p.objects['motion_report'] = Report()
+p.toolhead.pos[2] = 250.
+mod._note_z(0.)
+check("noted: where the bed is, not where a queued move ends",
+      mod.homed_z == 33.)
+
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
