@@ -288,6 +288,24 @@ class Soak(unittest.TestCase):
         self.assertFalse(state['saved'])
         self.assertEqual(state['target'], 0)
 
+    def test_stop_during_final_probe_does_not_save(self):
+        soak, state, commands = self.make_soak()
+        rounds = []
+        def probe(n):
+            rounds.append(n)
+            if len(rounds) == 4:
+                soak.abort = True
+            return [-2.8] * n
+        soak._probe_points = probe
+        with self.assertRaisesRegex(ValueError, 'stopped'):
+            soak.cmd_BED_SOAK_CALIBRATE(Gcmd())
+        self.assertEqual(len(rounds), 4)
+        self.assertFalse(state['saved'])
+        self.assertEqual(soak.calibration['60']['settle'], 123)
+        self.assertEqual(state['target'], 0)
+        self.assertEqual(state['fan'], 0)
+        self.assertFalse(soak.running)
+
     def test_stop_is_checked_by_shared_heating_wait(self):
         soak, state, commands = self.make_soak()
         soak.running = soak.abort = True

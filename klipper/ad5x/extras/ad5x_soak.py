@@ -349,6 +349,7 @@ class BedSoak:
             while True:
                 t = self.reactor.monotonic() - t0
                 zs = self._probe_points(npts)
+                self._check_cancel()
                 for r, z in zip(readings, zs):
                     r.append((round(t, 1), round(z, 4)))
                 self.last.append([round(t, 1)] + [round(z, 4) for z in zs])
