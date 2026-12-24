@@ -1452,7 +1452,7 @@ i_off = [i for i, (ln, c, p) in enumerate(s.log)
          if ln == "KILN_TOOL_TEMP T=1 S=0"]
 i_sel = first(s, 'SELECT_TOOL')
 i_heat = [i for i, (ln, c, p) in enumerate(s.log)
-          if ln == "KILN_TOOL_TEMP T=2 S=240.0 WAIT=1"]
+          if ln == "KILN_TOOL_TEMP T=2 S=240.0 WAIT=1 WITHIN=3"]
 check("T1 -> T2 in a print: runs with every rule kept (%s)" % (err,),
       err is None and s.mounted == 2 and s.active == 'extruder2')
 i_off = [i for i, (ln, c, p) in enumerate(s.log)
@@ -1516,9 +1516,10 @@ check("preheated T2: kept hot through the change, no purge spot, no retract"
       and '_KILN_START_PURGE' not in cmds(s)
       and not [ln for ln, c, p in s.log if c == 'G1' and 'E' in p]
       and "KILN_TOOL_TEMP T=2 S=0" not in [ln for ln, c, p in s.log])
-check("preheated T2: settled at 240 on the carriage, back where the print"
+check("preheated T2: to within 3 C of 240 on the carriage, back where the print"
       " was (%s)" % (g,),
-      "KILN_TOOL_TEMP T=2 S=240.0 WAIT=1" in [ln for ln, c, p in s.log]
+      "KILN_TOOL_TEMP T=2 S=240.0 WAIT=1 WITHIN=3" in lines(
+          s, 'KILN_TOOL_TEMP')
       and s.targets['extruder2'] == 240. and not s.preheating[2]
       and all(abs(g[a] - start[a]) < 1e-6 for a in 'xyz'))
 check("preheated T2: T1 to its idle, the fan restored, T2's offset",
@@ -1857,6 +1858,22 @@ for cmd, wiper, wipes in (("LOAD_FILAMENT T=0", PAD, True),
           and s.targets['extruder'] == 0.
           and (not wipes or ("M106 S255" in lines(s, 'M106')
                              and lines(s, 'M106')[-1] == "M106 S0")))
+
+# --- Filament inserted: asked about only for the paused print's tool --------
+for state, ps_tool, ask, asks in (('complete', -1, 0, False),
+                                  ('standby', -1, 1, True),
+                                  ('paused', 1, 0, True),
+                                  ('paused', 2, 0, False),
+                                  ('printing', -1, 0, False)):
+    s = Sim()
+    s.state = state
+    s.macros['_KILN_PAUSE_STATE']['variables']['tool'] = ps_tool
+    s.macros['_KILN_FILAMENT_INSERTED']['variables']['ask_idle'] = ask
+    err = attempt(s, "_KILN_FILAMENT_INSERTED TOOL=1")
+    shown = any("prompt_show" in ln for ln, c, p in s.log)
+    check("T1 filament in, %s (print's tool %d), ask_idle %d: %s (%s)"
+          % (state, ps_tool, ask, "asks" if asks else "no dialog", err),
+          err is None and shown == asks)
 
 # --- The travel speed ([kiln_travel]) ---------------------------------------
 def xy_feeds(sim):
