@@ -1,0 +1,30 @@
+serialhdl: a board that takes longer than 5 s to send its data dictionary
+(a slow start) could stop Klipper with "Unhandled exception during run"
+instead of a second attempt. The identify query runs on its own: after the
+timeout it went on with the closed queue (TypeError), or took the next
+attempt's reply handler away (KeyError). It now ends before the next
+attempt starts.
+
+---
+
+--- a/klippy/serialhdl.py	2026-12-16 03:06:43.000000000 +0000
++++ b/klippy/serialhdl.py	2026-12-25 23:36:53.455642849 +0000
+@@ -91,6 +91,9 @@
+         if identify_data is None:
+             logging.info("%sTimeout on connect", self.warn_prefix)
+             self.disconnect()
++            # The identify query may still be waiting to retry: let it end
++            # before the next attempt opens a new queue
++            completion.wait()
+             return False
+         msgparser = msgproto.MessageParser(warn_prefix=self.warn_prefix)
+         msgparser.process_identify(identify_data)
+@@ -244,6 +247,8 @@
+         self.ffi_lib.serialqueue_send(self.serialqueue, cmd_queue,
+                                       cmd, len(cmd), minclock, reqclock, 0)
+     def raw_send_wait_ack(self, cmd, minclock, reqclock, cmd_queue):
++        if self.serialqueue is None:
++            self._error("Serial connection closed")
+         self.last_notify_id += 1
+         nid = self.last_notify_id
+         completion = self.reactor.completion()
