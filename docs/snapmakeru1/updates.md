@@ -1,0 +1,85 @@
+# Snapmaker U1: slots, updates and the way back
+
+Tested in the simulator only.
+
+## Two systems on one printer
+
+The eMMC keeps Snapmaker's layout. U-Boot knows two slots, A and B, each with
+a boot and a system partition. Kiln OS takes one, Snapmaker's system stays in
+the other. Snapmaker's U-Boot chooses by the A/B data in `misc`: a slot that
+isn't marked successful has a number of tries, and without any left the other
+slot starts.
+
+Kiln OS has its own choice inside its slot. Its kernel contains a boot
+picker (`package/snapmakeru1-system/initramfs/init`):
+
+| | Where | What |
+|---|---|---|
+| 1, 2 | `/userdata/kiln/os/1.img`, `2.img` | the systems updates write, in turn |
+| recovery | the slot's system partition | what the firmware file installed; later a copy of a system that works |
+
+It starts the newest system, then the one before it, then the recovery. When
+none starts, it gives the printer to Snapmaker's slot. `u1-os show` says what
+runs. A new system is on trial: `printer-health` confirms it when Moonraker
+and Klipper answer, else the printer restarts into the one before it.
+
+Snapmaker's files are left as they are. `/oem` is mounted read-only, Kiln
+OS's data is one folder, `/userdata/kiln`, and the G-code folder is the same
+for both.
+
+If the data partition can't be mounted, the recovery starts, repairs it, and
+the next start is the usual one.
+
+## Kiln OS updates
+
+Off by default, as on every experimental printer. As root:
+
+    touch /data/ad5x/os-updates.enable
+    /etc/init.d/S62moonraker restart
+
+Then Fluidd, Mainsail and the screen's Firmware Update page offer a Kiln OS
+entry when a release has `kiln-os-<version>-snapmaker-snapmakeru1-update.squashfs`:
+the system image, with its kernel in it as `boot/kiln-boot.img`. None is
+published yet.
+
+The root agent hands the file to `u1-update`. It checks the SHA-256, the
+printer's id and the kernel's hashes, writes the image over the system that
+isn't running and reads it back. A kernel that differs is written to the boot
+partition with the slot on trial: if it doesn't start, U-Boot takes the other
+slot after 7 tries. For that reason a new kernel is refused when the other
+slot has no system that works.
+
+By hand:
+
+    u1-update check FILE --sha256=SUM
+    u1-update install FILE --sha256=SUM --reboot
+
+Two minutes after the second good start of a system, `u1-update recovery`
+copies it over an older recovery, when no print runs.
+
+## The boards' firmware
+
+Both systems use the same five boards, but Snapmaker's flashes its own
+firmware at every start when it finds another version. So `S60u1-mcu` looks
+before Klipper starts (`u1-mcu sync`):
+
+- a board with Kiln OS's build, or Snapmaker's of the same release
+  (`COMPATIBLE`), is left as it is: the usual case, nothing is written;
+- one with another version is flashed over its ROM loader, up to three
+  tries;
+- one whose flash a power cut stopped is flashed again at the next start;
+- a build without a version (somebody's own) and the GD32H757 main board are
+  left alone.
+
+`u1-mcu show` lists the boards. `u1-mcu flash head0` (Klipper stopped) puts
+Kiln OS's firmware on a board whatever it has. To turn the check off:
+`touch /data/ad5x/board-firmware.disable`.
+
+## Back to Snapmaker's system
+
+- For one start, or to stay: `u1-slot other`, then `reboot`. Snapmaker's
+  system in the other slot starts, and flashes the boards if it needs to.
+- With a new firmware file: `u1-update install FILE.bin --reboot` puts
+  Snapmaker's `.bin` into the other slot and starts it.
+- From Snapmaker's system, Local Update writes the slot that isn't running:
+  Kiln OS's.

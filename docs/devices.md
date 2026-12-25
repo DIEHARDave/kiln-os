@@ -513,7 +513,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   line the reason; anything else failed). An image without the file
   answers `not_available`. The Neptune 4 Max's starts its recovery once.
 
-Today: the Neptune 4 Max (`docs/neptune4max/updates.md`) and the Creator 5 (plugins only: its
+Today: the Neptune 4 Max (`docs/neptune4max/updates.md`), the Snapmaker U1
+(`docs/snapmakeru1/updates.md`) and the Creator 5 (plugins only: its
 image has no installer, so an install is refused). The paths keep
 their `ad5x` names (`/data/ad5x/kiln-update`, `S68ad5x-update-agent`):
 renaming them would change every AD5X in the field.
