@@ -22,7 +22,9 @@ start() {
 	if [ -L /etc/dropbear \
 	     -a "$(readlink /etc/dropbear)" = "/var/run/dropbear" ]
 	then
-		if rm -f /etc/dropbear >/dev/null 2>&1; then
+		if grep -q ' /run/dropbear ' /proc/mounts; then
+			: # Kiln OS: the keys are kept on /data (S05ad5x-data)
+		elif rm -f /etc/dropbear >/dev/null 2>&1; then
 			mkdir -p /etc/dropbear
 		else
 			echo "No persistent location to store SSH host keys. New keys will be"
