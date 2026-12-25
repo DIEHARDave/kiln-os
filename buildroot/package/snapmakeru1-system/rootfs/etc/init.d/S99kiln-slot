@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: start-up has reached the end of the start scripts. The slot
+# state is Android's A/B data in the misc partition, which the printer's own
+# U-Boot reads (u1-slot): a slot that isn't marked successful has a number of
+# tries, and each start takes one.
+#
+# start: a slot not confirmed yet is on trial after an install. It counts as
+#   working when /usr/libexec/kiln/printer-health says so (health.conf
+#   CONFIRM=printer-stack): Moonraker and Klipper answer. If they don't, the
+#   printer reboots into the other slot. A confirmed slot is marked again, as
+#   Snapmaker's system does at every start, and printer-health only watches.
+# confirm: this slot works (printer-health's CONFIRM_CMD).
+# failed MESSAGE: it doesn't (FAIL_CMD, just before the reboot): kept in
+#   /data/ad5x/health/log, and U-Boot takes the other slot if that one works.
+umask 022
+HEALTH=/usr/libexec/kiln/printer-health
+
+case "$1" in
+start)
+	st=$(u1-slot show) || { echo "kiln-slot: no slot state"; touch /run/kiln-booted; exit 0; }
+	if echo "$st" | grep -q '^TRY='; then
+		if grep -qx 'CONFIRM=printer-stack' /etc/kiln/health.conf; then
+			echo "kiln-slot: $(echo "$st" | sed -n 's/^RUNNING=/slot /p') on trial: printer-health checks it"
+			setsid $HEALTH try </dev/null >/dev/null 2>&1 &
+		else
+			u1-slot confirm && touch /run/kiln-booted
+		fi
+	else
+		u1-slot confirm && touch /run/kiln-booted
+		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
+	fi
+	;;
+confirm)
+	u1-slot confirm && touch /run/kiln-booted
+	;;
+failed)
+	shift
+	mkdir -p /data/ad5x/health
+	echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $(sed -n 's/^VERSION=//p' /etc/kiln-version 2>/dev/null): $*" >> /data/ad5x/health/log
+	echo "kiln-slot: $*" > /dev/kmsg 2>/dev/null
+	u1-slot failed
+	sync
+	;;
+esac
+exit 0

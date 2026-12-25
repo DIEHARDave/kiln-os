@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] Kiln OS: printer_data and the G-code files where Kiln keeps
+ them
+
+---
+ klippy/extras/flow_calibrator.py          | 6 +++---
+ klippy/extras/inductance_coil.py          | 2 +-
+ klippy/extras/phase_stepping_calibrate.py | 2 +-
+ klippy/extras/probe_inductance_coil.py    | 2 +-
+ klippy/extras/temperature_sensor.py       | 2 +-
+ klippy/extras/timelapse.py                | 2 +-
+ klippy/extras/virtual_sdcard.py           | 2 +-
+ 7 files changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/klippy/extras/flow_calibrator.py b/klippy/extras/flow_calibrator.py
+index 42776a5e..d0b06653 100644
+--- a/klippy/extras/flow_calibrator.py
++++ b/klippy/extras/flow_calibrator.py
+@@ -928,7 +928,7 @@ class FlowCalibrator(object):
+                 vsd = self._printer.lookup_object('virtual_sdcard', None)
+                 if vsd is None:
+                     gcmd.respond_info("No virtual_sdcard dir to save frequency_data data")
+-                    data_path = pathlib.Path('/userdata/gcodes/frequency_data/flow_test')
++                    data_path = pathlib.Path('/home/klipper/printer_data/gcodes/frequency_data/flow_test')
+                 else:
+                     data_path = pathlib.Path(f'{vsd.sdcard_dirname}/frequency_data/flow_test')
+ 
+@@ -1210,7 +1210,7 @@ class FlowCalibrator(object):
+         vsd = self._printer.lookup_object('virtual_sdcard', None)
+         if vsd is None:
+             gcmd.respond_info("No virtual_sdcard dir to save frequency_data data")
+-            data_path = pathlib.Path('/userdata/gcodes/frequency_data')
++            data_path = pathlib.Path('/home/klipper/printer_data/gcodes/frequency_data')
+         else:
+             data_path = pathlib.Path(f'{vsd.sdcard_dirname}/frequency_data')
+         if not os.path.exists(data_path):
+@@ -1331,7 +1331,7 @@ class FlowCalibrator(object):
+             vsd = self._printer.lookup_object('virtual_sdcard', None)
+             if vsd is None:
+                 gcmd.respond_info("No virtual_sdcard dir to save frequency_data data")
+-                data_path = pathlib.Path('/userdata/gcodes/frequency_data/flow_test')
++                data_path = pathlib.Path('/home/klipper/printer_data/gcodes/frequency_data/flow_test')
+             else:
+                 data_path = pathlib.Path(f'{vsd.sdcard_dirname}/frequency_data/flow_test')
+             if not os.path.exists(data_path):
+diff --git a/klippy/extras/inductance_coil.py b/klippy/extras/inductance_coil.py
+index 204dd173..8fbad0cb 100644
+--- a/klippy/extras/inductance_coil.py
++++ b/klippy/extras/inductance_coil.py
+@@ -134,7 +134,7 @@ class FrequencyCommandHelper:
+             vsd = self.printer.lookup_object('virtual_sdcard', None)
+             if vsd is None:
+                 gcmd.respond_info("No virtual_sdcard dir to save frequency_data data")
+-                data_path = pathlib.Path('/userdata/gcodes/frequency_data')
++                data_path = pathlib.Path('/home/klipper/printer_data/gcodes/frequency_data')
+             else:
+                 data_path = pathlib.Path(f'{vsd.sdcard_dirname}/frequency_data')
+             if not os.path.exists(data_path):
+diff --git a/klippy/extras/phase_stepping_calibrate.py b/klippy/extras/phase_stepping_calibrate.py
+index 7c0e5d8d..5f273091 100644
+--- a/klippy/extras/phase_stepping_calibrate.py
++++ b/klippy/extras/phase_stepping_calibrate.py
+@@ -291,7 +291,7 @@ class PhaseSteppingCalibration:
+         if config.has_section('stepper_resonance_calibrate'):
+             raise config.error('Configure only one motor calibration backend')
+         self.log_path = config.get(
+-            'log_path', '/userdata/gcodes/phase_stepping_calibrate')
++            'log_path', '/home/klipper/printer_data/gcodes/phase_stepping_calibrate')
+         self.state = 'idle'
+         self.last_error = ''
+         self.verify_effect = False
+diff --git a/klippy/extras/probe_inductance_coil.py b/klippy/extras/probe_inductance_coil.py
+index 655165f7..7190b6f6 100644
+--- a/klippy/extras/probe_inductance_coil.py
++++ b/klippy/extras/probe_inductance_coil.py
+@@ -1016,7 +1016,7 @@ class ProbeSessionHelper:
+             filter_pos = positions
+         # save result for slow speed
+         if params.get('log_file') != None:
+-            logdir = '/userdata/gcodes/calibration_data'
++            logdir = '/home/klipper/printer_data/gcodes/calibration_data'
+             if not os.path.exists(logdir):
+                 os.makedirs(logdir)
+             content = ""
+diff --git a/klippy/extras/temperature_sensor.py b/klippy/extras/temperature_sensor.py
+index 8eec15d2..9be34b5b 100644
+--- a/klippy/extras/temperature_sensor.py
++++ b/klippy/extras/temperature_sensor.py
+@@ -76,7 +76,7 @@ class PrinterSensorGeneric:
+         self.record_temp_interval  = gcmd.get_float('INTERVAL', 3, minval=0.5)
+ 
+         try:
+-            record_temp_dir = pathlib.Path(f'/userdata/gcodes/{self.name}_temp')
++            record_temp_dir = pathlib.Path(f'/home/klipper/printer_data/gcodes/{self.name}_temp')
+             if not os.path.exists(record_temp_dir):
+                 os.makedirs(record_temp_dir)
+             record_temp_file_name = f'{self.name}_{time.strftime("%m%d-%H%M")}.csv'
+diff --git a/klippy/extras/timelapse.py b/klippy/extras/timelapse.py
+index 58fe59bb..c591b568 100644
+--- a/klippy/extras/timelapse.py
++++ b/klippy/extras/timelapse.py
+@@ -14,7 +14,7 @@ RESPONSE_TOPIC          = "camera/response"
+ REQUEST_INTERVAL_MIN    = 1
+ REQUEST_TIMEOUT         = 5
+ 
+-DEBUG_PICTURE_DIR       = "/userdata/gcodes/pictures"
++DEBUG_PICTURE_DIR       = "/home/klipper/printer_data/gcodes/pictures"
+ 
+ class TimeLapse:
+     def __init__(self, config):
+diff --git a/klippy/extras/virtual_sdcard.py b/klippy/extras/virtual_sdcard.py
+index bc847fa0..21355ff4 100644
+--- a/klippy/extras/virtual_sdcard.py
++++ b/klippy/extras/virtual_sdcard.py
+@@ -24,7 +24,7 @@ DEFAULT_ERROR_GCODE = """
+ {% endif %}
+ """
+ 
+-PL_RECORD_FILE_DIR = "/home/lava/printer_data/klippy"
++PL_RECORD_FILE_DIR = "/home/klipper/printer_data/klippy"
+ PL_PRINT_FILE_ENV = "pl_print_file_env.json"
+ PL_PRINT_FILE_MOVE_ENV = "pl_print_file_move_env.json"
+ PL_PRINT_TEMPERATURE_ENV = "pl_print_temperature_env.json"

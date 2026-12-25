@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# probe-features: the Snapmaker U1's "runtime" features (device.toml) found
+# now, for Moonraker's kiln_os and Klipper's plugin manager
+# (docs/devices.md, "Features found at start").
+# camera: true when a USB (UVC) camera's capture node is there, by the test
+# S64ad5x-camera uses to start ustreamer for it.
+#   /run/kiln/device-features.json  {"camera": B}
+# KILN_PROBE_ROOT prefixes the paths (tests).
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=${KILN_PROBE_ROOT:-}
+RUN=$ROOT/run/kiln
+
+camera() {
+	for v in "$ROOT"/sys/class/video4linux/video*; do
+		[ -e "$v" ] || continue
+		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
+		[ "$(basename "$(readlink -f "$v/device/driver")" 2>/dev/null)" = uvcvideo ] || continue
+		echo true
+		return
+	done
+	echo false
+}
+mkdir -p "$RUN"
+tmp=$RUN/device-features.json.$$
+printf '{"camera": %s}\n' "$(camera)" > "$tmp" &&
+	mv -f "$tmp" "$RUN/device-features.json" || rm -f "$tmp"

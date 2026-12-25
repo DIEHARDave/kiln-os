@@ -1,0 +1,130 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""u1-slot: the Snapmaker U1's A/B slot state.
+
+  u1-slot show       RUNNING=, TRY= (the running slot isn't confirmed yet)
+                     and a line per slot
+  u1-slot confirm    the running slot works: successful, no tries left to
+                     count, the slot of the last good boot (what Snapmaker's
+                     "updateEngine --misc=now" writes at every start)
+  u1-slot failed     the running slot doesn't work: U-Boot takes the other
+                     one, if that one ever worked (else nothing changes)
+  u1-slot other [N]  start the other slot next, tried N times (default 3)
+
+The state is Android's AvbABData, 32 bytes at 2048 in the misc partition,
+which the printer's SPL and U-Boot read: a slot starts if its priority isn't
+0 and it is marked successful or has tries left; the higher priority first.
+It is written only when it was valid before, or by "confirm".
+KILN_MISC and KILN_CMDLINE replace the partition and /proc/cmdline (tests).
+"""
+import glob
+import os
+import struct
+import sys
+import zlib
+
+OFFSET = 2048
+MAGIC = b'\0AB0'
+FMT = '>4sBB2s4s4sB11s'
+NAMES = 'ab'
+
+
+def die(msg):
+    sys.exit('u1-slot: ' + msg)
+
+
+def misc():
+    if os.environ.get('KILN_MISC'):
+        return os.environ['KILN_MISC']
+    for u in glob.glob('/sys/class/block/*/uevent'):
+        with open(u) as f:
+            v = dict(l.strip().split('=', 1) for l in f if '=' in l)
+        if v.get('PARTNAME') == 'misc':
+            return '/dev/' + v['DEVNAME']
+    die('no misc partition')
+
+
+def running():
+    with open(os.environ.get('KILN_CMDLINE', '/proc/cmdline')) as f:
+        for w in f.read().split():
+            if w in ('android_slotsufix=_a', 'android_slotsufix=_b'):
+                return NAMES.index(w[-1])
+    die('no android_slotsufix= on the kernel command line')
+
+
+class State:
+    def __init__(self, dev):
+        self.dev = dev
+        with open(dev, 'rb') as f:
+            f.seek(OFFSET)
+            raw = f.read(32)
+        magic, major, _, _, a, b, self.last, _ = struct.unpack(FMT, raw[:28])
+        self.valid = (magic == MAGIC and major <= 1 and
+                      struct.unpack('>I', raw[28:])[0] == zlib.crc32(raw[:28]))
+        # priority, tries left, successful
+        self.slots = [list(a[:3]), list(b[:3])] if self.valid else \
+            [[15, 7, 0], [14, 7, 0]]
+        if not self.valid:
+            self.last = 0
+
+    def write(self):
+        raw = struct.pack(FMT, MAGIC, 1, 0, b'\0\0',
+                          bytes(self.slots[0] + [0]), bytes(self.slots[1] + [0]),
+                          self.last, bytes(11))
+        raw += struct.pack('>I', zlib.crc32(raw))
+        # the whole 4 KiB block around it, as it is
+        with open(self.dev, 'r+b', buffering=0) as f:
+            block = bytearray(f.read(4096))
+            if bytes(block[OFFSET:OFFSET + 32]) == raw:
+                return
+            block[OFFSET:OFFSET + 32] = raw
+            f.seek(0)
+            f.write(block)
+            os.fsync(f.fileno())
+            f.seek(0)
+            if f.read(4096) != block:
+                die('the slot state did not read back as written')
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd not in ('show', 'confirm', 'failed', 'other'):
+        print(__doc__.strip())
+        sys.exit(2)
+    st, me = State(misc()), running()
+    other = 1 - me
+    if cmd == 'show':
+        print('RUNNING=' + NAMES[me])
+        if not st.slots[me][2]:
+            print('TRY=' + NAMES[me])
+        print('VALID=%d' % st.valid)
+        for i, (p, t, s) in enumerate(st.slots):
+            print('SLOT_%s=priority %d tries %d successful %d' % (NAMES[i].upper(), p, t, s))
+        return
+    if cmd == 'confirm':
+        st.slots[me][1:] = [0, 1]
+        if not st.slots[me][0]:
+            st.slots[me][0] = 15
+        st.last = me
+    elif cmd == 'failed':
+        if not st.valid or not st.slots[other][2] or not st.slots[other][0]:
+            print('u1-slot: slot %s never worked: staying with %s' % (NAMES[other], NAMES[me]))
+            return
+        st.slots[me] = [0, 0, 0]
+        st.last = other
+    else:
+        if not st.valid:
+            die('the slot state is not valid: confirm the running slot first')
+        if not st.slots[me][2]:
+            die('the running slot is not confirmed yet')
+        tries = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+        if not 1 <= tries <= 7:
+            die('1 to 7 tries')
+        st.slots[other] = [15, tries, 0]
+        st.slots[me][0] = 14
+    st.write()
+    print('u1-slot: ' + ', '.join('%s: priority %d tries %d successful %d' % (NAMES[i], *s)
+                                  for i, s in enumerate(st.slots)))
+
+
+main()

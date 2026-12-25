@@ -1,0 +1,3 @@
+# Snapmaker U1: the "camera" feature follows a USB camera plugged in or out
+# (docs/devices.md, "Features found at start")
+SUBSYSTEM=="video4linux", ACTION=="add|remove", RUN+="/usr/lib/kiln/device/probe-features"

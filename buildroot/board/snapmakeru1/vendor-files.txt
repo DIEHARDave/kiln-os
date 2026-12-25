@@ -1,0 +1,6 @@
+# Vendor files this printer needs from its own stock system (docs/devices.md,
+# "Vendor files"). One file per line: PATH SHA256 WHY.
+#
+# None: the kernel is Rockchip's BSP built from source, the Wi-Fi firmware is
+# linux-firmware's (AP6212), Klipper and the boards' firmware are built from
+# Snapmaker's GPL source. The boot loaders stay the printer's own.

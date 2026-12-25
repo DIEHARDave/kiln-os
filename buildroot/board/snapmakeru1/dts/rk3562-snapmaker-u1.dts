@@ -1,0 +1,473 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Snapmaker U1 for Kiln OS: Rockchip's RK3562 EVB2 board file with the
+ * U1's own wiring. The GPIO numbers, panel sequence and enabled ports were
+ * read from the printer's running device tree; docs/snapmakeru1/hardware.md
+ * lists every one with its source.
+ */
+
+#include "rk3562-evb2-ddr4-v10.dtsi"
+#include "rk3562-linux.dtsi"
+#include "rk3562-rk809.dtsi"
+#include "rk3562-evb2-cam.dtsi"
+#include <dt-bindings/display/media-bus-format.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/* What the EVB2 has and the U1 has not (several of their GPIOs drive
+ * something else here: PC0 is the main MCU's power, PC3 the touch IRQ) */
+/delete-node/ &dc_12v;
+/delete-node/ &rk809_sound;
+/delete-node/ &vcc3v3_pcie20;
+/delete-node/ &vcc3v3_lcd_n;
+/delete-node/ &vcc5v0_usb;
+/delete-node/ &vcc5v0_usb_host;
+/delete-node/ &vcc5v0_usb_otg;
+/delete-node/ &vcc_mipicsi0;
+/delete-node/ &vcc_mipicsi1;
+/delete-node/ &dsi_panel;
+/delete-node/ &rgmii_phy;
+/delete-node/ &adc_keys;
+/delete-node/ &pdm_codec;
+/delete-node/ &pdm_mic_array;
+/delete-node/ &spdif_out;
+/delete-node/ &gc8034;
+/delete-node/ &ov5695;
+/delete-node/ &dw9714;
+/delete-node/ &gc8034_1;
+/delete-node/ &ov5695_1;
+/delete-node/ &dw9714_1;
+/delete-node/ &mpu6500_acc;
+/delete-node/ &mpu6500_gyro;
+/delete-node/ &mipi_in_ucam0;
+/delete-node/ &mipi_dphy0_ov5695;
+/delete-node/ &mipi_in_ucam1;
+/delete-node/ &mipi_dphy1_ov5695;
+/delete-node/ &hp_det;
+/delete-node/ &lcd_rst_gpio;
+/delete-node/ &usb_host_pwren;
+/delete-node/ &usb_otg_pwren;
+/delete-node/ &mipicsi0_pwr;
+/delete-node/ &mipicsi1_pwr;
+
+/ {
+	model = "Snapmaker U1 (Kiln OS)";
+	compatible = "snapmaker,u1", "rockchip,rk3562-evb2-ddr4-v10", "rockchip,rk3562";
+
+	/delete-node/ spdif-sound;
+	/delete-node/ test-power;
+	/delete-node/ wireless-bluetooth;
+	/delete-node/ wireless-wlan;
+
+	chosen {
+		/* root= and the slot come from U-Boot (AvbABData) */
+		bootargs = "earlycon=uart8250,mmio32,0xff210000 console=ttyFIQ0 rootfstype=squashfs ro rootwait";
+	};
+
+	dc_24v: dc-24v {
+		compatible = "regulator-fixed";
+		regulator-name = "dc_24v";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <24000000>;
+		regulator-max-microvolt = <24000000>;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&work_led>;
+
+		work {
+			label = "work-led";
+			gpios = <&gpio0 RK_PA6 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
+};
+
+&vcc5v0_sys {
+	vin-supply = <&dc_24v>;
+};
+
+&vcc3v3_sys {
+	vin-supply = <&dc_24v>;
+};
+
+/*
+ * The boards' power and boot lines (stock's io_manager.ko). Plain GPIOs
+ * for userspace, found by name: kiln-u1-io (snapmakeru1-system) drives
+ * them. The BOOT and hub lines are numbered by hub port, not by toolhead.
+ */
+&gpio0 {
+	gpio-line-names =
+		"", "", "", "", "", "", "", "",
+		"", "", "", "u1-usb-hub-reset", "", "", "", "",
+		"u1-main-mcu-power", "", "", "", "u1-main-mcu-boot", "u1-head-power", "", "",
+		"", "", "", "", "", "", "", "";
+};
+
+&gpio3 {
+	gpio-line-names =
+		"", "", "u1-head-boot0", "", "", "u1-head-boot1", "u1-head-boot2", "u1-usb-cam-power",
+		"", "u1-head-boot3", "", "", "", "u1-power-good", "", "",
+		"", "", "", "", "", "", "", "",
+		"", "", "", "", "", "", "", "";
+};
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&u1_io>;
+
+	u1 {
+		u1_io: u1-io {
+			rockchip,pins =
+				/* USB hub reset, MCU power, MCU boot, head power */
+				<0 RK_PB3 RK_FUNC_GPIO &pcfg_pull_none>,
+				<0 RK_PC0 RK_FUNC_GPIO &pcfg_pull_up>,
+				<0 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>,
+				<0 RK_PC5 RK_FUNC_GPIO &pcfg_pull_up>,
+				/* head boot 0..3 */
+				<3 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>,
+				<3 RK_PA5 RK_FUNC_GPIO &pcfg_pull_none>,
+				<3 RK_PA6 RK_FUNC_GPIO &pcfg_pull_none>,
+				<3 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>,
+				/* USB camera port power, 24 V present */
+				<3 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>,
+				<3 RK_PB5 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+
+		work_led: work-led {
+			rockchip,pins = <0 RK_PA6 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+};
+
+/* Display: 480x320 16-bit MCU-bus panel (ST7796-type commands) */
+&backlight {
+	status = "okay";
+};
+
+&dsi {
+	status = "disabled";
+
+	ports {
+		/delete-node/ port@1;
+	};
+};
+
+&dsi_in_vp0 {
+	status = "disabled";
+};
+
+&route_dsi {
+	status = "disabled";
+};
+
+&video_phy {
+	status = "disabled";
+};
+
+&rgb {
+	status = "okay";
+	rockchip,data-sync-bypass;
+	pinctrl-names = "default";
+	pinctrl-0 = <&rgb565_pins>;
+
+	mcu_panel: mcu-panel {
+		bus-format = <MEDIA_BUS_FMT_RGB565_1X16>;
+		backlight = <&backlight>;
+		enable-gpios = <&gpio3 RK_PA3 GPIO_ACTIVE_LOW>;
+		enable-delay-ms = <80>;
+		reset-gpios = <&gpio4 RK_PB2 GPIO_ACTIVE_LOW>;
+		reset-delay-ms = <120>;
+		prepare-delay-ms = <20>;
+		unprepare-delay-ms = <20>;
+		disable-delay-ms = <20>;
+		init-delay-ms = <10>;
+		width-mm = <73>;
+		height-mm = <49>;
+
+		/* type (0 command, 1 data), delay in ms, count, value */
+		panel-init-sequence = [
+			00 78 01 11
+			00 00 01 36  01 00 01 e8
+			00 00 01 3a  01 00 01 05
+			00 00 01 2a  01 00 01 00  01 00 01 00  01 00 01 01  01 00 01 df
+			00 00 01 2b  01 00 01 00  01 00 01 00  01 00 01 01  01 00 01 3f
+			00 01 01 f0  01 00 01 c3
+			00 01 01 f0  01 00 01 96
+			00 01 01 b0  01 00 01 80
+			00 01 01 b1  01 00 01 80  01 00 01 10
+			00 00 01 b4  01 00 01 01
+			00 00 01 b7  01 00 01 c6
+			00 00 01 b9  01 00 01 02
+			00 00 01 c0  01 00 01 80  01 00 01 25
+			00 00 01 c1  01 00 01 09
+			00 00 01 c2  01 00 01 a7
+			00 00 01 c5  01 00 01 0f
+			00 00 01 e8  01 00 01 40  01 00 01 8a  01 00 01 00  01 00 01 00
+				     01 00 01 29  01 00 01 19  01 00 01 a5  01 00 01 33
+			00 00 01 e0  01 00 01 d2  01 00 01 05  01 00 01 08  01 00 01 06
+				     01 00 01 05  01 00 01 02  01 00 01 2a  01 00 01 44
+				     01 00 01 46  01 00 01 39  01 00 01 15  01 00 01 15
+				     01 00 01 2d  01 00 01 32
+			00 00 01 e1  01 00 01 96  01 00 01 08  01 00 01 0c  01 00 01 09
+				     01 00 01 09  01 00 01 25  01 00 01 2e  01 00 01 43
+				     01 00 01 42  01 00 01 35  01 00 01 11  01 00 01 11
+				     01 00 01 28  01 00 01 2e
+			00 00 01 f0  01 00 01 3c
+			00 00 01 f0  01 78 01 69
+			00 00 01 21
+			00 00 01 29
+			00 00 01 2c
+		];
+
+		panel-exit-sequence = [
+			00 0a 01 28
+			00 78 01 10
+		];
+
+		display-timings {
+			native-mode = <&u1_panel_timing>;
+
+			u1_panel_timing: timing0 {
+				clock-frequency = <7840125>;
+				hactive = <480>;
+				vactive = <320>;
+				hback-porch = <10>;
+				hfront-porch = <5>;
+				vback-porch = <10>;
+				vfront-porch = <5>;
+				hsync-len = <10>;
+				vsync-len = <10>;
+				hsync-active = <0>;
+				vsync-active = <0>;
+				de-active = <0>;
+				pixelclk-active = <1>;
+			};
+		};
+
+		port {
+			panel_in_rgb: endpoint {
+				remote-endpoint = <&rgb_out_panel>;
+			};
+		};
+	};
+
+	ports {
+		rgb_out: port@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			rgb_out_panel: endpoint@0 {
+				reg = <0>;
+				remote-endpoint = <&panel_in_rgb>;
+			};
+		};
+	};
+};
+
+&rgb_in_vp0 {
+	status = "okay";
+};
+
+&route_rgb {
+	status = "okay";
+	connect = <&vp0_out_rgb>;
+};
+
+&vp0 {
+	status = "okay";
+
+	mcu-timing {
+		mcu-pix-total = <5>;
+		mcu-cs-pst = <1>;
+		mcu-cs-pend = <4>;
+		mcu-rw-pst = <2>;
+		mcu-rw-pend = <3>;
+		mcu-hold-mode = <0>;
+	};
+};
+
+/* Touch: Chipsemi tlsc6x, which answers as an FT6236 (edt-ft5x06, as on
+ * the FLSUN T1) */
+&i2c2 {
+	/delete-node/ gt1x@14;
+	/delete-node/ hynitron@5a;
+
+	touchscreen@2e {
+		compatible = "focaltech,ft6236";
+		reg = <0x2e>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PC3 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&gpio0 RK_PB7 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_gpio>;
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <320>;
+	};
+};
+
+&touch_gpio {
+	rockchip,pins =
+		<0 RK_PC3 RK_FUNC_GPIO &pcfg_pull_up>,
+		<0 RK_PB7 RK_FUNC_GPIO &pcfg_pull_none>;
+};
+
+/* The main MCU */
+&uart6 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart6m0_xfer>;
+};
+
+/* The two RFID readers (FM175xx) */
+&spi2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi2m1_csn0 &spi2m1_csn1 &spi2m1_pins>;
+
+	spidev@0 {
+		compatible = "rockchip,spidev";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+	};
+
+	spidev@1 {
+		compatible = "rockchip,spidev";
+		reg = <1>;
+		spi-max-frequency = <50000000>;
+	};
+};
+
+&i2c3 {
+	status = "okay";
+};
+
+&i2c5 {
+	status = "disabled";
+};
+
+/* The case camera: GC2053 on MIPI CSI0, two lanes */
+&csi2_dphy0 {
+	ports {
+		port@0 {
+			gc2053_dphy_in: endpoint@1 {
+				reg = <1>;
+				remote-endpoint = <&gc2053_out>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&i2c4 {
+	clock-frequency = <400000>;
+
+	gc2053@37 {
+		compatible = "galaxycore,gc2053";
+		reg = <0x37>;
+		clocks = <&cru CLK_CAM1_OUT2IO>;
+		clock-names = "xvclk";
+		pinctrl-names = "default";
+		pinctrl-0 = <&camm0_clk1_out>;
+		power-gpios = <&gpio3 RK_PC1 GPIO_ACTIVE_HIGH>;
+		pwdn-gpios = <&gpio3 RK_PC0 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
+		rockchip,camera-module-index = <0>;
+		rockchip,camera-module-facing = "back";
+		rockchip,camera-module-name = "default";
+		rockchip,camera-module-lens-name = "JX8006";
+
+		port {
+			gc2053_out: endpoint {
+				remote-endpoint = <&gc2053_dphy_in>;
+				data-lanes = <1 2>;
+			};
+		};
+	};
+};
+
+&csi2_dphy3 {
+	status = "disabled";
+};
+
+&mipi2_csi2 {
+	status = "disabled";
+};
+
+&rkcif_mipi_lvds2 {
+	status = "disabled";
+};
+
+&rkcif_mipi_lvds2_sditf {
+	status = "disabled";
+};
+
+/* Wi-Fi: AP6212 (BCM43430) on SDIO */
+&sdio_pwrseq {
+	clocks = <&rk809 1>;
+	clock-names = "ext_clock";
+	reset-gpios = <&gpio0 RK_PA7 GPIO_ACTIVE_LOW>;
+};
+
+&wifi_enable_h {
+	rockchip,pins = <0 RK_PA7 RK_FUNC_GPIO &pcfg_pull_none>;
+};
+
+/* USB: the heads' hub and the main MCU's port are both hosts */
+&u2phy_host {
+	/delete-property/ phy-supply;
+};
+
+&u2phy_otg {
+	/delete-property/ vbus-supply;
+};
+
+&usbdrd_dwc3 {
+	dr_mode = "host";
+};
+
+&pwm7 {
+	status = "okay";
+};
+
+/* Not fitted */
+&gmac0 {
+	/delete-property/ phy-handle;
+	status = "disabled";
+};
+
+&pcie2x1 {
+	/delete-property/ vpcie3v3-supply;
+	status = "disabled";
+};
+
+&pwm3 {
+	status = "disabled";
+};
+
+&rk809_codec {
+	status = "disabled";
+};
+
+&sai0 {
+	status = "disabled";
+};
+
+&sdmmc0 {
+	status = "disabled";
+};
+
+&spdif_8ch {
+	status = "disabled";
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
