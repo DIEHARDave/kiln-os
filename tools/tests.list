@@ -109,6 +109,9 @@ test_flash_gd32.py          creator5
 test_creator5_stepglue.sh   creator5
 test_creator5_stagec.sh     creator5
 
+# The Snapmaker U1's own: a firmware file into the other slot, the slot tool
+test_u1_update.py           snapmakeru1
+
 # Not run by tools/test_printer.sh ("-"): the builder runs these
 # (tools/autobuild.sh), or they need a built image, hardware, the network
 # or arguments (CONTRIBUTING.md, "Tests"; each script's header). Listed so
