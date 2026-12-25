@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS updates on the Snapmaker U1: the installer the root agent's device
+# mode runs as root (S68ad5x-update-agent, docs/devices.md "Root agent"),
+# installed as /usr/lib/kiln/device/os-update by post-build.sh:
+#   os-update install FILE SHA256
+# FILE is kiln-os-<version>-snapmaker-snapmakeru1-update.squashfs: Kiln OS's
+# system image with its kernel in it (boot/kiln-boot.img), nothing of
+# Snapmaker's. u1-update tests it and makes it the system that isn't running,
+# on trial at the next start; Snapmaker's slot is never touched.
+# Exit: 0 written (the agent reboots), 3 refused (the last line says why, for
+# Moonraker's reason), 1 failed, 2 wrong use.
+[ "${1:-}" = install ] && [ $# = 3 ] ||
+	{ echo "usage: os-update install FILE SHA256" >&2; exit 2; }
+out=$("${KILN_U1_UPDATE:-u1-update}" install "$2" --sha256="$3" 2>&1)
+rc=$?
+printf '%s\n' "$out" | sed 's/^u1-update: \(refused: \)\{0,1\}/os-update: /'
+exit $rc

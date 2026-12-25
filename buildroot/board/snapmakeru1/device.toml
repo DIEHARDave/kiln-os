@@ -275,7 +275,8 @@ boot_flag = "AvbABData in misc (u1-slot)"
 rootfs_format = "squashfs (zstd)"
 rootfs_max = "300MiB"
 update_agent = []
-update_format = "a Snapmaker firmware file (.bin): boot and system images for the slot that isn't running. None published (experimental)"
+package = "squashfs"
+update_format = "the system image with its kernel in it (boot/kiln-boot.img), into the one of Kiln OS's two systems that isn't running (u1-update). The first install is a Snapmaker firmware file (.bin). None published (experimental)"
 
 [release]
 asset_prefix = "snapmaker-snapmakeru1"
@@ -286,7 +287,9 @@ recovery = false
 ab_updates = true
 kiln_host = false
 plugins = true
-root_agent = false
+# docs/devices.md "Root agent": plugins' root scripts, Moonraker's restart
+# for plugins, Kiln OS updates
+root_agent = true
 plugin_object = "kiln_plugins"
 plugin_api_min = "1.0"
 web_ui = ["fluidd", "mainsail"]

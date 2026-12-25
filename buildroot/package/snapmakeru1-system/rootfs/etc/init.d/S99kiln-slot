@@ -36,6 +36,9 @@ start)
 	else
 		confirm
 		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
+		# its second good start: the recovery gets this system, when idle
+		setsid sh -c "sleep 120; nice -n 19 u1-update recovery 2>&1 | logger -t u1-update" \
+			</dev/null >/dev/null 2>&1 &
 	fi
 	;;
 confirm)

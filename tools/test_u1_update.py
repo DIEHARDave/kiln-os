@@ -267,7 +267,7 @@ class Test(unittest.TestCase):
 
     def test_trial(self):
         self.put('parts/misc', ab([14, 0, 1], [15, 5, 0]))
-        self.refused('not finished starting', self.bin())
+        self.refused('not finished yet', self.bin())
 
     def test_power_cut(self):
         """killed at each write: b still starts; a only once it is whole"""
@@ -398,6 +398,105 @@ class Test(unittest.TestCase):
         self.assertEqual(os.listdir(self.d + '/os'), [])
         self.put('sys/etc/kiln/device.json', b'{"id": "ad5x"}')
         self.refused('for another printer', self.d + '/f.bin')
+
+    def squash(self, kernel=None):
+        self.kiln_bin(kernel)
+        os.makedirs(self.d + '/sys/boot', exist_ok=True)
+        self.put('sys/boot/kiln-boot.img', self.kernel)
+        self.put('sys/etc/kiln-version', b'VERSION=9.9.9\n')
+        self.put('u.squashfs', self.new['system'])
+        return (self.d + '/u.squashfs',
+                '--sha256=' + hashlib.sha256(self.new['system']).hexdigest())
+
+    def test_update_file(self):
+        """the published update, through the agent's os-update"""
+        before = self.all()
+        f, s = self.squash()
+        r = subprocess.run(['sh', ROOT + '/buildroot/board/snapmakeru1/os-update', 'install', f,
+                            s[9:]], env=dict(self.env, KILN_U1_UPDATE=BIN + '/u1-update'),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('Kiln OS 9.9.9 is system 1', r.stdout)
+        after = self.all()
+        self.assertEqual({n for n in after if after[n] != before[n]}, {'misc', 'boot_b'})
+        self.assertEqual(after['boot_b'][:len(self.kernel)], self.kernel)
+        self.assertEqual(self.get('os/1.img'), self.new['system'])
+        self.assertEqual(self.uboot([self.kernel]), 'b')
+        self.assertEqual(self.pick('r1'), '1')
+        # on trial: not another one now
+        r = subprocess.run(['sh', ROOT + '/buildroot/board/snapmakeru1/os-update', 'install', f,
+                            s[9:]], env=dict(self.env, KILN_RUNNING='1',
+                                             KILN_U1_UPDATE=BIN + '/u1-update'),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[-1][:42]),
+                         (3, 'os-update: start-up has not finished yet: '), r.stdout)
+
+    def test_update_file_refusals(self):
+        f, s = self.squash()
+        self.refused('needs --sha256', f)
+        self.refused('not the published file', f, '--sha256=' + '0' * 64)
+        self.refused('', f, '--sha256=12', code=2)
+        Moonraker.state = 'printing'
+        self.refused('a print is running', f, s)
+        Moonraker.state = 'standby'
+        bad = bytearray(self.kernel)
+        bad[-5000] ^= 1
+        for k, why in ((bytes(bad), 'would not start'), (boot_img(), 'not Kiln OS')):
+            self.squash(k)
+            self.refused(why, f, s)
+        os.unlink(self.d + '/sys/boot/kiln-boot.img')
+        self.refused('no kernel in it', f, s)
+        self.put('sys/etc/kiln/device.json', b'{"id": "ad5x"}')
+        self.refused('for another printer', f, s)
+        self.assertEqual(os.listdir(self.d + '/os'), [])
+        self.assertEqual(os.listdir(self.d + '/run'), ['u1-update.lock'])
+
+    def test_recovery(self):
+        """written from the running, confirmed system; a cut at any write leaves
+        no recovery that starts half written"""
+        self.assertEqual(self.run_it('recovery')[0], 0)
+        f, s = self.squash()
+        self.assertEqual(self.run_it('install', f, s)[0], 0)
+        run = dict(KILN_RUNNING='1')
+        self.assertEqual(self.pick('r1'), '1')
+        before = self.all()
+        self.assertEqual(self.run_it('recovery', **run)[0], 3)      # on trial
+        self.assertEqual(self.all(), before)
+        self.sh_tool('u1-slot', 'confirm')
+        self.sh_tool('u1-os', 'confirm', **run)
+        before, new = self.all(), self.new['system']
+        Moonraker.state = 'printing'
+        self.assertEqual(self.run_it('recovery', **run)[0], 3)
+        self.assertEqual(self.all(), before)
+        Moonraker.state = 'standby'
+        self.put('cut.py', (
+            "import os,runpy,sys\nn=int(sys.argv.pop(1)); w=os.write\n"
+            "def write(fd,b):\n global n\n n-=1\n"
+            " if n<0:\n  len(b)>512 and w(fd,bytes(b)[:len(b)//2]); os._exit(77)\n return w(fd,b)\n"
+            "os.write=write\nsys.argv=sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0],run_name='__main__')\n").encode())
+        cuts = 0
+        while True:
+            self.put('parts/system_b', before['system_b'])
+            r = subprocess.run([sys.executable, self.d + '/cut.py', str(cuts), BIN + '/u1-update',
+                                'recovery'], env=dict(self.env, **run), stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+            got = self.get('parts/system_b')
+            if r.returncode == 0:
+                break
+            self.assertEqual(r.returncode, 77, r.stdout)
+            self.assertFalse(os.path.exists(self.d + '/os/r.sha256'))
+            if got[:4] == b'hsqs' and got[:len(new)] != new:
+                self.fail('half written, and it would mount')
+            cuts += 1
+        self.assertGreater(cuts, 3)
+        self.assertEqual(got[:len(new)], new)
+        after = self.all()
+        self.assertEqual({n for n in after if after[n] != before[n]}, {'system_b'})
+        self.assertEqual(self.get('os/r.sha256'), self.get('os/1.sha256'))
+        self.assertEqual(self.run_it('recovery', **run), (0, ''))
+        self.assertEqual(self.run_it('recovery')[0], 0)         # it runs: note dropped
+        self.assertFalse(os.path.exists(self.d + '/os/r.sha256'))
 
     def test_picker(self):
         slot = self.sh_tool
