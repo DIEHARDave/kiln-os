@@ -6,7 +6,9 @@
 # Kiln OS shares the eMMC with Snapmaker's system, which stays in the other
 # slot or comes back with a stock .bin. So its data is left as it is:
 #   /userdata   the userdata partition. Kiln's own is one folder in it,
-#               /userdata/kiln, bound on /data
+#               /userdata/kiln, bound on /data. The boot picker has checked
+#               and mounted it already when it could (u1-boot.sh): the
+#               running system may be a file on it
 #   /oem        Snapmaker's settings partition, read-only: the first start
 #               copies this printer's calibration, name and Wi-Fi from it
 #               (lib/printer-data.sh, S39u1-wifi)
@@ -28,20 +30,22 @@ start)
 	oem=$(kiln_part oem)
 	[ -n "$oem" ] && mount -t ext4 -o ro,noload,nosuid,nodev "/dev/$oem" /oem ||
 		echo "kiln-data: no /oem: nothing to take over from Snapmaker's settings"
-	dev=$(kiln_part userdata)
-	[ -n "$dev" ] || degraded "no userdata partition"
-	dev=/dev/$dev
-	type=$(blkid -o value -s TYPE "$dev" 2>/dev/null)
-	[ "$type" = ext4 ] || degraded "$dev is ${type:-not formatted}, not ext4"
-	e2fsck -p "$dev" > /run/kiln-fsck.log 2>&1
-	rc=$?
-	if [ $rc -ge 4 ]; then
-		echo "kiln-data: e2fsck -p $dev: exit $rc, running e2fsck -fy"
-		e2fsck -fy "$dev" >> /run/kiln-fsck.log 2>&1
+	if ! mountpoint -q /userdata; then
+		dev=$(kiln_part userdata)
+		[ -n "$dev" ] || degraded "no userdata partition"
+		dev=/dev/$dev
+		type=$(blkid -o value -s TYPE "$dev" 2>/dev/null)
+		[ "$type" = ext4 ] || degraded "$dev is ${type:-not formatted}, not ext4"
+		e2fsck -p "$dev" > /run/kiln-fsck.log 2>&1
 		rc=$?
+		if [ $rc -ge 4 ]; then
+			echo "kiln-data: e2fsck -p $dev: exit $rc, running e2fsck -fy"
+			e2fsck -fy "$dev" >> /run/kiln-fsck.log 2>&1
+			rc=$?
+		fi
+		[ $rc -lt 4 ] || degraded "e2fsck $dev: exit $rc (/run/kiln-fsck.log)"
+		mount -t ext4 -o noatime "$dev" /userdata || degraded "mounting $dev failed"
 	fi
-	[ $rc -lt 4 ] || degraded "e2fsck $dev: exit $rc (/run/kiln-fsck.log)"
-	mount -t ext4 -o noatime "$dev" /userdata || degraded "mounting $dev failed"
 	mkdir -p /userdata/kiln
 	mount --bind /userdata/kiln /data || degraded "binding /userdata/kiln failed"
 	mkdir -p /data/ad5x /data/printer_data/gcodes

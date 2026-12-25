@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""u1-update and u1-slot (package/snapmakeru1-system) on made-up partitions:
-what is written, what is refused with nothing written, and the power going
-at every write (the running slot must still start, a half-written slot
-never). Python 3 only; the file is built here, nothing of Snapmaker's."""
+"""u1-update, u1-slot, u1-os and the boot picker's choice (u1-boot.sh, all in
+package/snapmakeru1-system) on made-up partitions: what is written, what is
+refused with nothing written, what starts after good and bad starts, and the
+power going at every write (something whole must always start). Python 3, a
+POSIX shell, hexdump; the files are built here, nothing of Snapmaker's."""
 import hashlib
 import http.server
 import importlib.machinery
@@ -19,6 +20,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/bin')
+LIB = os.path.join(BIN, '../lib/kiln/u1-boot.sh')
 sys.dont_write_bytecode = True
 U = importlib.machinery.SourceFileLoader('u1_update', BIN + '/u1-update').load_module()
 ENCODE = bytes(U.DECODE.index(i) for i in range(256))
@@ -132,11 +134,26 @@ class Test(unittest.TestCase):
         self.web = http.server.HTTPServer(('127.0.0.1', 0), Moonraker)
         threading.Thread(target=self.web.serve_forever, daemon=True).start()
         Moonraker.klippy, Moonraker.state = 'ready', 'standby'
+        self.tool('crc32', 'exec "%s" -c "import sys, zlib; '
+                  'print(\'%%08x\' %% zlib.crc32(sys.stdin.buffer.read()))"' % sys.executable)
+        self.put('device.json', b'{"id": "snapmakeru1"}')
+        os.makedirs(self.d + '/os')
         self.env = dict(os.environ, KILN_PARTS=self.d + '/parts', KILN_OEM=self.d + '/oem',
+                        PATH=self.d + ':' + os.environ['PATH'], KILN_OS=BIN + '/u1-os',
+                        KILN_OS_DIR=self.d + '/os', KILN_BOOT_LIB=LIB, KILN_RUNNING='r',
+                        KILN_BOOT=self.d + '/parts/boot_b',
+                        KILN_DEVICE_JSON=self.d + '/device.json',
                         KILN_SLOT=BIN + '/u1-slot', KILN_MISC=self.d + '/parts/misc',
                         KILN_CMDLINE=self.d + '/cmdline', KILN_RUN=self.d + '/run',
                         KILN_MOUNT=self.d + '/mount', KILN_UMOUNT=self.d + '/umount',
                         KILN_MOONRAKER='http://127.0.0.1:%d' % self.web.server_port)
+
+        self.assertEqual(self.sh_tool('u1-os', 'confirm')[0], 0)
+
+    def sh_tool(self, name, *args, **env):
+        r = subprocess.run([BIN + '/' + name, *args], env=dict(self.env, **env),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return r.returncode, r.stdout
 
     def tearDown(self):
         self.web.shutdown()
@@ -194,6 +211,8 @@ class Test(unittest.TestCase):
 
     def test_other_direction(self):
         self.put('cmdline', b'android_slotsufix=_a')
+        self.env['KILN_BOOT'] = self.d + '/parts/boot_a'
+        self.sh_tool('u1-os', 'confirm')
         rc, out = self.run_it('install', self.bin())
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.get('parts/system_b')[:4], b'hsqs')
@@ -219,7 +238,7 @@ class Test(unittest.TestCase):
                 self.refused('refused', self.d + '/f.bin')
 
     def test_refusals(self):
-        self.refused("Kiln OS's file", self.bin(boot=boot_img(b'Kiln OS 1.0')))
+        self.refused('for another printer', self.bin(boot=boot_img(b'Kiln OS 1.0')))
         bad = bytearray(self.new['boot'])
         bad[-1] ^= 1            # the .bin's sums are right, the kernel's hash isn't
         self.refused('would not start', self.bin(boot=bytes(bad)))
@@ -286,6 +305,211 @@ class Test(unittest.TestCase):
         self.assertEqual(self.slots(), ([0, 0, 0], [15, 0, 1]))
         self.assertEqual(slot('written', '7'), 0)
         self.assertEqual(self.slots(), ([15, 7, 0], [14, 0, 1]))
+
+
+    # ------------------------------------------------ Kiln OS's own systems
+
+    def kiln_bin(self, kernel=None):
+        os.makedirs(self.d + '/sys/etc/kiln', exist_ok=True)
+        os.makedirs(self.d + '/sys/usr/lib/kiln', exist_ok=True)
+        self.put('sys/etc/kiln/device.json', b'{"id": "snapmakeru1"}')
+        self.put('sys/usr/lib/kiln/u1-boot.sh', b'x')
+        self.kernel = kernel or boot_img(b'Kiln OS')
+        return self.bin(boot=self.kernel)
+
+    def state(self):
+        rc, out = self.sh_tool('u1-os', 'show')
+        self.assertEqual(rc, 0, out)
+        return dict(l.split('=') for l in out.splitlines())
+
+    def pick(self, good):
+        """one run of the picker; good: the systems that mount"""
+        text = ('. "%s"\nu1_boot_init || exit 9\n'
+                'usable() { case "%s" in *$1*) return 0 ;; esac; return 1; }\n'
+                'pick >/dev/null; echo $what; [ $what != other ] || avb_other || echo stuck\n'
+                % (LIB, good))
+        r = subprocess.run(['sh', '-c', text], env=self.env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return r.stdout.strip()
+
+    def good_images(self):
+        good = 'r'
+        for n in '12':
+            try:
+                img, want = self.get('os/%s.img' % n), self.get('os/%s.sha256' % n)
+            except FileNotFoundError:
+                continue
+            if hashlib.sha256(img).hexdigest().encode() == want.strip():
+                good += n
+        return good
+
+    def uboot(self, kernels):
+        """what U-Boot does until a kernel starts: the slot"""
+        for _ in range(20):
+            s = [list(x) for x in self.slots()]
+            can = [i for i in (0, 1) if s[i][0] and (s[i][2] or s[i][1])]
+            self.assertTrue(can, 'no slot starts')
+            i = max(can, key=lambda i: (s[i][0], -i))
+            if not s[i][2]:
+                s[i][1] -= 1
+                raw = ab(s[0], s[1], self.get('parts/misc')[2048 + 16])[2048:2080]
+                misc = bytearray(self.get('parts/misc'))
+                misc[2048:2080] = raw
+                self.put('parts/misc', misc)
+            img = self.get('parts/boot_' + 'ab'[i])
+            if any(img.startswith(k) for k in kernels):
+                return 'ab'[i]
+        self.fail('U-Boot never gets a kernel')
+
+    def test_kiln_install(self):
+        before = self.all()
+        rc, out = self.run_it('install', self.kiln_bin())
+        self.assertEqual(rc, 0, out)
+        after = self.all()
+        self.assertEqual({n for n in after if after[n] != before[n]}, {'misc', 'boot_b'})
+        self.assertEqual(after['boot_b'][:len(self.kernel)], self.kernel)
+        self.assertEqual(self.get('os/1.img'), self.new['system'])
+        self.assertEqual(self.slots(), ([14, 0, 1], [15, 7, 0]))
+        self.assertTrue(os.path.exists(self.d + '/oem/.debug'))
+        self.assertEqual(self.uboot([self.kernel]), 'b')
+        self.assertEqual(self.pick('r1'), '1')
+        self.assertEqual(self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')[0], 0)
+        self.sh_tool('u1-slot', 'confirm')
+        self.assertEqual(self.state()['ORDER'], '1r')
+        # the next one: the other image, the same kernel, no slot on trial
+        self.env['KILN_RUNNING'] = '1'
+        self.new['system'] = b'hsqs' + os.urandom(70000)
+        rc, out = self.run_it('install', self.kiln_bin(self.kernel))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.state()['ORDER'], '21r')
+        self.assertEqual(self.slots()[1], [15, 0, 1])
+        self.assertEqual(self.pick('r12'), '2')
+        # it doesn't work: the health check says so
+        self.assertEqual(self.sh_tool('u1-os', 'failed', KILN_RUNNING='2')[0], 0)
+        self.assertEqual(self.pick('r12'), '1')
+        self.assertEqual(self.state()['CONFIRMED'], '1')
+        self.assertNotEqual(self.sh_tool('u1-os', 'failed')[0], 0)
+
+    def test_kiln_refusals(self):
+        self.put('parts/misc', self.get('parts/misc').replace(
+            ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([0, 0, 0], [15, 0, 1])[2048:2080]))
+        self.refused('no working system', self.kiln_bin())
+        self.assertEqual(os.listdir(self.d + '/os'), [])
+        self.put('sys/etc/kiln/device.json', b'{"id": "ad5x"}')
+        self.refused('for another printer', self.d + '/f.bin')
+
+    def test_picker(self):
+        slot = self.sh_tool
+        self.put('os/1.img', b'1')
+        self.put('os/2.img', b'2')
+        slot('u1-os', 'use', '1')
+        slot('u1-os', 'use', '2', KILN_RUNNING='1')
+        self.assertEqual(self.state()['ORDER'], '21r')
+        # starts that never finish: 3 of the new one, 5 of each before it
+        self.assertEqual([self.pick('12r') for _ in range(14)],
+                         ['2'] * 3 + ['1'] * 5 + ['r'] * 5 + ['other'])
+        self.assertEqual(self.slots(), ([14, 0, 1], [0, 0, 0]))
+
+    def test_picker_quick_power_cycles(self):
+        self.put('os/1.img', b'1')
+        self.sh_tool('u1-os', 'use', '1')
+        self.pick('1r')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        for _ in range(10):
+            self.assertEqual([self.pick('1r') for _ in range(4)], ['1'] * 4)
+            self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+
+    def test_picker_data_needs_repair(self):
+        self.put('os/1.img', b'1')
+        self.sh_tool('u1-os', 'use', '1')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        self.env['NODATA'] = '1'
+        self.assertEqual(self.pick('r'), 'r')
+        self.sh_tool('u1-os', 'confirm')
+        del self.env['NODATA']
+        self.assertEqual(self.pick('1r'), '1')
+        # for good: it ends, in Snapmaker's slot when nothing works
+        self.env['NODATA'] = '1'
+        got = [self.pick('r') for _ in range(12)]
+        self.assertEqual(got[0], 'r')
+        self.assertIn('other', got)
+
+    def test_picker_missing(self):
+        self.put('os/1.img', b'1')
+        self.sh_tool('u1-os', 'use', '1')
+        self.assertEqual(self.pick('r'), 'r')
+        # no state at all, and a damaged one: the recovery
+        for data in bytes(512), b'KILN1 1r 0 1 0 00000000 00000000\n', os.urandom(512):
+            misc = bytearray(self.get('parts/misc').ljust(4 << 20, b'\0'))
+            misc[2 << 20:(2 << 20) + 512] = data.ljust(512, b'\0')
+            self.put('parts/misc', misc)
+            self.assertEqual(self.pick('1r'), 'r')
+
+    def test_picker_no_other_slot(self):
+        self.put('parts/misc', self.get('parts/misc').replace(
+            ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([0, 0, 0], [15, 0, 1])[2048:2080]))
+        self.assertEqual(self.pick('').split(), ['other', 'stuck'])
+        self.assertEqual(self.slots(), ([0, 0, 0], [15, 0, 1]))
+
+    def test_firmware_file_installed_from_outside(self):
+        """Snapmaker's updater put Kiln OS's file in the slot again: that one
+        starts, not an older system on the data partition"""
+        self.put('os/1.img', b'1')
+        self.sh_tool('u1-os', 'use', '1')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        misc = bytearray(self.get('parts/misc'))
+        misc[2048:2080] = ab([14, 0, 1], [15, 6, 0])[2048:2080]
+        self.put('parts/misc', misc)
+        self.assertEqual(self.pick('1r'), 'r')
+        self.assertEqual(self.state()['ORDER'], 'r')
+        self.sh_tool('u1-os', 'use', '1')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        self.sh_tool('u1-slot', 'confirm')
+        self.assertEqual(self.pick('1r'), '1')
+        self.put('parts/boot_b', boot_img(b'Kiln OS, another'))
+        self.assertEqual(self.pick('1r'), 'r')
+
+    def test_kiln_power_cut(self):
+        """killed at each write and before each tool runs: U-Boot always gets
+        a whole kernel, the picker a whole system"""
+        old = boot_img(b'Kiln OS old').ljust(SIZES['boot'], b'\xaa')
+        self.put('parts/boot_b', old)
+        self.sh_tool('u1-os', 'confirm')
+        f, before = self.kiln_bin(), self.all()
+        self.put('cut.py', (
+            "import os,runpy,subprocess,sys\nn=int(sys.argv.pop(1)); w=os.write; run=subprocess.run\n"
+            "def step():\n global n\n n-=1\n return n<0\n"
+            "def write(fd,b):\n"
+            " if step():\n  w(fd,bytes(b)[:len(b)//2]); os._exit(77)\n return w(fd,b)\n"
+            "def srun(*a,**k):\n if step(): os._exit(77)\n return run(*a,**k)\n"
+            "os.write=write; subprocess.run=srun\nsys.argv=sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0],run_name='__main__')\n").encode())
+        cuts, seen = 0, set()
+        while True:
+            for n, data in before.items():
+                self.put('parts/' + n, data)
+            for n in os.listdir(self.d + '/os'):
+                os.unlink(self.d + '/os/' + n)
+            r = subprocess.run([sys.executable, self.d + '/cut.py', str(cuts), BIN + '/u1-update',
+                                'install', f], env=self.env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+            stock = before['boot_a']
+            got = self.uboot([old, self.kernel, stock])
+            if got == 'b':
+                what = self.pick(self.good_images())
+                self.assertIn(what, ('r', '1'))
+                self.assertIn(what, self.good_images())
+                got += what
+            seen.add(got)
+            if r.returncode == 0:
+                break
+            self.assertEqual(r.returncode, 77, r.stdout)
+            cuts += 1
+        self.assertEqual(got, 'b1')
+        # only the cut inside the kernel itself ends in Snapmaker's slot
+        self.assertEqual(seen, {'a', 'br', 'b1'})
+        self.assertGreater(cuts, 10)
 
 
 if __name__ == '__main__':

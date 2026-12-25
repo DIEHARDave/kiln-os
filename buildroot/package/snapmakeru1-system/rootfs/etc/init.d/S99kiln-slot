@@ -5,41 +5,48 @@
 # U-Boot reads (u1-slot): a slot that isn't marked successful has a number of
 # tries, and each start takes one.
 #
-# start: a slot not confirmed yet is on trial after an install. It counts as
-#   working when /usr/libexec/kiln/printer-health says so (health.conf
-#   CONFIRM=printer-stack): Moonraker and Klipper answer. If they don't, the
-#   printer reboots into the other slot. A confirmed slot is marked again, as
-#   Snapmaker's system does at every start, and printer-health only watches.
-# confirm: this slot works (printer-health's CONFIRM_CMD).
+# Inside the slot, the boot picker's state (u1-os) says which of Kiln OS's
+# own systems runs and whether that one is on trial.
+#
+# start: a slot or a system not confirmed yet is on trial after an install.
+#   It counts as working when /usr/libexec/kiln/printer-health says so
+#   (health.conf CONFIRM=printer-stack): Moonraker and Klipper answer. If
+#   they don't, the printer reboots into the system before it, or into the
+#   other slot. A confirmed one is marked again, as Snapmaker's system does
+#   at every start, and printer-health only watches.
+# confirm: this start works (printer-health's CONFIRM_CMD).
 # failed MESSAGE: it doesn't (FAIL_CMD, just before the reboot): kept in
-#   /data/ad5x/health/log, and U-Boot takes the other slot if that one works.
+#   /data/ad5x/health/log. A new system: the one before it starts. A new
+#   kernel, or nothing to go back to: U-Boot takes the other slot if that
+#   one works.
 umask 022
 HEALTH=/usr/libexec/kiln/printer-health
+confirm() { u1-os confirm; u1-slot confirm && touch /run/kiln-booted; }
 
 case "$1" in
 start)
 	st=$(u1-slot show) || { echo "kiln-slot: no slot state"; touch /run/kiln-booted; exit 0; }
-	if echo "$st" | grep -q '^TRY='; then
+	if printf '%s\n' "$st" "$(u1-os show)" | grep -qE '^(TRY=|CONFIRMED=0)'; then
 		if grep -qx 'CONFIRM=printer-stack' /etc/kiln/health.conf; then
 			echo "kiln-slot: $(echo "$st" | sed -n 's/^RUNNING=/slot /p') on trial: printer-health checks it"
 			setsid $HEALTH try </dev/null >/dev/null 2>&1 &
 		else
-			u1-slot confirm && touch /run/kiln-booted
+			confirm
 		fi
 	else
-		u1-slot confirm && touch /run/kiln-booted
+		confirm
 		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
 	fi
 	;;
 confirm)
-	u1-slot confirm && touch /run/kiln-booted
+	confirm
 	;;
 failed)
 	shift
 	mkdir -p /data/ad5x/health
 	echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $(sed -n 's/^VERSION=//p' /etc/kiln-version 2>/dev/null): $*" >> /data/ad5x/health/log
 	echo "kiln-slot: $*" > /dev/kmsg 2>/dev/null
-	u1-slot failed
+	u1-os failed || u1-slot failed
 	sync
 	;;
 esac

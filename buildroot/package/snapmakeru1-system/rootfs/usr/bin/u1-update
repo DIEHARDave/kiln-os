@@ -4,13 +4,13 @@
 
   u1-update check FILE              read the file and test it; writes nothing
   u1-update install FILE [--reboot] [--no-print-check]
-                                    write its system to the slot that isn't
-                                    running, and start that slot next
+                                    install it, and start it next
 
-This is the way back to Snapmaker's system. It does what the printer's own
-updater does, with one difference: the boards' firmware is left alone.
-Snapmaker's system compares the boards with its own copy at every start and
-flashes the ones that differ, so a file is only taken if its system does that.
+Snapmaker's file goes into the slot that isn't running: the way back to stock.
+It does what the printer's own updater does, with one difference: the boards'
+firmware is left alone. Snapmaker's system compares the boards with its own
+copy at every start and flashes the ones that differ, so a file is only taken
+if its system does that.
 
 In this order, so that the power can go at any point and the running system
 still starts:
@@ -22,15 +22,21 @@ still starts:
   4. the slot is marked to start next, with 7 tries. If none of them gets to
      the end of start-up, U-Boot takes this slot again.
 
-Kiln OS's own .bin is refused for now: it would replace Snapmaker's system,
-the one to fall back on.
+Kiln OS's file never touches the other slot. Its system becomes image 1 or 2 on
+the data partition, the one that isn't running, and starts on trial; the
+system running now, then the recovery, are what the boot picker falls back to
+(/usr/lib/kiln/u1-boot.sh). The kernel is shared: when the file has another
+one, it is written over the running slot's, with that slot on trial. If the
+power goes in that moment, or the kernel doesn't start, U-Boot takes the other
+slot after a few tries. Without a working system there, it is refused.
 
 Nothing in a .bin is signed. The tests find damage, not forgery.
 
 Exit: 0 done, 1 failed, 2 wrong use, 3 refused (the last line says why).
 KILN_PARTS (a folder of files named as the partitions), KILN_OEM, KILN_SLOT,
-KILN_MOONRAKER, KILN_MOUNT, KILN_UMOUNT, KILN_REBOOT and KILN_RUN replace the
-partitions and programs (tools/test_u1_update.py).
+KILN_OS, KILN_OS_DIR, KILN_DEVICE_JSON, KILN_MOONRAKER, KILN_MOUNT, KILN_UMOUNT,
+KILN_REBOOT and KILN_RUN replace the partitions, files and programs
+(tools/test_u1_update.py).
 """
 import fcntl
 import glob
@@ -44,11 +50,16 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import zlib
 
 ENV = os.environ.get
 PARTS = ENV('KILN_PARTS')
 OEM = ENV('KILN_OEM', '/oem')
 SLOT = ENV('KILN_SLOT', '/usr/bin/u1-slot')
+OS_TOOL = ENV('KILN_OS', '/usr/bin/u1-os')
+OS_DIR = ENV('KILN_OS_DIR', '/userdata/kiln/os')
+DEVICE_JSON = ENV('KILN_DEVICE_JSON', '/etc/kiln/device.json')
+SPARE = 200 << 20       # left free on the data partition
 MOONRAKER = ENV('KILN_MOONRAKER', 'http://127.0.0.1:7125')
 MOUNT = ENV('KILN_MOUNT', 'mount')
 UMOUNT = ENV('KILN_UMOUNT', 'umount')
@@ -101,6 +112,7 @@ class Part:
 class Bin:
     def __init__(self, path):
         self.path = path
+        self.kiln = False
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         except OSError as e:
@@ -292,16 +304,31 @@ def partition(name):
     raise Failed('no partition %s' % name)
 
 
-def slot(*args):
-    r = subprocess.run([SLOT, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       text=True)
+def tool(*args):
+    r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if r.returncode:
-        raise Failed(r.stdout.strip() or 'u1-slot %s: exit %d' % (args[0], r.returncode))
+        raise Failed(r.stdout.strip() or '%s: exit %d' % (' '.join(args), r.returncode))
     return r.stdout
 
 
+def slot(*args):
+    return tool(SLOT, *args)
+
+
+def values(text):
+    return dict(l.split('=', 1) for l in text.splitlines() if '=' in l)
+
+
+def running_system():
+    """1, 2 or r; only from a system that is confirmed"""
+    v = values(tool(OS_TOOL, 'show'))
+    if v['TRIAL'] == '1' or v['ORDER'][0] == v['RUNNING'] and v['CONFIRMED'] != '1':
+        raise Refused('this system has not finished starting: try again in a few minutes')
+    return v['RUNNING']
+
+
 def other_slot():
-    v = dict(l.split('=', 1) for l in slot('show').splitlines() if '=' in l)
+    v = values(slot('show'))
     if v.get('RUNNING') not in ('a', 'b'):
         raise Failed('the running slot is not known')
     if v.get('VALID') != '1' or 'TRY' in v:
@@ -328,9 +355,16 @@ def check_idle():
         raise Refused('the print state is not known (%s)' % state)
 
 
+def device_id(text):
+    try:
+        return json.loads(text).get('id')
+    except ValueError:
+        return None
+
+
 def check_system(b, part):
-    """Read the file's system image where it is in the file: is it
-    Snapmaker's, and does it see to the boards' firmware itself?"""
+    """Read the file's system image where it is in the file. Kiln OS's: for
+    this printer? Snapmaker's: does it see to the boards' firmware itself?"""
     if b.read(part.start, 4) != b'hsqs':
         raise Refused('the system image is not a squashfs')
     d = tempfile.mkdtemp(prefix='u1-update.', dir=RUN)
@@ -346,6 +380,14 @@ def check_system(b, part):
                         return f.read()
                 except OSError:
                     return ''
+            if b.kiln:
+                with open(DEVICE_JSON) as f:
+                    mine = device_id(f.read())
+                if not mine or device_id(text('etc/kiln/device.json')) != mine:
+                    raise Refused('this Kiln OS file is for another printer')
+                if not text('usr/lib/kiln/u1-boot.sh'):
+                    raise Refused('this Kiln OS is older than the boot picker: not supported')
+                return
             has = text('home/lava/firmware_MCU/VERSION').split('\n')[0].strip()
             if 'check-restore' not in text('etc/init.d/S60klipper') or not has:
                 raise Refused("this system does not update the boards' firmware by itself: "
@@ -408,12 +450,12 @@ def digest(path, size):
     return h.hexdigest()
 
 
-def write_part(b, part, path):
-    if digest(path, part.size) == part.sha256:
+def write_part(b, part, path, new_file=False, name=None):
+    if not new_file and digest(path, part.size) == part.sha256:
         say('%s: already the same' % part.name)
         return
-    say('%s: writing %.1f MB' % (part.name, part.size / 1e6))
-    fd = os.open(path, os.O_WRONLY)
+    say('%s: writing %.1f MB' % (name or part.name, part.size / 1e6))
+    fd = os.open(path, os.O_WRONLY | (os.O_CREAT | os.O_TRUNC if new_file else 0), 0o644)
     try:
         b.f.seek(part.start)
         left, synced = part.size, 0
@@ -432,8 +474,70 @@ def write_part(b, part, path):
     finally:
         os.close(fd)
     if digest(path, part.size) != part.sha256:
-        raise Failed('%s did not read back as written: the slot stays empty, '
-                     'this system keeps running' % part.name)
+        raise Failed('%s did not read back as written: this system stays' % part.name)
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_kernel(b, part, path):
+    """Over the running slot's. The picker's state first, then the slot on
+    trial, then the partition: at each step something starts."""
+    if digest(path, part.size) == part.sha256:
+        say('kernel: already the same')
+        return
+    with open(path, 'rb') as f:
+        old = f.read()
+    tool(OS_TOOL, 'kernel', '%08x' % zlib.crc32(b.read(part.start, 2048)))
+    slot('trial', str(TRIES))
+    try:
+        write_part(b, part, path)
+    except (Failed, OSError):
+        say('putting the old kernel back')
+        with open(path, 'r+b') as f:
+            f.write(old)
+            f.flush()
+            os.fsync(f.fileno())
+        if digest(path, len(old)) == hashlib.sha256(old).hexdigest():
+            slot('confirm')
+            tool(OS_TOOL, 'confirm')
+        raise
+
+
+def install_kiln(b, wanted, target):
+    new = '2' if running_system() == '1' else '1'
+    kernel, system = wanted[1], wanted[2]
+    path = os.path.join(OS_DIR, new + '.img')
+    sums = os.path.join(OS_DIR, new + '.sha256')
+    os.makedirs(OS_DIR, exist_ok=True)
+    if os.path.exists(path + '.new'):       # an install the power cut short
+        os.unlink(path + '.new')
+    st = os.statvfs(OS_DIR)
+    if st.f_bavail * st.f_frsize < system.size + SPARE:
+        raise Refused('not enough free space: %d MB needed'
+                      % ((system.size + SPARE) // 1000000))
+    kernel_path = partition(kernel.name)[0]
+    # "priority 15 tries 0 successful 1"
+    v = values(slot('show'))['SLOT_' + target.upper()].split()
+    if (v[1] == '0' or v[5] != '1') and digest(kernel_path, kernel.size) != kernel.sha256:
+        raise Refused('the file has another kernel, and slot %s has no working system '
+                      'to fall back on' % target)
+    write_part(b, system, path + '.new', new_file=True, name='system ' + new)
+    with open(sums + '.new', 'w') as f:
+        f.write(system.sha256 + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + '.new', path)
+    os.replace(sums + '.new', sums)
+    sync_dir(OS_DIR)
+    write_kernel(b, kernel, kernel_path)
+    tool(OS_TOOL, 'use', new)
+    say('Kiln OS %s is system %s and starts next' % (b.version, new))
 
 
 ###########################################################################
@@ -441,6 +545,11 @@ def write_part(b, part, path):
 def check(path, target):
     b = Bin(path)
     say('version %s, built %s' % (b.version, b.date))
+    p = b.parts.get('boot_' + target)
+    if p and p.size:
+        b.kiln = b.fit(p).get('description', b'').startswith(b'Kiln OS')
+    if b.kiln:              # stays in the running slot
+        target = 'b' if target == 'a' else 'a'
     wanted = []
     for name in WRITTEN:
         p = b.parts.get('%s_%s' % (name, target))
@@ -452,10 +561,7 @@ def check(path, target):
         wanted.append(p)
     say('testing the file')
     b.verify(wanted)
-    fit = b.check_fit(wanted[1])
-    if fit.get('description', b'').startswith(b'Kiln OS'):
-        raise Refused("this is Kiln OS's file: it would replace Snapmaker's system in slot %s"
-                      % target)
+    b.check_fit(wanted[1])
     check_system(b, wanted[2])
     say('the file is good')
     return b, wanted
@@ -468,6 +574,7 @@ def install(path, reboot, print_check):
     except OSError:
         raise Refused('an update is running already')
     target = other_slot()
+    running_system()
     if print_check:
         check_idle()
     b, wanted = check(path, target)
@@ -476,13 +583,16 @@ def install(path, reboot, print_check):
     # a file just copied may be in memory only: after a power cut in the next
     # step it is needed again
     os.fsync(b.f.fileno())
-    clear_oem()
-    slot('clear-other')
-    for p in wanted:
-        write_part(b, p, partition(p.name)[0])
-    slot('written', str(TRIES))
+    if b.kiln:
+        install_kiln(b, wanted, target)
+    else:
+        clear_oem()
+        slot('clear-other')
+        for p in wanted:
+            write_part(b, p, partition(p.name)[0])
+        slot('written', str(TRIES))
+        say('%s is in slot %s and starts next' % (b.version, target))
     os.sync()
-    say('%s is in slot %s and starts next' % (b.version, target))
     if reboot:
         say('restarting')
         subprocess.run([REBOOT])
