@@ -23,7 +23,9 @@ start)
 	export_pin 103 low
 	export_pin 109 in
 	export_pin 11 low
-	sleep 0.3
+	# off for 2 s: on early heads a quick off and on of their 5 V supply
+	# raised it to 24 V (Snapmaker's systemUpgrade.sh)
+	sleep 2
 	lava_io set MAIN_USB_HUB_RESET=1 MAIN_MCU_POWER=1 HEAD_MCU_POWER=1 USB_CAM_POWER=1 &&
 		echo "u1-io: boards powered"
 	;;
