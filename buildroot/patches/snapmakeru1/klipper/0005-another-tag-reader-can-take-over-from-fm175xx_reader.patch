@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] another tag reader can take over from fm175xx_reader
+
+[fm175xx_reader] enabled: False leaves the two reader chips and their pins
+alone, for a plugin that reads the tags itself (LaneTag for Klipper: other
+makers' tags). filament_detect then only marks a slot as "detecting", and
+the plugin gives it the spool with the webhook filament_detect/set.
+With the printer's own reader on, nothing changes.
+
+---
+
+--- a/klippy/extras/filament_detect.py
++++ b/klippy/extras/filament_detect.py
+@@ -23,6 +23,29 @@
+     'startup_stay': False
+ }
+ 
++# What another tag reader may say about a slot's spool ("info" of
++# filament_detect/set): the fields of FILAMENT_INFO_STRUCT it can set
++FILAMENT_DT_SET_CARD = {
++    'CARD_UID': lambda v: [int(b) & 0xFF for b in v],
++    'CARD_TYPE': str,
++}
++FILAMENT_DT_SET_FILAMENT = {
++    'VENDOR': str,
++    'MAIN_TYPE': str,
++    'SUB_TYPE': str,
++    'HOTEND_MIN_TEMP': int,
++    'HOTEND_MAX_TEMP': int,
++    'BED_TEMP': int,
++    'ALPHA': lambda v: int(v) & 0xFF,
++    'RGB_1': lambda v: int(v) & 0xFFFFFF,
++    'RGB_2': lambda v: int(v) & 0xFFFFFF,
++    'RGB_3': lambda v: int(v) & 0xFFFFFF,
++    'RGB_4': lambda v: int(v) & 0xFFFFFF,
++    'RGB_5': lambda v: int(v) & 0xFFFFFF,
++    'MULTI_MODE': lambda v: int(v) & 0xFF,
++    'SKU': int,
++}
++
+ class FilamentDetector:
+     def __init__(self, config) -> None:
+         self.printer = config.get_printer()
+@@ -52,6 +75,9 @@
+         gcode.register_command('FILAMENT_DT_SELF_TEST', self.cmd_FILAMENT_DT_SELF_TEST)
+         gcode.register_command('FILAMENT_DT_STARTUP_STAY', self.cmd_FILAMENT_DT_STARTUP_STAY)
+ 
++        self.printer.lookup_object('webhooks').register_endpoint(
++            "filament_detect/set", self._handle_filament_detect_set)
++
+         self.printer.register_event_handler("klippy:ready", self._ready)
+         self.printer.register_event_handler("filament_feed:port", self._feed_port_evt_handle)
+         self.printer.register_event_handler("filament_switch_sensor:runout", self._runout_evt_handle)
+@@ -59,6 +85,10 @@
+     def _ready(self):
+         self.filament_feed_objects = self.printer.lookup_objects('filament_feed')
+         self._fm175xx_reader = self.printer.lookup_object('fm175xx_reader')
++        if not self._fm175xx_reader.enabled:
++            # another reader has the tags: it sees a slot in state
++            # "detecting" and answers with filament_detect/set
++            self._fm175xx_reader = None
+         if (self._fm175xx_reader is not None):
+             self._fm175xx_reader.register_cb_2_card_info_deal(self._fm175xx_card_info_deal_callback)
+ 
+@@ -168,8 +198,8 @@
+         if channel < 0 or channel >= self._channel_nums:
+             return
+ 
++        self._state[channel] = FILAMENT_DT_STATE_DETECTING
+         if self._fm175xx_reader is not None:
+-            self._state[channel] = FILAMENT_DT_STATE_DETECTING
+             self._fm175xx_reader.request_read_card_info(channel)
+ 
+     def request_clear_filament_info(self, channel):
+@@ -179,6 +209,10 @@
+         if self._fm175xx_reader is not None:
+             self._state[channel] = FILAMENT_DT_STATE_DETECTING
+             self._fm175xx_reader.request_clear_card_info(channel)
++        else:
++            self._state[channel] = FILAMENT_DT_STATE_IDLE
++            self._filament_info_update(
++                channel, dict(filament_protocol.FILAMENT_INFO_STRUCT), True)
+ 
+     def get_a_filament_info(self, channel):
+         error = FILAMENT_DT_ERR
+@@ -192,6 +226,53 @@
+ 
+         return error, info
+ 
++    def _filament_info_from(self, given):
++        # a slot's info from another reader's fields; (info, has filament)
++        unknown = sorted(set(given) - set(FILAMENT_DT_SET_CARD)
++                         - set(FILAMENT_DT_SET_FILAMENT))
++        if unknown:
++            raise ValueError("unknown fields: %s" % (', '.join(unknown)))
++        info = dict(filament_protocol.FILAMENT_INFO_STRUCT)
++        for fields in (FILAMENT_DT_SET_CARD, FILAMENT_DT_SET_FILAMENT):
++            for name in fields:
++                if name in given:
++                    try:
++                        info[name] = fields[name](given[name])
++                    except (TypeError, ValueError):
++                        raise ValueError("%s: not a value for it: %r"
++                                         % (name, given[name]))
++        info['ARGB_COLOR'] = info['ALPHA'] << 24 | info['RGB_1']
++        info['COLOR_NUMS'] = 1 + sum(
++            1 for n in range(2, 6) if 'RGB_%d' % n in given)
++        filament = any(name in given for name in FILAMENT_DT_SET_FILAMENT)
++        info['OFFICIAL'] = filament
++        return info, filament
++
++    # Webhook filament_detect/set {"channel": 0-3, "info": {...}}: the spool
++    # in a slot, from another tag reader. Without filament fields: a tag
++    # that says nothing about it, or (no info) no tag
++    def _handle_filament_detect_set(self, web_request):
++        try:
++            channel = web_request.get_int('channel')
++            if channel < 0 or channel >= self._channel_nums:
++                raise ValueError("channel[%d] is out of range[0, %d]"
++                                 % (channel, self._channel_nums - 1))
++            info, filament = self._filament_info_from(
++                web_request.get_dict('info', {}))
++        except (ValueError, self.printer.command_error) as e:
++            web_request.set_error(web_request.error(str(e)))
++            return
++
++        self._state[channel] = FILAMENT_DT_STATE_IDLE
++        if filament:
++            # is_clear: written over whatever the slot had
++            self._filament_info_update(channel, info, True)
++        else:
++            # the slot's filament stays, as when the printer's own
++            # reader finds none
++            self._filament_info[channel] = info
++        web_request.send({'state': 'success'})
++
+     def get_all_filament_info(self):
+         return self._filament_info
+ 
+@@ -251,6 +332,9 @@
+             msg = ("channel[%d] is out of range[0, %d]" % (channel, self._channel_nums - 1))
+             raise gcmd.error(msg)
+ 
++        if self._fm175xx_reader is None:
++            raise gcmd.error("The printer's own tag reader is off")
++
+         self._state[channel] = FILAMENT_DT_STATE_SELF_TESTING
+         finish = False
+         test_times = 0
+--- a/klippy/extras/fm175xx_reader.py
++++ b/klippy/extras/fm175xx_reader.py
+@@ -296,6 +296,13 @@
+         self._hkdf_key_a = None
+         self._hkdf_key_b = None
+ 
++        # Off: the chips and their pins are left to another tag reader
++        # (a plugin), which gives filament_detect the spools itself
++        # (its "filament_detect/set")
++        self.enabled = config.getboolean('enabled', True)
++        if not self.enabled:
++            return
++
+         # SPI Commu
+         self.__spi = spidev.SpiDev()
+ 
