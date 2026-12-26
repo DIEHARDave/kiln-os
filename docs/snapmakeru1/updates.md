@@ -91,6 +91,11 @@ Kiln OS's firmware on a board whatever it has. To turn the check off:
 
 ## Back to Snapmaker's system
 
+On the screen: Settings > System > Return to Snapmaker firmware (with Advanced
+settings on). It starts the firmware in the other slot, Snapmaker's or PAXX's,
+and writes to neither system. PAXX keeps its settings and what was installed
+on it. The same as root is below.
+
 - For one start, or to stay: `u1-slot other`, then `reboot`. Snapmaker's
   system in the other slot starts, and flashes the boards if it needs to.
   Installing Kiln OS made it forget the changes made to it: a PAXX system

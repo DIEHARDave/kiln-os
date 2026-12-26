@@ -468,8 +468,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   (`board/common/post-build.sh`) makes `/usr/lib/kiln/device/root-agent`,
   and the agent's gate (`lib/printer.sh` `kiln_root_agent`) runs the
   device mode where it finds it: one loop that answers only
-  `plugin-request`, `restart-moonraker`, `install` and `boot-recovery`,
-  with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
+  `plugin-request`, `restart-moonraker`, `install`, `boot-recovery` and
+  `return-stock`, with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
   recovery, IFS, screen, memory, web interface or kiln-host requests, and
   no Rust agent.
   Without the marker the agent does nothing on another printer, as before.
@@ -512,6 +512,11 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   boot loader reads (exit 0, then the agent reboots; 3 refused, its last
   line the reason; anything else failed). An image without the file
   answers `not_available`. The Neptune 4 Max's starts its recovery once.
+
+- `return-stock` (Moonraker's `POST /machine/kiln_os/return_stock`,
+  offered where the device's feature `os.return_stock` is true): the same
+  with `/usr/lib/kiln/device/return-stock --no-reboot`. The Snapmaker U1's
+  starts Snapmaker's firmware in the other slot.
 
 Today: the Neptune 4 Max (`docs/neptune4max/updates.md`), the Snapmaker U1
 (`docs/snapmakeru1/updates.md`) and the Creator 5 (plugins only: its

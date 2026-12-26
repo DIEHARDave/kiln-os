@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Sat, 26 Dec 2026 08:00:00 +0000
+Subject: [PATCH] settings: Return to Snapmaker firmware on the U1
+
+The Snapmaker U1 has no recovery OS that puts the vendor firmware back: it
+is still in the other slot, and machine.kiln_os.return_stock starts that
+one. The row and its confirmation say so. Strings in en and ru.
+
+Upstream: not applicable (Kiln OS specific)
+
+---
+
+diff --git a/src/ui/ui_settings_kiln_recovery.cpp b/src/ui/ui_settings_kiln_recovery.cpp
+index 88cf35cd9f..9f49ad0e64 100644
+--- a/src/ui/ui_settings_kiln_recovery.cpp
++++ b/src/ui/ui_settings_kiln_recovery.cpp
+@@ -160,10 +160,10 @@ void confirm_and_request() {
+ }
+ 
+ void confirm_and_request_return_stock() {
+-    confirm_then(row().return_stock(), lv_tr("Return to Flashforge firmware?"),
+-                 lv_tr("The printer restarts into the recovery OS. There, check what it found and "
+-                       "tap Return to Flashforge to start. Nothing is changed before that tap."),
+-                 &request_return_stock, lv_tr("Can't return to Flashforge firmware: {}"));
++    confirm_then(row().return_stock(), lv_tr("Return to Snapmaker firmware?"),
++                 lv_tr("The printer restarts with the Snapmaker firmware in its other slot. Your "
++                       "print files stay. To come back, install Kiln OS again with Local Update."),
++                 &request_return_stock, lv_tr("Can't return to Snapmaker firmware: {}"));
+ }
+ 
+ RecoveryRow::~RecoveryRow() {
+diff --git a/translations/en.yml b/translations/en.yml
+index 3aa1903592..28efb9e811 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7512,7 +7512,7 @@ translations:
+   'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
+   'Can''t boot into recovery: {}': 'Can''t boot into recovery: {}'
+   'Can''t calibrate now': 'Can''t calibrate now'
+-  'Can''t return to Flashforge firmware: {}': 'Can''t return to Flashforge firmware: {}'
++  'Can''t return to Snapmaker firmware: {}': 'Can''t return to Snapmaker firmware: {}'
+   'Change the nozzle size to {}?': 'Change the nozzle size to {}?'
+   'Changing filament': 'Changing filament'
+   'Changing the nozzle size... Klipper will restart.': 'Changing the nozzle size... Klipper will restart.'
+@@ -7622,12 +7622,12 @@ translations:
+   'Purge box': 'Purge box'
+   'Remove {}?': 'Remove {}?'
+   'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)'
+-  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Restart into the recovery OS to put Flashforge''s own firmware back'
++  'Restart with the Snapmaker firmware in the other slot': 'Restart with the Snapmaker firmware in the other slot'
+   'Restarting into the recovery OS...': 'Restarting into the recovery OS...'
+   'Retracting filament': 'Retracting filament'
+   'Retracting {}': 'Retracting {}'
+-  'Return to Flashforge firmware': 'Return to Flashforge firmware'
+-  'Return to Flashforge firmware?': 'Return to Flashforge firmware?'
++  'Return to Snapmaker firmware': 'Return to Snapmaker firmware'
++  'Return to Snapmaker firmware?': 'Return to Snapmaker firmware?'
+   'Run Again': 'Run Again'
+   'Run Setup Wizard': 'Run Setup Wizard'
+   'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)': 'Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn''t need retuning.)'
+@@ -7671,7 +7671,7 @@ translations:
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.'
+   'The nozzle size can''t change during a print': 'The nozzle size can''t change during a print'
+   'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.'
+-  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.'
++  'The printer restarts with the Snapmaker firmware in its other slot. Your print files stay. To come back, install Kiln OS again with Local Update.': 'The printer restarts with the Snapmaker firmware in its other slot. Your print files stay. To come back, install Kiln OS again with Local Update.'
+   'The results of the tuning so far. Check them, then Save.': 'The results of the tuning so far. Check them, then Save.'
+   'The results so far, before Save': 'The results so far, before Save'
+   'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index e16a6e31e6..6dda0b6f2d 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2944,12 +2944,12 @@ translations:
+   'Purge box': 'Лоток для отходов'
+   'Remove {}?': 'Удалить {}?'
+   'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
+-  'Restart into the recovery OS to put Flashforge''s own firmware back': 'Перезапуск в систему восстановления, чтобы вернуть стоковую прошивку Flashforge'
++  'Restart with the Snapmaker firmware in the other slot': 'Перезапуск с прошивкой Snapmaker из второго слота'
+   'Restarting into the recovery OS...': 'Перезапуск в систему восстановления...'
+   'Retracting filament': 'Втягивание филамента'
+   'Retracting {}': 'Втягивание: {}'
+-  'Return to Flashforge firmware': 'Вернуть прошивку Flashforge'
+-  'Return to Flashforge firmware?': 'Вернуть прошивку Flashforge?'
++  'Return to Snapmaker firmware': 'Вернуть прошивку Snapmaker'
++  'Return to Snapmaker firmware?': 'Вернуть прошивку Snapmaker?'
+   IFS driver failure: Неисправность драйвера IFS
+   IFS updates without polling: 'Обновления IFS без опроса'
+   'IFS: loading': "IFS: загрузка"
+@@ -5054,7 +5054,7 @@ translations:
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+   'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
+   'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
+-  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
++  'The printer restarts with the Snapmaker firmware in its other slot. Your print files stay. To come back, install Kiln OS again with Local Update.': 'Принтер перезапустится с прошивкой Snapmaker из второго слота. Файлы печати сохранятся. Чтобы вернуться, снова установите Kiln OS через Local Update.'
+   'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
+   'The results so far, before Save': 'Результаты на данный момент, до сохранения'
+   'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
+@@ -7927,7 +7927,7 @@ translations:
+   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
+   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+   'Can''t calibrate now': 'Сейчас калибровка невозможна'
+-  'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
++  'Can''t return to Snapmaker firmware: {}': 'Не удалось вернуть прошивку Snapmaker: {}'
+   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
+   'Changing the nozzle size... Klipper will restart.': 'Смена размера сопла... Klipper перезапустится.'
+   'Check that every part of the printer answers': 'Проверка, что все узлы принтера отвечают'
+diff --git a/ui_xml/settings_system_overlay.xml b/ui_xml/settings_system_overlay.xml
+index f4ce7dbc5e..b84699e641 100644
+--- a/ui_xml/settings_system_overlay.xml
++++ b/ui_xml/settings_system_overlay.xml
+@@ -142,8 +142,8 @@
+              Flashforge's firmware back; greyed during a print; only where
+              kiln_os lists return_stock (the AD5X) -->
+         <setting_action_row name="row_kiln_return_stock"
+-                            label="Return to Flashforge firmware" icon="undo"
+-                            description="Restart into the recovery OS to put Flashforge's own firmware back"
++                            label="Return to Snapmaker firmware" icon="undo"
++                            description="Restart with the Snapmaker firmware in the other slot"
+                             callback="on_kiln_return_stock_clicked" disabled="print_active">
+           <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
+           <bind_flag_if_eq subject="kiln_return_stock_available" flag="hidden" ref_value="0"/>

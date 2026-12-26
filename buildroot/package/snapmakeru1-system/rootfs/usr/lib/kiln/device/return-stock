@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: Return to Snapmaker firmware (HelixScreen's Settings > System,
+# POST /machine/kiln_os/return_stock). The update agent runs this and then
+# restarts the printer. It starts the system in the other slot; nothing is
+# written to either system. PAXX's keeps its changes (u1-slot other
+# --keep-changes), Snapmaker's starts as after its own update.
+# Exit: 0 set, 3 refused (the last line says why), 1 failed.
+ME=return-stock
+MNT=${KILN_OTHER_MNT:-/run/kiln/other-system}
+
+refuse() { echo "$ME: $*"; exit 3; }
+
+st=$(u1-slot show) || { echo "$ME: the slot state can't be read"; exit 1; }
+case $st in
+*TRY=*) refuse "start-up has not finished yet, try again in a few minutes" ;;
+esac
+case $st in
+*RUNNING=a*) other=b ;;
+*) other=a ;;
+esac
+case $st in
+*"SLOT_$(echo $other | tr ab AB)=priority 0 "*)
+	refuse "there is no firmware in the other slot: install Snapmaker's file with u1-update" ;;
+esac
+
+# whose system is it?
+dev=${KILN_OTHER_DEV:-}
+[ -n "$dev" ] || for u in /sys/class/block/*/uevent; do
+	grep -qx "PARTNAME=system_$other" "$u" && dev=/dev/$(sed -n 's/^DEVNAME=//p' "$u")
+done
+mkdir -p "$MNT"
+mount -t squashfs -o ro,nosuid,nodev "$dev" "$MNT" 2>/dev/null ||
+	refuse "the firmware in the other slot is damaged: install Snapmaker's file with u1-update"
+kiln= keep=
+[ -d "$MNT/etc/kiln" ] && kiln=1
+[ -e "$MNT/etc/init.d/S01aoverlayfs" ] && keep=--keep-changes
+umount "$MNT"
+[ -z "$kiln" ] || refuse "the other slot holds Kiln OS too: install Snapmaker's file with u1-update"
+
+out=$(u1-slot other $keep 2>&1) || {
+	# its changes can't be kept: go back all the same, it then starts as new
+	[ -n "$keep" ] && echo "$out" && out=$(u1-slot other 2>&1)
+} || { echo "$out"; exit 1; }
+echo "$ME: the firmware in slot $other starts next"

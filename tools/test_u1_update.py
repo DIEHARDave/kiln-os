@@ -322,6 +322,38 @@ class Test(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.d + '/oem2')), ['.debug', '.printer_data', 'overlay'])
         self.assertEqual(self.slots(), ([15, 5, 0], [14, 0, 1]))
 
+    def test_return_stock(self):
+        """HelixScreen's Return to Snapmaker firmware: the hook the agent runs"""
+        def hook(**env):
+            r = subprocess.run([LIB.replace('u1-boot.sh', 'device/return-stock'), '--no-reboot'],
+                               env=dict(self.env, PATH=self.d + ':' + BIN + ':' + self.env['PATH'],
+                                        KILN_OTHER_MNT=self.d + '/other', KILN_OTHER_DEV='x',
+                                        KILN_OEM_DIR=self.d + '/oem2', **env),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return r.returncode, r.stdout
+        start = self.get('parts/misc')
+        os.makedirs(self.d + '/oem2/overlay/upper')
+        # Snapmaker's: as after its own update
+        rc, out = hook()
+        self.assertEqual((rc, self.slots()), (0, ([15, 3, 0], [14, 0, 1])), out)
+        self.assertEqual(os.listdir(self.d + '/oem2'), ['overlay'])
+        # PAXX's: with its changes
+        self.put('parts/misc', start)
+        self.put('sys/etc/init.d/S01aoverlayfs', b'')
+        rc, out = hook()
+        self.assertEqual((rc, self.slots()), (0, ([15, 3, 0], [14, 0, 1])), out)
+        self.assertEqual(sorted(os.listdir(self.d + '/oem2')), ['.debug', '.printer_data', 'overlay'])
+        # refused, nothing set: another Kiln OS there, damaged, empty, start not confirmed
+        os.makedirs(self.d + '/sys/etc/kiln')
+        for misc, why in ((start, 'holds Kiln OS too'), (start, 'is damaged'),
+                          (ab([0, 0, 0], [15, 0, 1]), 'no firmware in the other slot'),
+                          (ab([14, 0, 1], [15, 2, 0]), 'has not finished')):
+            if 'damaged' in why:
+                self.tool('mount', 'exit 32')
+            self.put('parts/misc', misc)
+            rc, out = hook()
+            self.assertEqual((rc, why in out), (3, True), out)
+            self.assertEqual(self.get('parts/misc'), misc)
 
     # ------------------------------------------------ Kiln OS's own systems
 
