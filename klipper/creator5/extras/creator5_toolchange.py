@@ -37,6 +37,15 @@
 #   someone presses its button. Shown once the switches have reported
 #   after a start, and by the G28 guard (probe-common.cfg) when it refuses.
 #
+# - provides TOOL_DOCK_LOOK T=<n> [GAP=20] [SPEED=5]: the empty carriage
+#   goes in front of dock n and stops GAP mm short of it, for someone to
+#   check that they line up; TOOL_DOCK_LOOK OUT=1 brings it back out;
+# - provides TOOL_DOCK_SHIFT [X= Y=] [SAVE=1]: one correction added to every
+#   dock position (save_variables dock_shift). The docks stay put, but the
+#   home switches read differently once the carriage was taken off and put
+#   back: every position moves by the same amount (creator5_carriage
+#   measures it).
+#
 #   [creator5_toolchange]
 #   #enable: False        # no change runs at all until True
 #   #dry_run: True        # log the planned moves instead of making them
@@ -119,6 +128,20 @@ DOCKED, CARRIAGE, AWAY, CONFLICT = "docked", "carriage", "away", "conflict"
 # (gripped, not yet out; or back in, not yet released). A check step's
 # name for it.
 IN_DOCK = "in dock, gripped"
+# The docks' common correction (TOOL_DOCK_SHIFT): its saved name, and the
+# most it may be (mm): more is a carriage put back wrong, not a shift
+SHIFT_VAR = "dock_shift"
+MAX_SHIFT = 2.
+
+
+def shift_ok(value):
+    """value as (x, y) when it is a usable dock shift, else None"""
+    try:
+        x, y = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None
+    # (NaN passes no comparison)
+    return (x, y) if abs(x) <= MAX_SHIFT and abs(y) <= MAX_SHIFT else None
 
 
 class ToolView:
@@ -269,7 +292,10 @@ class Creator5Toolchange:
                                 self._homing_end)):
             self.printer.register_event_handler(event, handler)
         self.pid_results = {}
+        # A dock shift being tried, not saved yet
+        self.trial_shift = None
         for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO",
+                    "TOOL_DOCK_LOOK", "TOOL_DOCK_SHIFT",
                     "TOOLS_PID_CALIBRATE", "TOOL_RECOVER",
                     "TOOL_RECOVER_PROMPT"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
@@ -396,7 +422,8 @@ class Creator5Toolchange:
                 'docks': [self.tool_state(n) for n in range(TOOLS)],
                 'last_error': self.last_error,
                 'last_plan': list(self.last_plan),
-                'pid_results': dict(self.pid_results)}
+                'pid_results': dict(self.pid_results),
+                'dock_shift': list(self.dock_shift() or ())}
 
     # Gates: every one before anything moves
     def _gate(self, axes=None, recovering=False):
@@ -430,6 +457,10 @@ class Creator5Toolchange:
                     % (", ".join("T%d %s" % (n, s) for n, s in enumerate(
                         [self.tool_state(n) for n in range(TOOLS)])),))
         docks = self.docks()
+        if self.dock_shift() is None:
+            return ("the saved dock shift (%s) isn't two numbers within"
+                    " +-%g mm: TOOL_DOCK_SHIFT X=0 Y=0 SAVE=1 clears it"
+                    % (SHIFT_VAR, MAX_SHIFT))
         if docks is None:
             return ("dock positions not set (dock_x and dock_y here, or"
                     " dock_x_t0..dock_y_t3 in [gcode_macro %s] from"
@@ -446,7 +477,27 @@ class Creator5Toolchange:
                 return "no [%s] (creator5.cfg has it)" % (name,)
         return None
 
+    def dock_shift(self):
+        """(x, y) added to every dock; None when the saved one is unusable"""
+        if self.trial_shift is not None:
+            return self.trial_shift
+        sv = self.printer.lookup_object('save_variables', None)
+        saved = None
+        if sv is not None:
+            saved = (sv.get_status(self.reactor.monotonic())
+                     .get('variables') or {}).get(SHIFT_VAR)
+        return (0., 0.) if saved is None else shift_ok(saved)
+
     def docks(self):
+        """([x0..x3], [y0..y3]) with the dock shift; None when not set, or
+        with a saved shift that can't be right."""
+        docks, shift = self.base_docks(), self.dock_shift()
+        if docks is None or shift is None:
+            return None
+        return ([x + shift[0] for x in docks[0]],
+                [y + shift[1] for y in docks[1]])
+
+    def base_docks(self):
         """([x0..x3], [y0..y3]): this section's, else the unit macro's
         imported ones; None when neither has all four."""
         if self.dock_x is not None:
@@ -805,18 +856,104 @@ class Creator5Toolchange:
     cmd_SELECT_TOOL_help = ("Change to tool T=<0-3> (refused unless"
                             " [creator5_toolchange] enable: True)")
 
+    def _change_at(self, gcmd, *args, **kw):
+        """_change, into and out of the docks at DOCK_SPEED= (mm/s, never
+        faster than dock_speed) when given"""
+        speed = gcmd.get_float('DOCK_SPEED', None, above=0.)
+        usual = self.dock_speed
+        if speed is not None:
+            self.dock_speed = min(speed, usual)
+        try:
+            self._change(gcmd, *args, **kw)
+        finally:
+            self.dock_speed = usual
+
     def cmd_SELECT_TOOL(self, gcmd):
         target = self._tool_param(gcmd)
-        self._change(gcmd, "SELECT_TOOL T=%d" % (target,), target,
-                     back=bool(gcmd.get_int('RETURN', 1)))
+        self._change_at(gcmd, "SELECT_TOOL T=%d" % (target,), target,
+                        back=bool(gcmd.get_int('RETURN', 1)))
 
     cmd_UNSELECT_TOOL_help = ("Put the mounted tool back in its dock"
                               " (refused unless [creator5_toolchange]"
                               " enable: True)")
 
     def cmd_UNSELECT_TOOL(self, gcmd):
-        self._change(gcmd, "UNSELECT_TOOL", -1,
-                     back=bool(gcmd.get_int('RETURN', 1)))
+        self._change_at(gcmd, "UNSELECT_TOOL", -1,
+                        back=bool(gcmd.get_int('RETURN', 1)))
+
+    cmd_TOOL_DOCK_LOOK_help = ("The empty carriage slowly to GAP= mm short of"
+                               " dock T=<0-3>, to check that they line up;"
+                               " OUT=1: back out")
+
+    def cmd_TOOL_DOCK_LOOK(self, gcmd):
+        name = "TOOL_DOCK_LOOK"
+        toolhead = self.printer.lookup_object('toolhead')
+        speed = gcmd.get_float('SPEED', 5., above=0., maxval=20.)
+        if gcmd.get_int('OUT', 0):
+            # Straight out along -X, allowed whatever the switches say (a
+            # few mm short of a dock the grip switch already sees the tool)
+            homed = toolhead.get_status(self.reactor.monotonic())[
+                'homed_axes']
+            if 'x' in homed and 'y' in homed \
+                    and toolhead.get_position()[0] > self.approach_x:
+                self._run([('move', self.approach_x, None, None, speed)])
+                toolhead.wait_moves()
+                # The grip switch lets go of the tool it saw
+                self.reactor.pause(self.reactor.monotonic()
+                                   + self.check_delay)
+            return
+        n = self._tool_param(gcmd)
+        gap = gcmd.get_float('GAP', 20., minval=3., maxval=40.)
+        docks = self.docks()
+        pos = toolhead.get_position()
+        # In front of this very dock already (the look before, further
+        # out): straight on, though the grip switch may see the tool
+        there = (docks is not None and self.approach_x < pos[0]
+                 <= docks[0][n] - gap + .001
+                 and abs(pos[1] - docks[1][n]) < .01)
+        why = None
+        if not there:
+            why = self._gate('xyz')
+            if why is None and self.mounted() != -1:
+                why = "every tool must be in its dock (%s)" % (
+                    self.explain(),)
+        if why is not None:
+            raise gcmd.error("%s refused: %s" % (name, why))
+        x, y = docks[0][n] - gap, docks[1][n]
+        steps = []
+        if not there:
+            travel = min(self._travel(), 100.)
+            if pos[2] < self.travel_z:
+                steps.append(('move', None, None, self.travel_z, 10.))
+            if pos[0] > self.approach_x:
+                steps.append(('move', self.approach_x, None, None, speed))
+            # The grip open, as before every pick-up
+            steps += [('move', self.approach_x, y, None, travel)]
+            steps += self._release_steps()
+        self._run(steps + [('move', x, None, None, speed)])
+        toolhead.wait_moves()
+
+    cmd_TOOL_DOCK_SHIFT_help = ("One correction for every dock position:"
+                                " X= Y= (mm), SAVE=1 keeps it")
+
+    def cmd_TOOL_DOCK_SHIFT(self, gcmd):
+        now = self.dock_shift() or (0., 0.)
+        x = gcmd.get_float('X', None)
+        y = gcmd.get_float('Y', None)
+        if x is not None or y is not None:
+            new = shift_ok((now[0] if x is None else x,
+                            now[1] if y is None else y))
+            if new is None:
+                raise gcmd.error("TOOL_DOCK_SHIFT: X and Y within +-%g mm"
+                                 % (MAX_SHIFT,))
+            self.trial_shift = now = new
+        if gcmd.get_int('SAVE', 0):
+            self.gcode.run_script_from_command(
+                "SAVE_VARIABLE VARIABLE=%s VALUE=[%.4f,%.4f]"
+                % ((SHIFT_VAR,) + now))
+            self.trial_shift = None
+        gcmd.respond_info("Dock shift: X %+.3f Y %+.3f%s" % (
+            now + (" (not saved)" if self.trial_shift is not None else "",)))
 
     cmd_TOOLCHANGE_INFO_help = "Show the tool changer's switches and gates"
 

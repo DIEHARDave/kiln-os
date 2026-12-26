@@ -129,8 +129,17 @@ class GCmd:
             raise CommandError("missing %s" % (name,))
         return default
 
-    def get_float(self, name, default=sentinel):
-        return float(self.get(name, default))
+    def get_float(self, name, default=sentinel, minval=None, maxval=None,
+                  above=None):
+        v = self.get(name, default)
+        if v is None:
+            return None
+        v = float(v)
+        if ((minval is not None and v < minval)
+                or (maxval is not None and v > maxval)
+                or (above is not None and v <= above)):
+            raise CommandError("%s out of range" % (name,))
+        return v
 
     def get_int(self, name, default=sentinel):
         return int(self.get(name, default))
@@ -1500,6 +1509,73 @@ p.toolhead.pos[2] = 250.
 mod._note_z(0.)
 check("noted: where the bed is, not where a queued move ends",
       mod.homed_z == 33.)
+
+# --- TOOL_DOCK_SHIFT and TOOL_DOCK_LOOK ------------------------------------
+class SaveVariables:
+    def __init__(self, **values):
+        self.values = values
+
+    def get_status(self, eventtime):
+        return {'variables': self.values}
+
+
+p, mod = make({'enable': True, 'dry_run': False})
+base = mod.docks()
+check("no shift saved: the docks as set", mod.dock_shift() == (0., 0.))
+check("a shift tried moves every dock alike",
+      run(p, "TOOL_DOCK_SHIFT", X="0.4", Y="-0.3") is None
+      and all(abs(a - b - .4) < 1e-9 for a, b in zip(mod.docks()[0], base[0]))
+      and all(abs(a - b + .3) < 1e-9 for a, b in zip(mod.docks()[1], base[1]))
+      and not p.gcode.ran)
+check("SAVE=1 keeps it", run(p, "TOOL_DOCK_SHIFT", SAVE="1") is None
+      and p.gcode.ran == [
+          "SAVE_VARIABLE VARIABLE=dock_shift VALUE=[0.4000,-0.3000]"]
+      and mod.trial_shift is None)
+check("too far is refused, nothing changed",
+      "within" in (run(p, "TOOL_DOCK_SHIFT", X="2.5") or "")
+      and mod.trial_shift is None)
+p.objects['save_variables'] = SaveVariables(dock_shift=[-.5, .25])
+check("a saved shift counts", abs(mod.docks()[0][0] - base[0][0] + .5) < 1e-9)
+for bad in ([9., 0.], "x", [1.], [float('nan'), 0.]):
+    p, mod = make({'enable': True, 'dry_run': False})
+    p.objects['save_variables'] = SaveVariables(dock_shift=bad)
+    check("a saved shift %r: no change, nothing moves" % (bad,),
+          "dock_shift" in (run(p, "SELECT_TOOL", T="1") or "")
+          and nothing_moved(p))
+
+p, mod = make({'enable': True, 'dry_run': False})
+dx, dy = mod.docks()[0][1], mod.docks()[1][1]
+err = run(p, "TOOL_DOCK_LOOK", T="1", GAP="38", SPEED="5")
+last = p.toolhead.pos
+check("a look stops GAP short of the dock, at its Y",
+      err is None and abs(last[0] - (dx - 38.)) < 1e-6
+      and abs(last[1] - dy) < 1e-6)
+check("the grip opens first, and never closes", any(
+    "STOP_ON_ENDSTOP" in r for r in p.gcode.ran)
+    and not any("MOVE=0.070" in r for r in p.gcode.ran))
+p.set_tool(1, True, True)       # near a dock the grip switch sees the tool
+check("closer from there, the switches disagreeing",
+      run(p, "TOOL_DOCK_LOOK", T="1", GAP="5", SPEED="5") is None
+      and abs(p.toolhead.pos[0] - (dx - 5.)) < 1e-6)
+check("not over to another dock from there",
+      run(p, "TOOL_DOCK_LOOK", T="2", GAP="5") is not None
+      and abs(p.toolhead.pos[1] - dy) < 1e-6)
+check("OUT=1 straight back to the lane", run(p, "TOOL_DOCK_LOOK", OUT="1")
+      is None and p.toolhead.pos[0] == mod.approach_x
+      and abs(p.toolhead.pos[1] - dy) < 1e-6)
+p, mod = make({'enable': True, 'dry_run': False})
+p.set_tool(2, False, True)
+check("no look with a tool on the carriage",
+      "refused" in (run(p, "TOOL_DOCK_LOOK", T="1") or "")
+      and nothing_moved(p))
+p, mod = make({'enable': True, 'dry_run': False, 'dock_speed': 40})
+seen = []
+mod._change = lambda *a, **k: seen.append(mod.dock_speed)
+run(p, "SELECT_TOOL", T="1", DOCK_SPEED="10")
+run(p, "SELECT_TOOL", T="1", DOCK_SPEED="90")
+run(p, "SELECT_TOOL", T="1")
+check("DOCK_SPEED for one change, never faster than set",
+      seen == [10., 40., 40.] and mod.dock_speed == 40.)
 
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)

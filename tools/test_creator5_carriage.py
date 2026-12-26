@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""creator5_carriage (klipper/creator5/extras/creator5_carriage.py), the
+guided setup after the carriage was off, with stand-ins: the order of the
+questions and commands, and what a "no", a failure or an abort leaves.
+
+usage: python3 tools/test_creator5_carriage.py
+"""
+import logging
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'klipper', 'creator5', 'extras'))
+import creator5_carriage as cc  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+fails = 0
+
+
+def check(name, ok):
+    global fails
+    print("%s %s" % ("ok  " if ok else "FAIL", name))
+    fails += not ok
+
+
+class CommandError(Exception):
+    pass
+
+
+class Obj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class World:
+    """The printer, [kiln_setup] and the user: answers by title"""
+    command_error = CommandError
+
+    def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
+                 mounted=-1, temp=22., target=0.):
+        self.log, self.answers, self.fail = [], answers or {}, fail
+        self.done, self.cleared, self.went_on = None, '', False
+        w = self
+        heater = Obj(get_status=lambda e: {'temperature': temp,
+                                           'target': target})
+        self.tc = Obj(mounted=lambda: mounted, explain=lambda: "T0 away",
+                      base_docks=lambda: ([297.] * 4, [55.] * 4),
+                      trial_shift=None,
+                      get_status=lambda e: {'enabled': True})
+        kin = Obj(clear_homing_state=lambda a: setattr(w, 'cleared', a))
+
+        def manual():
+            w.went_on = True
+        self.objects = {
+            'creator5_toolchange': self.tc,
+            'creator5_tool_align': Obj(get_status=lambda e: {
+                'enabled': True, 'centers': {'PROBE': list(center) + [-1.9]}
+                if center else {}}),
+            'heaters': Obj(get_status=lambda e: {
+                'available_heaters': ['heater_bed', 'extruder']},
+                lookup_heater=lambda n: heater),
+            'gcode': Obj(run_script=self.run_gcode,
+                         respond_info=lambda m: None),
+            'toolhead': Obj(get_kinematics=lambda: kin),
+            'kiln_tool_offsets': Obj(run_manual=manual),
+            'kiln_setup': self}
+
+    def lookup_object(self, name, default=None):
+        return self.objects.get(name, default)
+
+    def get_reactor(self):
+        return Obj(monotonic=lambda: 0.)
+
+    def register_event_handler(self, event, cb):
+        self.connect = cb
+
+    def is_shutdown(self):
+        return False
+
+    # kiln_setup's side
+    def register_step(self, name, label, handler, **kw):
+        self.handler, self.kw = handler, kw
+        return True
+
+    def run_gcode(self, script):
+        self.log.append(script)
+        if script.startswith("TOOL_DOCK_SHIFT X="):
+            self.tc.trial_shift = script
+        if script == "TOOL_DOCK_SHIFT SAVE=1":
+            self.tc.trial_shift = None
+        if self.fail and self.fail in script:
+            raise CommandError("failed: " + script)
+
+    def ask(self, title, text, buttons):
+        self.log.append("? " + title)
+        for key, answer in self.answers.items():
+            if key in title:
+                if answer == "abort":
+                    raise CommandError("Aborted")
+                assert answer in [b[1] for b in buttons], (title, answer)
+                return answer
+        return buttons[0][1]
+
+    def status(self, *a, **k):
+        pass
+
+    def result(self, text):
+        self.done = text
+
+    def step_done(self, text):
+        self.log.append("done")
+
+    def step_failed(self, text):
+        raise CommandError(text)
+
+
+class Config:
+    error = CommandError
+
+    def __init__(self, printer, **options):
+        self.printer, self.options = printer, options
+
+    def get_printer(self):
+        return self.printer
+
+    def get(self, name, default=None, **kw):
+        return self.options.get(name, default)
+    getfloat = getfloatlist = get
+
+
+def go(reference=(28.27, 213.9), **kw):
+    w = World(**kw)
+    m = cc.load_config(Config(w, reference=reference))
+    w.connect()
+    err = None
+    try:
+        w.handler({})
+    except CommandError as e:
+        err = str(e)
+    return w, m, err
+
+
+def at(w, text):
+    return next((i for i, x in enumerate(w.log) if text in x), 10 ** 6)
+
+
+w, m, err = go(answers={"docks are done": "stop"})
+check("offered with the bowl and tool changes on", m._available())
+check("a clean run", err is None and w.log[-1] == "done"
+      and "X +0.33 Y -0.10" in w.done)
+check("every tool looked over before anything moves",
+      w.log[:4] == ["? T%d: any filament on it?" % n for n in range(4)]
+      and w.log[4] == "M84")
+check("plate off, home, home X from home_y, Z, then the pin",
+      at(w, "Build plate off") < at(w, "G28 X Y") < at(w, "Y214.000")
+      < at(w, "G28 Z") < at(w, "TARGET=PROBE") < at(w, "TOOL_DOCK_SHIFT X"))
+check("the shift is the bowl's move",
+      "TOOL_DOCK_SHIFT X=0.3300 Y=-0.1000" in w.log)
+check("the first look at each dock comes before the fork reaches it",
+      [x for x in w.log if "GAP=" in x][:4] == [
+          "TOOL_DOCK_LOOK T=0 GAP=38 SPEED=5",
+          "TOOL_DOCK_LOOK T=0 GAP=20 SPEED=5",
+          "TOOL_DOCK_LOOK T=0 GAP=5 SPEED=5",
+          "TOOL_DOCK_LOOK T=1 GAP=38 SPEED=5"])
+check("saved after the looks, before the first pick-up",
+      at(w, "T3: do they line up?") < at(w, "SHIFT SAVE=1")
+      < at(w, "SELECT_TOOL T=0"))
+check("all four tried slowly", sum("SELECT_TOOL T=" in x and
+                                   "DOCK_SPEED=10" in x for x in w.log) == 4)
+check("Z homes again once the plate is on, and stays homed",
+      len(w.log) - 1 - w.log[::-1].index("G28 Z") > at(w, "Build plate on")
+      and w.cleared == '')
+w, m, err = go()
+check("on to the paper test when asked", err is None and w.went_on)
+
+w, m, err = go(mounted=2)
+check("a tool on the carriage: nothing asked or moved",
+      err is not None and w.log == [])
+w, m, err = go(temp=80.)
+check("a warm nozzle: nothing asked or moved", "80" in err and w.log == [])
+w, m, err = go(target=50.)
+check("a heater on: nothing asked or moved", err and w.log == [])
+w, m, err = go(answers={"T2: any": "stuck", "needs cleaning": "stop"})
+check("a dirty tool stops before any move", "Clean T2" in err
+      and not any("G28" in x or x == "M84" for x in w.log))
+w, m, err = go(answers={"Check the carriage": "stop"})
+check("a carriage that catches stops before any move",
+      err and not any("G28" in x for x in w.log))
+w, m, err = go(center=(30., 213.9))
+check("too far off: no dock approached, Z not homed after",
+      "more than" in err and w.cleared == "z"
+      and not any("DOCK" in x for x in w.log))
+w, m, err = go(center=(float('nan'), 213.9))
+check("a reading that is no number: the same",
+      err and not any("DOCK" in x for x in w.log))
+w, m, err = go(fail="TARGET=PROBE")
+check("the bowl not measured: Z not homed after", err and w.cleared == "z"
+      and not any("DOCK" in x for x in w.log))
+for what, answer in (("a no", "no"), ("an abort", "abort")):
+    w, m, err = go(answers={"T1: do they": answer})
+    check("%s at a dock: straight out, nothing kept or picked" % (what,),
+          err and w.log[-1].startswith("TOOL_DOCK_LOOK OUT=1")
+          and w.tc.trial_shift is None and w.cleared == "z"
+          and not any("SAVE=1" in x or "SELECT_TOOL" in x for x in w.log))
+w, m, err = go(fail="SELECT_TOOL T=1")
+check("a failed pick-up: nothing moves after it, the shift is kept",
+      err and w.log[-1].startswith("SELECT_TOOL T=1")
+      and any("SAVE=1" in x for x in w.log) and w.cleared == "z")
+
+print("%d failed" % (fails,) if fails else "all passed")
+sys.exit(1 if fails else 0)
