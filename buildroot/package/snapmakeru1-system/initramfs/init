@@ -9,6 +9,10 @@
 # The data partition is checked and mounted here, because systems 1 and 2 are
 # files on it; the system finds it mounted on /userdata (S04kiln-data). If it
 # can't be mounted, the recovery starts and repairs it.
+#
+# A USB stick with a Kiln OS update file named kiln-rescue.squashfs comes
+# before all of them: that system starts, from memory, and changes nothing by
+# itself. The way in when what is on the eMMC starts but can't be used.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 022
 is_mounted() { grep -q " $1 " /proc/mounts 2>/dev/null; }
@@ -62,7 +66,56 @@ else
 	say "the data partition can't be used now: the recovery starts"
 fi
 
-pick
+# stick NAME: is this block device something plugged in?
+stick() {
+	case $1 in loop*|ram*|zram*|mtd*|mmcblk*|"$own"*) return 1 ;; esac
+}
+sticks() {
+	local u
+	for u in /sys/class/block/*; do
+		u=${u##*/}
+		! stick "$u" || echo "$u"
+	done
+}
+
+rescue() {
+	local d t
+	own=${MISC#/dev/}
+	own=${own%"${own##*[!0-9]}"}
+	# USB needs a few seconds from power-on. The check of the data partition
+	# has used some of them
+	while [ -z "$(sticks)" ] && [ "$(cut -d. -f1 /proc/uptime)" -lt 6 ]; do sleep 0.2; done
+	[ -n "$(sticks)" ] || return 1
+	sleep 1		# its partitions
+	mkdir -p /usb /rescue
+	for d in $(sticks); do
+		for t in vfat exfat ext4; do
+			mount -t $t -o ro "/dev/$d" /usb 2>/dev/null || continue
+			if [ -f /usb/kiln-rescue.squashfs ]; then
+				say "$d has kiln-rescue.squashfs"
+				if mount -t tmpfs -o size=300m,mode=0755 tmpfs /rescue &&
+				   cp /usb/kiln-rescue.squashfs /rescue/ &&
+				   mount -t squashfs -o ro,loop /rescue/kiln-rescue.squashfs /new &&
+				   [ -d /new/userdata ] && [ -d /new/etc/kiln ]; then
+					umount /usb
+					return 0
+				fi
+				say "it can't be used"
+				umount /new 2>/dev/null
+				umount /rescue 2>/dev/null
+			fi
+			umount /usb
+			break
+		done
+	done
+	return 1
+}
+
+if rescue; then
+	what=u
+else
+	pick
+fi
 if [ "$what" = other ]; then
 	if avb_other; then
 		say "no Kiln OS system starts: the other slot's turn"
@@ -74,7 +127,11 @@ if [ "$what" = other ]; then
 	state_write
 	usable r || restart
 fi
-say "starting $what (order $order, start $starts, confirmed $confirmed)"
+if [ "$what" = u ]; then
+	say "starting the system from the USB stick"
+else
+	say "starting $what (order $order, start $starts, confirmed $confirmed)"
+fi
 
 # the kernel is in the boot partition: a system made for another one gets
 # this one's modules

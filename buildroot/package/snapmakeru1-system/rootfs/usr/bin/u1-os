@@ -3,8 +3,8 @@
 # u1-os: which of the Kiln OS systems on the Snapmaker U1 starts
 # (/usr/lib/kiln/u1-boot.sh; the boot picker reads it at the next start).
 #
-#   u1-os show       RUNNING= (1, 2, r: the recovery), ORDER=, STARTS=,
-#                    CONFIRMED=, TRIAL=
+#   u1-os show       RUNNING= (1, 2, r: the recovery, u: from a USB stick),
+#                    ORDER=, STARTS=, CONFIRMED=, TRIAL=
 #   u1-os confirm    the running system works
 #   u1-os failed     it doesn't, and it was on trial: the next one starts.
 #                    False when there is nothing to go back to here (u1-slot
@@ -27,6 +27,7 @@ running() {
 	case $f in
 	*/1.img) echo 1 ;;
 	*/2.img) echo 2 ;;
+	*/kiln-rescue.squashfs) echo u ;;
 	*) echo r ;;
 	esac
 }
@@ -59,7 +60,7 @@ use)
 	r) order=r ;;
 	1|2)
 		[ -f "$OS/$2.img" ] || die "no $OS/$2.img"
-		case $run in r|"$2") order=${2}r ;; *) order=$2${run}r ;; esac ;;
+		case $run in r|u|"$2") order=${2}r ;; *) order=$2${run}r ;; esac ;;
 	*) die "use 1, 2 or r" ;;
 	esac
 	starts=0 confirmed=0

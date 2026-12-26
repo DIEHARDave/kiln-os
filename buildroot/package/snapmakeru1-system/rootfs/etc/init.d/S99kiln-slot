@@ -26,7 +26,13 @@ confirm() { u1-os confirm; u1-slot confirm && touch /run/kiln-booted; }
 case "$1" in
 start)
 	st=$(u1-slot show) || { echo "kiln-slot: no slot state"; touch /run/kiln-booted; exit 0; }
-	if printf '%s\n' "$st" "$(u1-os show)" | grep -qE '^(TRY=|CONFIRMED=0)'; then
+	if u1-os show | grep -qx RUNNING=u; then
+		# from a USB stick (the boot picker): the systems on the eMMC keep
+		# their state, only the kernel has shown that it starts
+		echo "kiln-slot: this system runs from the USB stick"
+		u1-slot confirm
+		touch /run/kiln-booted
+	elif printf '%s\n' "$st" "$(u1-os show)" | grep -qE '^(TRY=|CONFIRMED=0)'; then
 		if grep -qx 'CONFIRM=printer-stack' /etc/kiln/health.conf; then
 			echo "kiln-slot: $(echo "$st" | sed -n 's/^RUNNING=/slot /p') on trial: printer-health checks it"
 			setsid $HEALTH try </dev/null >/dev/null 2>&1 &

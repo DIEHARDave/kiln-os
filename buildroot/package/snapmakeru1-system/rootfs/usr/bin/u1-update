@@ -347,8 +347,10 @@ def values(text):
 
 
 def running_system():
-    """1, 2 or r; only from a system that is confirmed"""
+    """1, 2, r or u (from a USB stick); only from a system that is confirmed"""
     v = values(tool(OS_TOOL, 'show'))
+    if v['RUNNING'] == 'u':
+        return 'u'
     if v['TRIAL'] == '1' or v['ORDER'][0] == v['RUNNING'] and v['CONFIRMED'] != '1':
         raise Refused('start-up has not finished yet: try again in a few minutes')
     return v['RUNNING']
@@ -666,6 +668,8 @@ def recovery():
     """The running system, confirmed, over the slot's system partition"""
     lock = lock_it()                    # held until the end
     n = running_system()
+    if n == 'u':
+        raise Refused('this system runs from a USB stick: install it first')
     note = os.path.join(OS_DIR, 'r.sha256')
     if n == 'r':
         if os.path.exists(note):        # a firmware file brought another one

@@ -447,6 +447,24 @@ class Test(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.splitlines()[-1][:42]),
                          (3, 'os-update: start-up has not finished yet: '), r.stdout)
 
+    def test_from_a_usb_stick(self):
+        """the rescue start: it never touches the systems' state by itself, and
+        installs also when the one on the eMMC is still on trial"""
+        f, s = self.squash()
+        self.assertEqual(self.run_it('install', f, s)[0], 0)
+        self.assertEqual(self.pick('r1'), '1')
+        before = self.all()
+        u = dict(KILN_RUNNING='u')
+        self.assertNotEqual(self.sh_tool('u1-os', 'failed', **u)[0], 0)
+        self.assertEqual(self.run_it('recovery', **u)[0], 3)
+        self.assertEqual(self.all(), before)
+        self.sh_tool('u1-slot', 'confirm')
+        f, s = self.squash(self.kernel)
+        rc, out = self.run_it('install', f, s, **u)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.state()['ORDER'], self.state()['CONFIRMED']), ('1r', '0'))
+        self.assertEqual(self.pick('r1'), '1')
+
     def test_update_file_refusals(self):
         f, s = self.squash()
         self.refused('needs --sha256', f)

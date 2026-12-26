@@ -30,6 +30,20 @@ for both.
 If the data partition can't be mounted, the recovery starts, repairs it, and
 the next start is the usual one.
 
+### Start from a USB stick
+
+For a Kiln OS that starts but can't be reached or used: put a Kiln OS update
+file on a USB stick (FAT32, exFAT or ext4) as `kiln-rescue.squashfs`, plug it
+in and switch the printer on. The boot picker starts that system from memory
+and leaves the ones on the eMMC as they are; the stick can come out once the
+screen is up. From there `u1-update install FILE` or `u1-slot other` repair
+the printer. Without the stick the next start is the usual one.
+
+It needs Kiln OS's kernel in the slot that starts. Two broken boot partitions
+are beyond it, and Snapmaker's U-Boot has no other way in that is reachable
+from outside: the chip's USB loader port goes to the tool heads' hub inside
+the printer. That is why Kiln OS never writes both slots.
+
 ## Kiln OS updates
 
 Off by default, as on every experimental printer. As root:
