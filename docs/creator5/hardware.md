@@ -129,7 +129,7 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PJ0, PJ1, PJ2 | Step, direction, enable of the motor configured as `stepper_y` |
 | PJ4, PJ5, PJ6 | Step, direction, enable of the motor configured as `stepper_x` |
 | PJ8, PJ9, PJ10 | Step, direction, enable of Z (2.4:1 gear) |
-| PJ3, PJ7, PJ11 | The motor control's stall flags (of the PJ0, PJ4 and PJ8 motors), read as endstops; the board's pin aliases name them the X, Y and Z endstops; PJ11 is used by stock's Z homing |
+| PJ3, PJ7, PJ11 | The motor control's stall flags (of the PJ0, PJ4 and PJ8 motors), read as endstops; the board's pin aliases name them the X, Y and Z endstops; stock uses PJ11 to end the lift before homing, not to home Z (its `safe_z_home.py`) |
 | PJ12, PJ13, PJ14 | Step, direction, enable of the firmware's `extruder` motor, unused on the Creator 5 (no stall flag) |
 | PA15 | X endstop |
 | PH2, PH3 | Named `enable_pin_tmc_x` and `enable_pin_tmc_y`, held low; writing them sets the motor control's two step-inhibit flags (steps pass only while both are 0) |
@@ -150,7 +150,7 @@ The serial link to the X2600 uses PA9 and PA10.
 
 | Pin | Use |
 |---|---|
-| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools, 6.5:1 gear); a TMC2209 |
+| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools; 7.5:1 gear, 6.5:1 in stock's config: [klipper.md](klipper.md) "Extruder gearing"); a TMC2209 |
 | PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it; Kiln's `probe-kiln.cfg` does |
 | PC14, PA2, PA3 | Tool grip motor step, direction, enable |
 | PC15 | Tool grip motor endstop |

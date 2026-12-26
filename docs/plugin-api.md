@@ -961,6 +961,15 @@ printer` before calling one.
 
 ## G-code commands and macros
 
+On the AD5X, `CLEAR_NOZZLE HEAT=1` (unreleased) brushes the nozzle warm,
+cools it to 140 C and brushes again, without extrusion or a build-plate
+scrub (`TEMP=` and `STANDBY=` select the temperatures), and puts the nozzle
+target back; refused during a running or paused print. Without `HEAT=1` it
+brushes without heating, as before. `BED_SOAK_CALIBRATE` cleans the nozzle
+the same way first, with the bed heater off; `CLEAN=0` (an already clean
+nozzle) leaves that out. The private `_PREPARE_NOZZLE` helper is not a
+stable plugin interface.
+
 "macros/": a macro in the printer's editable `macros/` files (1.1).
 
 ### Print
@@ -1289,7 +1298,8 @@ saved values with it (Klipper start warns about it since v1.2.1).
   commands and status fields.
 - Events (`printer.register_event_handler`): `"ifs:loaded"` (1.2), with
   the slot now in the nozzle (1-n, 0 = emptied), after every load,
-  unload, swap and `IFS_SET_CHANNEL`. `"ad5x_weight:sample"` (1.10),
+  unload, swap and `IFS_SET_CHANNEL`, and with 0 when the loaded slot's
+  filament was pulled out by hand. `"ad5x_weight:sample"` (1.10),
   with `eventtime`, `raw`, `force` (g above the baseline), after each
   background reading of the bed weighing board.
 - `ad5x_weight`'s `monitor_start(rate=None)`, `monitor_stop()` and

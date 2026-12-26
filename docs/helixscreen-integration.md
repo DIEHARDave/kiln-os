@@ -124,7 +124,7 @@ of the real configs. Not run against HelixScreen itself.
 | `ifs.tool_map` | `{"0": 1, ...}`; per print, reset when `print_stats` leaves `printing` for complete/cancelled/error/standby (as `FX`) |
 | `ifs.channel_count`, `pending_insert_channels` | 4; F13 `ffs_channels_insert` decoded |
 | `ifs_materials.slots` | `{"1": {"type", "color": "#RRGGBB", "temp"}}`, also `loaded`, `temperatures`, `available`, `channel_count`. Stored in save variable `ifs_materials` (migrated from `ifs_colors`). `temp` = per-slot override, else `FX`'s handling table (PLA 220, PETG 250, ...; `temp_<type>` in `[ifs]`) |
-| save variable `ifs_loaded` | Written by every load/unload/`IFS_SET_CHANNEL` (replaces `ifs_channel`, which is still read once if `ifs_loaded` is absent) |
+| save variable `ifs_loaded` | Written by every load/unload/`IFS_SET_CHANNEL`, and set to 0 when the loaded slot's filament was pulled out by hand (replaces `ifs_channel`, which is still read once if `ifs_loaded` is absent) |
 | `filament_switch_sensor toolhead` | `[adc_filament_sensor toolhead]` (renamed from `head`) also registers itself under that name: same object, same status, `SET_FILAMENT_SENSOR SENSOR=toolhead` |
 | `IFS_LOAD SLOT=n [TEMP=]` | `IFS_SWAP CHANNEL=n`: cut and unload the loaded lane, load, purge (stock-recorded sequence) |
 | `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, and while `printer.ifs.tube_blocked` (a strand left in the tube) |

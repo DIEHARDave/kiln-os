@@ -11,6 +11,20 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc4 (2026-12-26)
+
+- **A print continued after a power cut no longer starts at top speed** (issue #137, found by DIEHARDave, thanks!). The saved feed rate was sent 60 times too high, so the first moves ran as fast as the printer's limits allow, until the file set its own speed. This was wrong since the feature came out.
+
+- Creator 5 (experimental): **no question when filament is put in between prints.** The screen asked whether to load or purge each time a tool's filament switch saw filament; now that is only a console line. It still asks during a pause, for the paused print's tool. After a new spool use the screen's Load (`LOAD_FILAMENT`): a print start doesn't bring new filament all the way to the nozzle.
+
+- **The bed heat-soak calibration cleans the nozzle before measuring** (AD5X; PR #138, thanks to marianomd!). `BED_SOAK_CALIBRATE` brushes the nozzle warm at the purge box, cools it and brushes it again, with the bed heater still off, so leftover filament doesn't change the measurement. Stop works during the cleaning too. `CLEAN=0` leaves it out, for a nozzle that is already clean. `CLEAR_NOZZLE HEAT=1` does the same cleaning by hand; without `HEAT=1` it brushes cold, as before.
+
+- **A slot whose filament you pulled out by hand is no longer kept as loaded** (AD5X). When the loaded slot's filament is out of both the toolhead and the IFS for about 15 seconds while the printer is idle, Kiln OS now marks nothing as loaded and says so in the console. Before, the slot stayed marked as loaded, also after a restart, and new filament put into it was detected but never fed. New filament put in before those 15 seconds are over is fed too.
+
+- **Plugin list:** Obico 1.0.2 (stops leftover background programs that kept disconnecting it), Happy Hare 4.2.0.6 (can't be switched on together with AFC) and pushraker 0.6.6.
+
+- Creator 5 (experimental): **the remaining time follows the slicer.** The OrcaSlicer profile now writes the progress (M73) into the file; before, the screen could only go by the position in the file and was far off on some prints. Import the profile again to get it.
+
 ## v1.3.1-rc3 (2026-12-24)
 
 - **The rescue kit puts back a printer's own partition table on boards where it was made for a larger eMMC** (AD5X; found with Destro706's printer, issue #68, thanks!). `ad5x_emmc_repair.py restore` refused such a backup as one from another printer. It now takes it when every partition fits and the eMMC still has the same partition entries. `check` no longer calls the table bad.

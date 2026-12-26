@@ -742,7 +742,7 @@ class Ad5xResume:
         out += ["M220 S%s" % f(st['speed_factor'] * 100.),
                 "M221 S%s" % f(st['extrude_factor'] * 100.),
                 "M106 S%d" % round(st['fan'] * 255.),
-                "G1 F%s" % f(st['speed'] * 60.)]
+                "G1 F%s" % f(st['speed'])]     # mm/min, as gcode_move has it
         rel = os.path.relpath(st['file'], sd_path)
         # (M23 only finds files at the top of the gcodes folder)
         out += ["_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,),

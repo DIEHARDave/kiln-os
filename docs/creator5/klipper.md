@@ -169,7 +169,7 @@ Two more facts about the stock main board firmware, for anyone adding to the con
 | `[stepper_x]` PJ4-6, `[stepper_y]` PJ0-2, endstops PA15 and `!eboard:PA15` | Kiln's firmware's virtual pins `motor0_*`, `motor1_*`; same switches | `homing_speed` 40 (stock 80) |
 | `[stepper_z]` PJ8-10, 8 mm, 2.4:1, `position_min` -10, `position_max` 270 | `motor2_*`, the same screw; -2 to 250 | Homes on the probe pin ([below](#main-board-firmware)) |
 | `[mclib stepper_*]` (Flashforge module) | `[creator5_motor stepper_*]` (ours, for Kiln's firmware): X/Y closed loop (`mode: hybrid`) at 1.8/1.0 A with this printer's bench motor values, Z open loop at 1.0/1.0 A | `creator5_mclib` (next section) set up stock's firmware; no config uses it now |
-| `[safe_z_home] pin: PJ11` (Flashforge's own option: Z homes on the stall flag) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; wrappers there refuse Z homing and probing with a tool on the carriage (its nozzle sits below the pin). Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | No stall homing ([Deliberately not copied](#deliberately-not-copied)) |
+| `[safe_z_home] pin: PJ11` (Flashforge's own option: the lift before homing, with Z's position unknown, ends early when Z stalls, so a bed already at the bottom isn't pushed on; Z itself homes on the probe pin) | `[safe_z_home]` at stock's X130 Y130 on the probe pin, in `probe-stock.cfg`; wrappers there refuse Z homing and probing with a tool on the carriage (its nozzle sits below the pin). Without a probe, `z-no-probe.cfg`'s `[homing_override]` refuses Z | The lift with an unknown Z doesn't watch for a stall ([Deliberately not copied](#deliberately-not-copied)) |
 | `[probe] pin: ^!eboard:PG0` + `[ff_eddy eboard]` | `[probe]` in `probe-stock.cfg`, on the stock toolhead firmware only; `ff_eddy` left out | Z's endstop and `PROBE`. PG0 is a pin only the stock toolhead firmware provides ([below](#the-probe-and-the-toolhead-firmware)) |
 | `[bed_mesh]` (`printer.mesh.cfg`), stock's mesh in `SAVE_CONFIG` | `[bed_mesh]` with stock's layout; stock's mesh as the `default` profile | Holds the mesh only: nothing can measure one yet ([below](#stock-calibration)) |
 | `[input_shaper]` values in `SAVE_CONFIG` | Kept as data only in `unit.cfg`, commented out: not active | Measured under stock's motor control; [below](#stock-calibration) |
@@ -292,7 +292,7 @@ Where it differs from stock's host module, and why:
   switches. Our first draft sent stock's 24 000 000 as "off"; it now sends 0, which is off
   rather than always on. A set threshold is scaled once (0.6 A as 600). The published stall
   bit also waits for a gate counter, which doesn't change any of this.
-- **Stall detection off on Z.** Stock sets 0.6 A on Z and homes Z on the stall flag (PJ11).
+- **Stall detection off on Z.** Stock sets 0.6 on Z and stops the lift before homing on the stall flag (PJ11).
   The draft doesn't use stall detection anywhere.
 - **No homing on a stall flag.** A stepper whose `endstop_pin` is one of the firmware's stall
   flags (main board PJ3, PJ7, PJ11) is a config error. X and Y home on their switches.
@@ -734,6 +734,34 @@ asked each: 18.2 pushed 95, 17.29 pushed 105 and 106. The two don't agree with e
 17.29 would be 100 at 18.2), so the 95 counts as a misread; one more check at 18.2 is owed.
 One extruder motor drives every tool, so the value holds for all four. T3 cooled from 221 C to 47 C in 334 s with its hotend fan, then `UNSELECT_TOOL` put
 it back.
+
+**Extruder gearing: 7.5:1, 21.0 mm a turn** (measured on one Creator 5 Pro, 2026-12-23). The config's
+`gear_ratio: 6.5:1` is stock's. Only `rotation_distance` divided by `gear_ratio` is calibrated: the
+filament one motor turn pushes, 18.2 / 6.5 = 2.800 mm. The gear itself was filmed on the carriage, with no
+tool, turned cold with `FORCE_MOVE STEPPER=extruder`: the shaft that drives the tools goes round once
+per 20.98 mm (150 s of video, 392 mm). After each of ten moves of 21.0 mm it stood as before, after 18.2 mm
+it didn't. The reduction is all on the carriage. Two other readings agree:
+
+| Reading | Value | With 7.5:1 | With 6.5:1 |
+|---|---|---|---|
+| Bands on printed walls (PETG) repeat every | 20.95-21.04 mm of filament | one turn | 1.15 turns |
+| `rotation_distance` in an OpenCreator config (opencreator-tunnel) until 2026-10-25 | 21.065 | 2.809 mm per motor turn (0.3 % over) | 3.241 mm (16 % over) |
+| The value there since, and stock's | 19.15 | 2.553 mm (9 % under) | 2.946 mm (5 % over) |
+
+So 21.065 was probably the real distance per turn, lowered later to make up for the ratio; the change
+gives no reason.
+
+The extruder feeds unevenly once per turn: that is what the bands are. They were read from photos of three
+prints: a 256 mm wall (288 layers of 43-62 s, which tells filament from time: R² 0.21-0.23 for the
+filament, 0.10 for the best repeat in time) and two 60 x 16 x 24 mm boxes (9.5 mm of filament a layer: a
+repeat every 2.20 and 2.215 layers, 2.205 expected). They show in light along the wall, hardly in light
+from the front. They are not the nozzle's temperature (standard deviation 0.3 °C, no steady swing), the Z
+hops (the same with and without) or the commanded steps (even within 0.01 % in the simulator). In the
+video the end of the drive shaft wobbles once a turn, by 3 % of its screw head's radius: a likely cause,
+not a proven one.
+
+`gear_ratio: 7.5:1` with `rotation_distance: 21.0` pushes the same 2.800 mm as the config's 6.5:1 and
+18.2. Anything that needs the gear's position within its turn has to use 21.0 mm.
 
 **Filament sensors.** Each tool has a filament switch (`filament_t<n>`, filament present) and a
 motion sensor (`motion_t<n>`, a wheel the filament turns). The motion sensors follow
@@ -1191,11 +1219,12 @@ in its plugin.cfg) and replaces the load macros (`docs/plugin-api.md`, "A plugin
 the filament").
 
 **Filament inserted.** Each `filament_t<n>` also has `insert_gcode: _KILN_FILAMENT_INSERTED
-TOOL=<n>` (Klipper runs it only when no print is running). It shows a dialog on the screen
-(Klipper's `action:prompt`, as `TOOL_RECOVER`'s): *Load and purge* (`LOAD_FILAMENT`), *Purge
+TOOL=<n>` (Klipper runs it only when no print is running). Outside a print it is a console line
+(`ask_idle: 1` in the macro asks there too). During a pause, for the paused print's tool, it
+shows a dialog on the screen (Klipper's `action:prompt`, as `TOOL_RECOVER`'s): *Load and purge* (`LOAD_FILAMENT`), *Purge
 only* (`PURGE_FILAMENT`, for filament already in the nozzle) or *Not now*. Nothing moves or
-heats until a button is pressed. During a pause only for the paused print's tool; another
-tool's insert is a console line.
+heats until a button is pressed. A new spool put in between prints still needs
+`LOAD_FILAMENT`: a print start doesn't bring it all the way to the nozzle.
 
 ### Tool changes in a print
 
@@ -1318,7 +1347,8 @@ the bed only, then one tool.
   ([opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
 - **Stock's widened limits**: `min_temp: -200`, `min_extrude_temp: -200`, the runaway checks
   at 4000 s, the hotends' 24 V left on after a shutdown.
-- **Stall-only Z homing** (`safe_z_home pin: PJ11`).
+- **The stall stop of the lift before homing** (`safe_z_home pin: PJ11`): Kiln has no stall
+  detection yet, so that lift is blind.
 - **`ff_eddy`**: a GPL module, but it drives Flashforge's own probe commands on the boards'
   stock firmware; the probe gets mapped on mainline instead (open questions).
 

@@ -150,6 +150,9 @@ RECONNECT_INTERVAL = 10.
 MCU_FEED_STEP_TIME = .5
 # Toolhead runout sensor stays off this long after a pre-feed (seconds)
 RUNOUT_SETTLE_TIME = 2.
+# The loaded slot's IFS sensor and the toolhead sensor both read empty this
+# long (seconds) while idle: nothing is loaded any more (_check_loaded_gone)
+LOADED_GONE_TIME = 12.
 # Purge-out of a strand whose slot ran empty at the IFS (_purge_out): how
 # much more than the slot's tube (its tuned load distance, else
 # load_length) the extruder may push out before the swap gives up
@@ -684,6 +687,8 @@ class IFS:
         self.print_state = None
         # Startup check for a lane loaded before Kiln (see _adopt_loaded)
         self.adopt_pending = False
+        # (slot, since when) its filament is seen gone (_check_loaded_gone)
+        self.gone_since = None
         # Filaments named in the printing file, read once per print (cleared
         # at print start and end): ((path, size, mtime_ns), (types, colours))
         self.file_filaments_cache = None
@@ -1229,13 +1234,17 @@ class IFS:
                 except IfsError as e:
                     logging.info("ifs: status poll failed: %s", e)
                     adopt = False
+                    self.gone_since = None
             if adopt and not self.gcode.get_mutex().test():
                 # Its save under the G-code mutex (_background_save), taken
                 # before self.mutex as a command takes them; a command
                 # running now: the next poll adopts
                 self._background_save(self._adopt_after_poll)
+            self._check_loaded_gone(eventtime)
             self._prefeed_inserted(eventtime)
             self._check_refill(eventtime)
+        else:
+            self.gone_since = None
         if self.auto_refill and self._in_print():
             return eventtime + min(self.status_interval, self.refill_poll)
         return eventtime + self.status_interval
@@ -1244,6 +1253,7 @@ class IFS:
         self.mcu_present = None
         self.mcu_inserted = 0
         self.adopt_pending = True
+        self.gone_since = None
         # A zMod-compat print that did not end in a state we saw (power loss,
         # shutdown, restart): no print runs now, so its map mode goes back.
         # From a callback: SAVE_VARIABLE waits for its file write, and
@@ -1352,6 +1362,62 @@ class IFS:
         idle = self.printer.lookup_object('idle_timeout', None)
         return (idle is not None
                 and idle.get_status(eventtime)['state'] == "Printing")
+    def _loaded_gone(self, eventtime):
+        """The toolhead is empty for certain although a slot is recorded as
+        loaded, and nothing needs that record: no print, pause or operation,
+        no blocked tube or open find, no RESUME, refill or interrupted print
+        waiting for a slot. A slot beyond the channel count keeps its record
+        (_set_channel_count)."""
+        if (not self.is_ready or self.channel not in self.channels
+                or self.busy or self.printer.is_shutdown()
+                or self.tube_blocked or self.find_open or self.resume_needs
+                or self.refill_pending or self._printing(eventtime)
+                or self._print_holds_printer()
+                or self.head_state() is not False):
+            return False
+        for name, key in (('pause_resume', 'is_paused'),
+                          ('ad5x_resume', 'available')):
+            obj = self.printer.lookup_object(name, None)
+            if obj is not None and obj.get_status(eventtime)[key]:
+                return False
+        return True
+    def _check_loaded_gone(self, eventtime):
+        """From the status poll: the loaded slot's filament was pulled out
+        by hand, of the toolhead and of the IFS. Left as loaded, the slot's
+        next spool was only acknowledged, never pre-fed."""
+        chan, st = self.channel, self.last_status
+        inlet = "temperature_sensor ifs_spool%d_inlet" % (chan,)
+        if (not self._loaded_gone(eventtime)
+                or st.get('FFS_state') != STATE_READY
+                or chan in self._mask(st.get('silk_state', -1))
+                # MCU mode: a slot without its sensor reads empty too
+                or (self.is_mcu_mode
+                    and self.printer.lookup_object(inlet, None) is None)):
+            self.gone_since = None
+        elif self.gone_since is None or self.gone_since[0] != chan:
+            self.gone_since = (chan, eventtime)
+        elif (eventtime - self.gone_since[1] >= LOADED_GONE_TIME
+                and not self.gcode.get_mutex().test()):
+            self._background_save(
+                self._clear_loaded, chan,
+                "slot %d's filament is out of the toolhead and the IFS"
+                % (chan,))
+    def _clear_loaded(self, chan, why):
+        """Nothing loaded, as IFS_SET_CHANNEL CHANNEL=0 records it (the
+        caller holds the G-code mutex)."""
+        with self.mutex:
+            if self.busy or self.channel != chan:
+                return
+            self.gone_since = None
+            self.adopt_pending = False      # the toolhead is empty
+            msg = "%s: slot %d is no longer marked as loaded" % (why, chan)
+            logging.info("ifs: %s", msg)
+            try:
+                self._set_channel(0)
+            except self.gcode.error as e:
+                # A failed save, from a timer: it must not stop Klipper
+                logging.warning("ifs: nothing loaded, not saved: %s", e)
+        self.gcode.respond_info("IFS: " + msg)
     def _prefeed_inserted(self, eventtime):
         """Pre-feed every channel flagged as newly inserted (stock does
         this at power-on). In MCU mode the moves are G-code
@@ -1366,7 +1432,16 @@ class IFS:
         chans = self._mask(self.last_status.get('ffs_channels_insert', 0))
         if not chans:
             return
+        # New filament in the loaded slot with the toolhead empty: the old
+        # was pulled out by hand, so this one is fed like any other
+        loaded = self.channel
+        gone = loaded in chans and self._loaded_gone(eventtime)
+        why = "new filament in slot %d, the toolhead is empty" % (loaded,)
         if not self.is_mcu_mode:
+            if gone:
+                if self.gcode.get_mutex().test():
+                    return      # a command runs: the next poll tries
+                self._background_save(self._clear_loaded, loaded, why)
             self._prefeed_channels(chans)
             return
         ps = self.printer.lookup_object('print_stats', None)
@@ -1377,6 +1452,8 @@ class IFS:
         if gcode_mutex.test():
             return      # a command runs: the flags stay, the next poll tries
         with gcode_mutex:
+            if gone:
+                self._clear_loaded(loaded, why)
             self._prefeed_channels(chans)
     def _runout_off(self, always=False):
         """MCU mode: the feeder moves are toolhead moves, so idle_timeout

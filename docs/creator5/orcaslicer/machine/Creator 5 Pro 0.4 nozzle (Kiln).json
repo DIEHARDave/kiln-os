@@ -3,6 +3,7 @@
     "name": "Creator 5 Pro 0.4 nozzle (Kiln)",
     "inherits": "Flashforge Creator 5 Pro 0.4 nozzle",
     "from": "User",
+    "disable_m73": "0",
     "instantiation": "true",
     "version": "2.4.0.0",
     "printer_settings_id": "Creator 5 Pro 0.4 nozzle (Kiln)",

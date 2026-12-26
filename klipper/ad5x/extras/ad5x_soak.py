@@ -5,8 +5,10 @@
 # bed sensor reads the target, so a Z check made at once is a little off.
 #
 # BED_SOAK_CALIBRATE BED=80 [POINTS=5|1] [NOZZLE=140] [NOZZLE_SOAK=300]
-#     [INTERVAL=60] [STABLE=0.02] [WINDOW=240] [MAX=1500] [FORCE=1]
-#   From a cold bed: home, nozzle to NOZZLE, held there NOZZLE_SOAK seconds
+#     [INTERVAL=60] [STABLE=0.02] [WINDOW=240] [MAX=1500] [FORCE=1] [CLEAN=1]
+#   From a cold bed: home, prepare the nozzle at the purge-box brush (no
+#   plate scrub; CLEAN=0 only for an already clean nozzle), then nozzle to
+#   NOZZLE, held there NOZZLE_SOAK seconds
 #   before the bed heats (the hotend keeps growing for minutes after its
 #   sensor reads the target; without the wait that shows up as bed
 #   movement: the 60 C and 80 C runs of 2026-10-20 disagreed 5x), bed to
@@ -224,9 +226,14 @@ class BedSoak:
 
     @property
     def cancel(self):
-        return self.cancel_watch.active
+        # Not in a calibration: _check_cancel ends that with its own words
+        return self.cancel_watch.active and not self.running
 
     def _check_cancel(self):
+        if self.running:
+            if self.abort or self.cancel_watch.active:
+                raise self.gcode.error("Bed soak calibration stopped")
+            return
         self.cancel_watch.check(self.gcode.error)
 
     def _handle_abort(self, web_request):
@@ -237,9 +244,7 @@ class BedSoak:
     def _sleep(self, seconds, start=False):
         end = self.reactor.monotonic() + seconds
         while not self.printer.is_shutdown():
-            if self.abort:
-                raise self.gcode.error("Bed soak calibration stopped")
-            if start:
+            if start or self.running:
                 self._check_cancel()
             now = self.reactor.monotonic()
             if now >= end:
@@ -265,11 +270,25 @@ class BedSoak:
 
     # Calibration
     def cmd_BED_SOAK_CALIBRATE(self, gcmd):
+        ps = self.printer.lookup_object('print_stats', None)
+        state = None if ps is None else ps.get_status(
+            self.reactor.monotonic()).get('state')
+        if state in ('printing', 'paused'):
+            raise gcmd.error("BED_SOAK_CALIBRATE: not during a print")
         bed = gcmd.get_float('BED', minval=40., maxval=110.)
+        clean = gcmd.get_int('CLEAN', 1, minval=0, maxval=1)
         npts = gcmd.get_int('POINTS', 5)
         if npts not in (1, 5):
             raise gcmd.error("POINTS is 1 or 5")
         nozzle = gcmd.get_float('NOZZLE', 140., minval=0., maxval=200.)
+        if clean and nozzle <= 0.:
+            raise gcmd.error("BED_SOAK_CALIBRATE: NOZZLE=0 needs CLEAN=0 "
+                             "and an already clean nozzle")
+        if clean and self.printer.lookup_object(
+                'gcode_macro _PREPARE_NOZZLE', None) is None:
+            raise gcmd.error("BED_SOAK_CALIBRATE: _PREPARE_NOZZLE is missing; "
+                             "update ad5x.cfg, or use CLEAN=0 with an "
+                             "already clean nozzle")
         nozzle_soak = gcmd.get_float('NOZZLE_SOAK', 300., minval=0.)
         interval = gcmd.get_float('INTERVAL', 60. if npts == 5 else 30.,
                                   minval=10.)
@@ -292,7 +311,15 @@ class BedSoak:
                               % (bed, start, nozzle, "the centre and corners"
                                  if npts == 5 else "the centre", interval,
                                  stable, window))
-            self.gcode.run_script_from_command("G28")
+            # Cleaning must not preheat the bed: the cold-start rise is
+            # what this calibration measures. Stop also interrupts the
+            # shared preparation's _PRINT_START_HEAT waits.
+            self.gcode.run_script_from_command("M140 S0\nG28")
+            if clean:
+                self._status("Bed soak test: cleaning nozzle")
+                self.gcode.run_script_from_command(
+                    "_PREPARE_NOZZLE STANDBY=%.1f" % nozzle)
+            self._check_cancel()
             self._status("Bed soak test: heating nozzle")
             # Bed up from the bottom switch at 10 mm/s first (as the
             # print start), then over to the centre
@@ -305,6 +332,11 @@ class BedSoak:
                 self._status("Bed soak test: nozzle settling %d:%02d"
                              % (left // 60, left % 60))
                 self._sleep(min(left, 5.))
+            start = self._temp('heater_bed')
+            if start > 40. and not gcmd.get_int('FORCE', 0):
+                raise gcmd.error("The bed warmed to %.0f C during nozzle "
+                                 "preparation: let it cool below 40 C and "
+                                 "start again" % start)
             self.gcode.run_script_from_command("M140 S%.0f" % (bed,))
             heat_end = self.reactor.monotonic() + 900.
             while self._temp('heater_bed') < bed - 1.:
@@ -319,6 +351,7 @@ class BedSoak:
             while True:
                 t = self.reactor.monotonic() - t0
                 zs = self._probe_points(npts)
+                self._check_cancel()
                 for r, z in zip(readings, zs):
                     r.append((round(t, 1), round(z, 4)))
                 self.last.append([round(t, 1)] + [round(z, 4) for z in zs])
@@ -336,7 +369,7 @@ class BedSoak:
         finally:
             self.running = False
             self.abort = False
-            self.gcode.run_script_from_command("M140 S0\nM104 S0")
+            self.gcode.run_script_from_command("M140 S0\nM104 S0\nM106 S0")
             self._status("")
         if not readings[0]:
             return

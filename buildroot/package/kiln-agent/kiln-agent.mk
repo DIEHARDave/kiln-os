@@ -6,14 +6,14 @@
 
 # The root update agent's request loop in Rust (docs/kiln-agent.md), built
 # from its public source: crate rust/kiln-agent of github.com/kilnos-labs/kiln-host,
-# the same commit as kiln-host.mk (bleeding-edge 751bc479). Cargo.lock pins
+# the same commit as kiln-host.mk (bleeding-edge bdec2d0d). Cargo.lock pins
 # every crate, vendored at download time (Buildroot's cargo post-process),
 # so kiln-agent.hash covers the source and the crates. Built with
 # host-kiln-rust (pkg-kiln-cargo.mk) as rust/build.sh builds it: the same
 # bytes as that build (package/kiln-rust-bin/README.md has the sha256).
 # S68ad5x-update-agent runs it only with /data/ad5x/kiln-agent.enable.
 # To update: as kiln-host.mk says, with the same commit as kiln-host.
-KILN_AGENT_VERSION = 065527cdbe4e38e5d7ffefd2904ee3314b257f85
+KILN_AGENT_VERSION = f12a7a47fc33e3aad78eefc9a338588e2940b0c3
 KILN_AGENT_SITE = https://github.com/kilnos-labs/kiln-host.git
 KILN_AGENT_SITE_METHOD = git
 KILN_AGENT_SUBDIR = rust

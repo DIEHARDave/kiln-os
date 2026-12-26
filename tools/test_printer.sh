@@ -5,11 +5,14 @@
 # tree is reported and skipped. Ends 1 when a test failed.
 # usage: tools/test_printer.sh PRINTER     (tools/check_printers.py --list)
 #        tools/test_printer.sh --list PRINTER   the tests, without running
+#        tools/test_printer.sh --only FILE PRINTER   one of them
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 list=
+only=
 [ "${1:-}" = --list ] && { list=1; shift; }
-P=${1:?usage: tools/test_printer.sh [--list] PRINTER}
+[ "${1:-}" = --only ] && { only=${2:?--only FILE}; shift 2; }
+P=${1:?usage: tools/test_printer.sh [--list|--only FILE] PRINTER}
 python3 "$HERE/check_printers.py" --list | grep -qx "$P" ||
 	{ echo "test_printer: no printer $P (tools/check_printers.py --list)" >&2; exit 2; }
 # As root (a builder container), each test runs as an unprivileged user
@@ -35,7 +38,9 @@ if [ "$(id -u)" = 0 ] && [ -z "$list" ]; then
 	# stepglue and stage C tests fetch and build in firmware/builds/,
 	# where build_mcu.sh run as root leaves root's folders
 	B=$(dirname "$HERE")/firmware/builds
-	{ mkdir -p "$B" && chown -R "$uid:$gid" "$B"; } ||
+	# (--only: several can run at once, so only when it isn't yet)
+	{ mkdir -p "$B" && { [ -n "$only" ] && [ "$(stat -c %u "$B")" = "$uid" ] ||
+		chown -R "$uid:$gid" "$B"; }; } ||
 		{ echo "test_printer: can't give $B to user $uid" >&2; exit 2; }
 	# HOME stays when that user can use it (a builder's HOME holds the
 	# SDK and caches some tests look for), else a fresh one
@@ -67,6 +72,7 @@ while read -r file rest; do
 		[ "$p" = all ] || [ "$p" = "$P" ] && hit=1
 	done
 	[ -n "$hit" ] || continue
+	[ -z "$only" ] || [ "$file" = "$only" ] || continue
 	if [ -n "$list" ]; then echo "$file"; continue; fi
 	t=$HERE/$file
 	if [ ! -f "$t" ]; then
@@ -84,5 +90,7 @@ while read -r file rest; do
 	ran=$((ran + 1))
 done < "$HERE/tests.list"
 [ -n "$list" ] && exit 0
+[ -z "$only" ] || [ "$((ran + missing))" -gt 0 ] ||
+	{ echo "test_printer: $only is not one of $P's tests (tools/tests.list)" >&2; exit 2; }
 echo "== $P: $ran run, $missing not in this tree${failed:+, failed:$failed}"
 [ -z "$failed" ]

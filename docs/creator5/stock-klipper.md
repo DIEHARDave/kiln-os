@@ -85,7 +85,7 @@ the wall is symmetric, so the same at T0). What this gives Kiln, in the carriage
 - A docked tool, its latch handle included, meets a held tool about 44 mm behind its dock's Y
   (+Y): measured at T3, whose handle is 1 mm or less from the held T1's cover at X 274, Y 250
   (cold, 2026-12-22; an earlier look on 12-19 had put it at a few mm). The handle rests out;
-  pushed in, it cuts the filament and opens the drive gears. Toward the front
+  pushed in, it first opens the drive gears, then cuts the filament. Toward the front
   (-Y) a tool reaches less, with no handle on that side: Kiln takes 44 mm there too (T0: to about
   Y 12) as an upper bound. With docks 50 mm apart, past X 256 the carriage is clear of the docked
   tools only at a dock's own Y.
