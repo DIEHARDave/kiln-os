@@ -110,6 +110,7 @@ test_creator5_stepglue.sh   creator5
 test_creator5_stagec.sh     creator5
 
 # The Snapmaker U1's own: a firmware file into the other slot, the slot tool
+test_u1_camera.py           snapmakeru1
 test_u1_mcu.py              snapmakeru1
 test_u1_update.py           snapmakeru1
 

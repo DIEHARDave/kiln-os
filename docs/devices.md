@@ -670,7 +670,9 @@ A device that needs a file from its stock system lists it in
 `board/<device>/vendor-files.txt` (path on the stock system, sha256, why).
 Kiln's install copies those from the printer itself into
 `/data/kiln/vendor/` and checks the hash; nothing on the list is ever put
-in a repository, an image or a download. Both lists are empty today: the
+in a repository, an image or a download. A file may have several hashes,
+comma-separated, one per stock version. The Snapmaker U1's list has its
+camera's files, copied by `S63u1-camera`; the other lists are empty today: the
 AD5X's vendor files are still copied by `ad5x-vendor` into
 `/data/ad5x/vendor`, as before the list.
 

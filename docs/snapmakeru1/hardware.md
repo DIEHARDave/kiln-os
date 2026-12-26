@@ -19,7 +19,7 @@ What the device tree (`buildroot/board/snapmakeru1/dts/rk3562-snapmaker-u1.dts`)
 | Touch | Chipsemi tlsc6x, I2C2 0x2e, answers as an FT6236 (`edt-ft5x06`) | DT |
 | Wi-Fi | AP6212 (BCM43430A1) on SDIO, `brcmfmac` | DT, SYS |
 | RFID | two FM175xx readers on SPI2, chip selects 0 and 1 | DT |
-| Camera | GC2053 on MIPI CSI0, I2C4 0x37: not supported yet | DT |
+| Camera | GC2053 on MIPI CSI0, I2C4 0x37: behind the image processor (rkcif, rkisp) | DT |
 | USB | the heads' hub and the main board's port, both hosts | DT |
 
 Not fitted: Ethernet, PCIe, SD card, audio.

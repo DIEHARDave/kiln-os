@@ -1,0 +1,99 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the case camera's exposure and color. The image processor
+# (rkisp) only does what a program tells it for every picture: Rockchip's
+# rkaiq_3A_server, with the tuning Snapmaker made for this camera. Neither is
+# in Kiln OS. They are copied once from Snapmaker's system in the other slot
+# into /data/kiln/vendor (vendor-files.txt, docs/devices.md "Vendor files").
+# Without them the camera still runs, too dark and with wrong colors.
+# S64ad5x-camera makes the stream.
+# KILN_ROOT prefixes the paths (tests).
+umask 022
+R=${KILN_ROOT:-}
+LIST=$R/usr/share/kiln/vendor-files.txt
+V=$R/data/kiln/vendor
+SERVER=$V/usr/bin/rkaiq_3A_server
+PID=$R/run/u1-camera-3a.pid
+MNT=$R/run/u1-stock
+
+say() {
+	echo "u1-camera: $*"
+	logger -t u1-camera -- "$*" 2>/dev/null
+}
+
+# good FILE SUMS: FILE has one of the hashes (comma-separated)
+good() {
+	[ -f "$1" ] || return 1
+	h=$(sha256sum < "$1") && h=${h%% *}
+	case ",$2," in *",$h,"*) return 0 ;; esac
+	return 1
+}
+
+has_camera() {
+	grep -qsx rkisp_mainpath "$R"/sys/class/video4linux/video*/name
+}
+
+# the other slot's system partition
+stock_part() {
+	case " $(cat "$R/proc/cmdline")" in
+	*' android_slotsufix=_a'*) o=system_b ;;
+	*' android_slotsufix=_b'*) o=system_a ;;
+	*) return 1 ;;
+	esac
+	u=$(grep -lx "PARTNAME=$o" "$R"/sys/class/block/*/uevent 2>/dev/null) || return 1
+	u=${u%/uevent}
+	echo "/dev/${u##*/}"
+}
+
+# vendor: 0 when every listed file is there with its hash
+vendor() {
+	missing=
+	while read -r path sums _; do
+		case $path in ''|'#'*) continue ;; esac
+		good "$V$path" "$sums" || missing="$missing $path"
+	done < "$LIST"
+	[ -n "$missing" ] || return 0
+	[ ! -e "$R/run/kiln/data.degraded" ] || return 1
+	dev=$(stock_part) || { say "no other slot to copy from"; return 1; }
+	mkdir -p "$MNT"
+	mount -t squashfs -o ro,nodev,nosuid,noexec "$dev" "$MNT" 2>/dev/null || {
+		say "$dev holds no system to copy the camera's files from"
+		return 1
+	}
+	rc=0
+	while read -r path sums _; do
+		case " $missing " in *" $path "*) ;; *) continue ;; esac
+		if ! good "$MNT$path" "$sums"; then
+			say "$path in the other slot: missing, or a version Kiln OS doesn't know"
+			rc=1
+			continue
+		fi
+		mkdir -p "$V${path%/*}"
+		mode=0644
+		case $path in */bin/*) mode=0755 ;; esac
+		if install -m $mode "$MNT$path" "$V$path.new" && good "$V$path.new" "$sums" &&
+				mv -f "$V$path.new" "$V$path"; then
+			say "$path copied from Snapmaker's system"
+		else
+			rm -f "$V$path.new"
+			rc=1
+		fi
+	done < "$LIST"
+	umount "$MNT"
+	sync
+	return $rc
+}
+
+start() {
+	has_camera || exit 0
+	vendor || { say "exposure and color control is off: the picture will be poor"; return 0; }
+	LD_LIBRARY_PATH=$V/usr/lib start-stop-daemon -S -b -m -p "$PID" -x "$SERVER"
+	say "exposure and color control started"
+}
+
+case "$1" in
+start) start ;;
+stop) [ ! -f "$PID" ] || start-stop-daemon -K -q -p "$PID"; rm -f "$PID" ;;
+restart) "$0" stop; sleep 1; "$0" start ;;
+esac
+exit 0

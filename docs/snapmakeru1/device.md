@@ -57,7 +57,7 @@ Generated from `buildroot/board/snapmakeru1/device.toml` by `buildroot/board/com
 | `print.power_loss_resume` | no |  |
 | `net.ethernet` | no | none on the board; USB adapters work |
 | `net.wifi` | yes | AP6212 on SDIO (02d0:a9a6, brcmfmac) |
-| `camera` | found at start | a USB (UVC) camera. The built-in one (GC2053 on MIPI) needs Rockchip's image processor: not supported yet |
+| `camera` | found at start | the case camera (GC2053 on MIPI, behind the image processor) and USB (UVC) cameras; not tested on a printer yet |
 | `os.return_stock` | yes | u1-update install FILE.bin: Snapmaker's own firmware file, into the other slot |
 | `os.boot_recovery` | no |  |
 | `os.extended_memory` | no |  |

@@ -3,8 +3,9 @@
 # probe-features: the Snapmaker U1's "runtime" features (device.toml) found
 # now, for Moonraker's kiln_os and Klipper's plugin manager
 # (docs/devices.md, "Features found at start").
-# camera: true when a USB (UVC) camera's capture node is there, by the test
-# S64ad5x-camera uses to start ustreamer for it.
+# camera: true when the built-in camera's node (behind the image processor,
+# rkisp) or a USB (UVC) camera's is there, by the tests S64ad5x-camera uses
+# to start ustreamer for it.
 #   /run/kiln/device-features.json  {"camera": B}
 # KILN_PROBE_ROOT prefixes the paths (tests).
 umask 022
@@ -15,6 +16,10 @@ RUN=$ROOT/run/kiln
 camera() {
 	for v in "$ROOT"/sys/class/video4linux/video*; do
 		[ -e "$v" ] || continue
+		if [ "$(cat "$v/name" 2>/dev/null)" = rkisp_mainpath ]; then
+			echo true
+			return
+		fi
 		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
 		[ "$(basename "$(readlink -f "$v/device/driver")" 2>/dev/null)" = uvcvideo ] || continue
 		echo true

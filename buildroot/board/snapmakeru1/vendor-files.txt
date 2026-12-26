@@ -1,6 +1,10 @@
 # Vendor files this printer needs from its own stock system (docs/devices.md,
-# "Vendor files"). One file per line: PATH SHA256 WHY.
+# "Vendor files"). One file per line: PATH SHA256[,SHA256...] WHY.
+# S63u1-camera copies them from the other slot. Hashes: firmware 2.2.0.
 #
-# None: the kernel is Rockchip's BSP built from source, the Wi-Fi firmware is
-# linux-firmware's (AP6212), Klipper and the boards' firmware are built from
-# Snapmaker's GPL source. The boot loaders stay the printer's own.
+# Nothing else: the kernel is Rockchip's BSP built from source, the Wi-Fi
+# firmware is linux-firmware's (AP6212), Klipper and the boards' firmware are
+# built from Snapmaker's GPL source. The boot loaders stay the printer's own.
+/usr/bin/rkaiq_3A_server 8b92b4b928ad2ae08a6494f10f71b29d7a0ee71c253b14b21befeee6d123d871 the camera: exposure and color control (Rockchip)
+/usr/lib/librkaiq.so 3320ce81238fb21526c19e353da7950174ce2178dd4792c429eed4c5a8fade1f its library
+/etc/iqfiles/gc2053_default_JX8006.json ecf388812c9761113a136099ae9ffbd22e616f5766d46daca664e665c8ae42e7 Snapmaker's tuning for this camera

@@ -13,6 +13,7 @@
 #   brcmfmac looks for last.
 # - /usr/lib/kiln/device/os-update: this printer's installer for Kiln OS
 #   updates (S68ad5x-update-agent's device mode).
+# - vendor-files.txt, and /etc/iqfiles for the camera's tuning.
 # - The mount points of the read-only root.
 set -e
 TARGET=$1
@@ -38,6 +39,11 @@ find "$FW/brcm" "$FW/cypress" \( -type f -o -type l \) \
 	! -name 'brcmfmac43430-sdio.*' ! -name 'cyfmac43430-sdio.*' \
 	! -name LICENCE.cypress -delete 2>/dev/null || true
 ln -sf brcmfmac43430-sdio.AP6212.txt "$FW/brcm/brcmfmac43430-sdio.txt"
+
+# the camera's files from Snapmaker's system (S63u1-camera); its server
+# reads the tuning from /etc/iqfiles
+install -D -m 0644 "$BOARD/vendor-files.txt" "$TARGET/usr/share/kiln/vendor-files.txt"
+ln -sfn /data/kiln/vendor/etc/iqfiles "$TARGET/etc/iqfiles"
 
 mkdir -p "$TARGET/data" "$TARGET/userdata" "$TARGET/oem" "$TARGET/run"
 

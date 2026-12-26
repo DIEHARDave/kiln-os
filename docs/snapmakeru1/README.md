@@ -29,12 +29,28 @@ a firmware file in Snapmaker's format, for the printer's own Local Update;
 the parts of it that are Snapmaker's come from the file the owner downloaded
 from Snapmaker.
 
+## The camera
+
+The case camera (GC2053) is the first camera in Fluidd and on the screen, a
+USB camera the second. `/data/ad5x/camera.conf` sets both, as on the other
+printers.
+
+Its picture goes through Rockchip's image processor, which needs a program to
+set exposure and color. That program, its library and Snapmaker's tuning for
+this camera are closed files, so they are not in Kiln OS: `S63u1-camera`
+copies them once from Snapmaker's system in the printer's other slot, and only
+versions listed in `buildroot/board/snapmakeru1/vendor-files.txt`. Without
+them the picture is dark and the colors are wrong; `/var/log/messages` says so
+(`u1-camera`).
+
+Timelapses are the timelapse plugin's. G-code made for Snapmaker's firmware
+has `TIMELAPSE_START` and `TIMELAPSE_STOP`: they do nothing here.
+
 ## Not there yet
 
-- The built-in camera (GC2053 on MIPI): it needs Rockchip's image processor.
-  A USB camera works as on the other printers.
+- Finding print defects with the camera, as Snapmaker's firmware does.
 - The newer main board with a GD32H757: its Klipper config isn't in
   Snapmaker's published source. `u1-mcu` recognizes that board and leaves it
   alone.
 - Everything only a printer can show: U-Boot with Kiln's kernel, Wi-Fi,
-  touch, the boards' real flashing, print quality.
+  touch, the camera, the boards' real flashing, print quality.
