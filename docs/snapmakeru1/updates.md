@@ -68,8 +68,8 @@ before Klipper starts (`u1-mcu sync`):
 - one with another version is flashed over its ROM loader, up to three
   tries;
 - one whose flash a power cut stopped is flashed again at the next start;
-- a build without a version (somebody's own) and the GD32H757 main board are
-  left alone.
+- a build without a version (somebody's own) is left alone;
+- the GD32H757 main board, whose pins Kiln OS doesn't know, is switched off.
 
 `u1-mcu show` lists the boards. `u1-mcu flash head0` (Klipper stopped) puts
 Kiln OS's firmware on a board whatever it has. To turn the check off:
@@ -79,6 +79,10 @@ Kiln OS's firmware on a board whatever it has. To turn the check off:
 
 - For one start, or to stay: `u1-slot other`, then `reboot`. Snapmaker's
   system in the other slot starts, and flashes the boards if it needs to.
+  Installing Kiln OS made it forget the changes made to it: a PAXX system
+  that kept its changes (`/oem/.debug`) would start as new, without add-ons.
+  `u1-slot other --keep-changes` puts them back, if used before that system's
+  first start.
 - With a new firmware file: `u1-update install FILE.bin --reboot` puts
   Snapmaker's `.bin` into the other slot and starts it.
 - From Snapmaker's system, Local Update writes the slot that isn't running:

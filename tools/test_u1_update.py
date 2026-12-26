@@ -306,6 +306,22 @@ class Test(unittest.TestCase):
         self.assertEqual(slot('written', '7'), 0)
         self.assertEqual(self.slots(), ([15, 7, 0], [14, 0, 1]))
 
+    def test_other_keeps_changes(self):
+        def other(*a):
+            return subprocess.run([sys.executable, '-I', BIN + '/u1-slot', 'other', *a],
+                                  env=dict(self.env, KILN_OEM_DIR=self.d + '/oem2'),
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT).returncode
+        os.makedirs(self.d + '/oem2')
+        before = self.slots()
+        self.assertNotEqual(other('--keep-changes'), 0)     # nothing was changed there
+        self.assertEqual((self.slots(), os.listdir(self.d + '/oem2')), (before, []))
+        os.makedirs(self.d + '/oem2/overlay/upper')
+        self.assertEqual(other(), 0)
+        self.assertEqual(os.listdir(self.d + '/oem2'), ['overlay'])
+        self.assertEqual(other('--keep-changes', '5'), 0)
+        self.assertEqual(sorted(os.listdir(self.d + '/oem2')), ['.debug', '.printer_data', 'overlay'])
+        self.assertEqual(self.slots(), ([15, 5, 0], [14, 0, 1]))
+
 
     # ------------------------------------------------ Kiln OS's own systems
 
