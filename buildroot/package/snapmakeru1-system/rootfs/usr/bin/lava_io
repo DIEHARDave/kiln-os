@@ -13,6 +13,8 @@
 # *_BOOT: 1 = the board starts its firmware, 0 = it stays in the chip's ROM
 # loader at its next power-up (the pins are active low).
 SYS=${KILN_GPIO_SYS:-/sys/class/gpio}
+# a main board Kiln OS has no config for (u1-mcu): it isn't switched on
+MAIN_OFF=${KILN_U1_MAIN_OFF:-/run/kiln/main-board-off}
 
 pin() {		# NAME: sets n (GPIO number) and inv (1: active low)
 	inv=0
@@ -51,6 +53,10 @@ set)
 		[ "${a%=*}" != DYING_GASP ] || { echo "lava_io: DYING_GASP is an input" >&2; exit 1; }
 	done
 	for a; do
+		if [ "$a" = MAIN_MCU_POWER=1 ] && [ -e "$MAIN_OFF" ]; then
+			echo "lava_io: the main board ($(cat "$MAIN_OFF")) isn't one Kiln OS knows: left off" >&2
+			continue
+		fi
 		pin "${a%=*}"
 		v=${a##*=}
 		[ $inv = 0 ] || v=$((1 - v))

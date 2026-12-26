@@ -50,7 +50,9 @@ has `TIMELAPSE_START` and `TIMELAPSE_STOP`: they do nothing here.
 
 - Finding print defects with the camera, as Snapmaker's firmware does.
 - The newer main board with a GD32H757: its Klipper config isn't in
-  Snapmaker's published source. `u1-mcu` recognizes that board and leaves it
-  alone.
+  Snapmaker's published source. `u1-mcu` recognizes that board, leaves its
+  firmware alone and keeps it switched off, as its pins aren't this config's.
+  A `.bin` for Local Update without `gd32h757.bin` is refused by Snapmaker's
+  updater on that printer before anything is written.
 - Everything only a printer can show: U-Boot with Kiln's kernel, Wi-Fi,
   touch, the camera, the boards' real flashing, print quality.

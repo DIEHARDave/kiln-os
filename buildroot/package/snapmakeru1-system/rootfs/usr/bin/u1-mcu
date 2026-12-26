@@ -21,9 +21,13 @@ leaves a board that no longer shows up, but its loader is in ROM: the board's
 name is in PENDING from before the write until the new firmware has answered,
 and a board in it is flashed at the next start although it can't be seen.
 
-Left alone: a main board with the GD32H757 (no published config), a build
-without a version (all zeros: somebody's own; u1-mcu flash replaces it), all
-boards if /data/ad5x/board-firmware.disable exists.
+Left alone: a build without a version (all zeros: somebody's own; u1-mcu
+flash replaces it), all boards if /data/ad5x/board-firmware.disable exists.
+
+Another main board than Kiln OS's (the newer one with a GD32H757, whose
+config Snapmaker hasn't published) has other pins: a heater's could be where
+this config has a fan. sync switches it off and writes MAIN_OFF, with which
+lava_io keeps it off: Klipper then finds no main board.
 
 Exit status: 0 all boards that are there fit, 1 not, 2 usage, 3 Klipper runs.
 """
@@ -38,6 +42,7 @@ FW = os.environ.get('KILN_U1_FW', '/usr/share/kiln/mcu/snapmakeru1')
 DATA = os.environ.get('KILN_U1_DATA', '/data/ad5x')
 PENDING = os.path.join(DATA, 'board-firmware.pending')
 DISABLED = os.path.join(DATA, 'board-firmware.disable')
+MAIN_OFF = os.environ.get('KILN_U1_MAIN_OFF', '/run/kiln/main-board-off')
 # seconds: tests make them short
 SPEED = float(os.environ.get('KILN_U1_MCU_SPEED', '1'))
 
@@ -99,6 +104,14 @@ def product(board):
     ids = BOARDS[board][3]
     for path, i, text in usb():
         if i == ids and at(board, path):
+            return text
+    return ''
+
+
+def other_main():
+    """the product string of a main board Kiln OS has no config for, or ''"""
+    for path, i, text in usb():
+        if i[0] == '1d50' and at('main', path) and text and split(text)[0] != BOARDS['main'][4]:
             return text
     return ''
 
@@ -247,7 +260,23 @@ def show(fits):
     return good
 
 
+def main_off(text):
+    say('main: %s: not a main board Kiln OS knows. It stays off' % text)
+    try:
+        os.makedirs(os.path.dirname(MAIN_OFF), exist_ok=True)
+        with open(MAIN_OFF, 'w', encoding='utf-8') as f:
+            f.write(text + '\n')
+    finally:
+        lava_io('MAIN_MCU_POWER=0')
+
+
 def sync(version, fits):
+    # its firmware may take a moment to show up on USB after power-up
+    until(5, lambda: product('main') or other_main())
+    other = other_main()
+    if other:
+        main_off(other)
+        return False
     if os.path.exists(DISABLED):
         say('off (%s)' % DISABLED)
         return True

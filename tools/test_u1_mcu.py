@@ -132,15 +132,16 @@ class Test(unittest.TestCase):
         self.b.load().update(kw)
         self.b.save()
 
-    def run_tool(self, *args):
+    def run_tool(self, *args, off=()):
         r = subprocess.run([sys.executable, TOOL] + list(args), stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, universal_newlines=True, env=dict(
                                os.environ, PATH=self.d + '/bin:' + os.environ['PATH'],
                                KILN_USB_SYS=self.d + '/usb', KILN_U1_FW=self.d + '/fw',
-                               KILN_U1_DATA=self.d + '/data', KILN_U1_MCU_SPEED='0.05'))
+                               KILN_U1_DATA=self.d + '/data',
+                               KILN_U1_MAIN_OFF=self.d + '/run/main-board-off', KILN_U1_MCU_SPEED='0.05'))
         s = self.b.load()
         if r.returncode >= 0:           # never left off or in the loader
-            self.assertEqual([p for p, v in s['pins'].items() if v != 1], [], r.stdout)
+            self.assertEqual([p for p, v in s['pins'].items() if v != 1], list(off), r.stdout)
         return r.returncode, r.stdout
 
     def flashed(self):
@@ -168,14 +169,41 @@ class Test(unittest.TestCase):
             self.assertEqual((rc, self.flashed()), (0, [h]), out)
 
     def test_left_alone(self):
-        self.start(unplugged=['head3'], main='gd32h757zg-' + OLD, head0=ZERO)
+        self.start(unplugged=['head3'], head0=ZERO)
         rc, out = self.run_tool('sync')
         self.assertEqual((rc, self.flashed()), (1, []), out)
-        self.assertEqual(self.run_tool('flash', 'main')[0], 1)
         self.assertEqual(self.run_tool('flash', 'head3')[0], 1)
         self.assertEqual(self.flashed(), [])
         self.assertEqual(self.run_tool('flash', 'head0')[0], 0)
         self.assertEqual(self.flashed(), ['head0'])
+
+    def test_other_main_board(self):
+        off = self.d + '/run/main-board-off'
+        for disabled in (False, True):
+            self.start(main='gd32h757zg-' + OLD, head1=OLD)
+            if disabled:
+                open(self.d + '/data/board-firmware.disable', 'w').close()
+            self.assertEqual(self.run_tool('flash', 'main')[0], 1)
+            self.assertFalse(os.path.exists(off))
+            rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+            self.assertEqual((rc, self.flashed()), (1, []), out)
+            self.assertIn('stays off', out)
+            with open(off) as f:
+                self.assertIn('gd32h757', f.read())
+            # the real lava_io, as Klipper calls it at every start
+            for n in ('16', '21'):
+                os.makedirs('%s/gpio/gpio%s' % (self.d, n), exist_ok=True)
+                with open('%s/gpio/gpio%s/value' % (self.d, n), 'w') as f:
+                    f.write('0')
+            subprocess.check_call(['sh', os.path.join(os.path.dirname(TOOL), 'lava_io'), 'set',
+                                   'MAIN_MCU_POWER=1', 'HEAD_MCU_POWER=1'], stderr=subprocess.DEVNULL,
+                                  env=dict(os.environ, KILN_GPIO_SYS=self.d + '/gpio', KILN_U1_MAIN_OFF=off))
+            now = []
+            for n in ('16', '21'):
+                with open('%s/gpio/gpio%s/value' % (self.d, n)) as f:
+                    now.append(f.read().strip())
+            self.assertEqual(now, ['0', '1'])
+            os.unlink(off)
 
     def test_off(self):
         self.start(main=OLD)
