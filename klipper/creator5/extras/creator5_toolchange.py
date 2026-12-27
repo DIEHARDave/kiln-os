@@ -89,7 +89,14 @@
 # pick up = X to approach_x, Y to the dock, in along X to the dock, grip
 # (dock and grip switch both closed; the grip switch closes on arrival, before
 # the grip moves), out along X to approach_x (the dock
-# switch opens); put back = the same way in (the dock switch closes),
+# switch opens). With squeeze_move set, a second and slow squeeze follows
+# the grip, still in the dock (squeeze_speed, squeeze_vref): the geared
+# motor has far more torque slowly than at grip_speed, over 100 turns a
+# second. Stock has one like it (MOTOR_GRAB2: 0.03 mm at 0.02 mm/s) and
+# uses it to calibrate the docks. release_move then needs at least
+# grip_move + squeeze_move and some to spare; it stops on the endstop, and
+# one that never gets there is an error with the tool still in its dock.
+# Put back = the same way in (the dock switch closes),
 # release, out (the grip switch opens). Opening the grip before going in
 # to pick up is our own, unobserved (the switches don't show it).
 #
@@ -245,8 +252,21 @@ class Creator5Toolchange:
                                          maxval=0.2)
         self.grip_speed = config.getfloat('grip_speed', 0.25, above=0.)
         self.grip_accel = config.getfloat('grip_accel', 1.5, above=0.)
+        # A second, slow squeeze after it (header); 0: none
+        self.squeeze_move = config.getfloat('squeeze_move', 0., minval=0.,
+                                            maxval=0.1)
+        self.squeeze_speed = config.getfloat('squeeze_speed', 0.02, above=0.,
+                                             maxval=self.grip_speed)
+        self.squeeze_vref = config.getfloat('squeeze_vref', self.grip_vref,
+                                            minval=0., maxval=0.35)
         self.release_move = config.getfloat('release_move', 0.1, above=0.,
                                             maxval=0.2)
+        if self.squeeze_move and (self.release_move < self.grip_move
+                                  + self.squeeze_move + .02):
+            raise config.error("creator5_toolchange: release_move must be at"
+                               " least 0.02 more than grip_move +"
+                               " squeeze_move (%.3f)" % (
+                                   self.grip_move + self.squeeze_move,))
         self.release_speed = config.getfloat('release_speed', 0.5, above=0.)
         self.release_accel = config.getfloat('release_accel', 1.5, above=0.)
         self.rest_delay = config.getfloat('rest_delay', .2, minval=0.,
@@ -533,7 +553,20 @@ class Creator5Toolchange:
                 ('gcode', "MANUAL_STEPPER STEPPER=%s ENABLE=1 SET_POSITION=0"
                  " MOVE=%.3f SPEED=%.3f ACCEL=%.3f"
                  % (self.grip_stepper, self.grip_move, self.grip_speed,
-                    self.grip_accel))]
+                    self.grip_accel))] + self._squeeze_steps()
+
+    def _squeeze_steps(self):
+        if not self.squeeze_move:
+            return []
+        steps = [('gcode', "MANUAL_STEPPER STEPPER=%s SET_POSITION=0"
+                  " MOVE=%.3f SPEED=%.3f ACCEL=%.3f"
+                  % (self.grip_stepper, self.squeeze_move,
+                     self.squeeze_speed, self.grip_accel))]
+        if self.squeeze_vref == self.grip_vref:
+            return steps
+        # Back to the grip's current once it is tight: the motor holds it
+        return ([self._pin(self.squeeze_vref)] + steps
+                + [self._pin(self.grip_vref)])
 
     def _travel(self):
         """mm/s for travel: [kiln_travel]'s setting where configured
@@ -858,15 +891,19 @@ class Creator5Toolchange:
 
     def _change_at(self, gcmd, *args, **kw):
         """_change, into and out of the docks at DOCK_SPEED= (mm/s, never
-        faster than dock_speed) when given"""
+        faster than dock_speed) when given; SQUEEZE=0 without squeeze_move,
+        to compare"""
         speed = gcmd.get_float('DOCK_SPEED', None, above=0.)
         usual = self.dock_speed
         if speed is not None:
             self.dock_speed = min(speed, usual)
+        squeeze = self.squeeze_move
+        if not gcmd.get_int('SQUEEZE', 1):
+            self.squeeze_move = 0.
         try:
             self._change(gcmd, *args, **kw)
         finally:
-            self.dock_speed = usual
+            self.dock_speed, self.squeeze_move = usual, squeeze
 
     def cmd_SELECT_TOOL(self, gcmd):
         target = self._tool_param(gcmd)

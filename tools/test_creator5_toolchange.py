@@ -1577,5 +1577,41 @@ run(p, "SELECT_TOOL", T="1")
 check("DOCK_SPEED for one change, never faster than set",
       seen == [10., 40., 40.] and mod.dock_speed == 40.)
 
+# --- The second, slow squeeze
+SQ = {'enable': True, 'squeeze_move': .03, 'release_move': .15}
+SQUEEZE = ["MANUAL_STEPPER STEPPER=gear_stepper SET_POSITION=0 MOVE=0.030"
+           " SPEED=0.020 ACCEL=1.500"]
+
+
+def planned(options, **params):
+    p, mod = make(options)
+    err = run(p, "SELECT_TOOL", T="1", **params)
+    return err, "\n".join(str(x) for x in mod.last_plan)
+
+
+err, plan = planned(SQ)
+check("squeeze_move: after the grip, before the tool leaves its dock (%s)"
+      % (err,), err is None and plan.index(GRIP[1]) < plan.index(SQUEEZE[0])
+      < plan.index(IN_DOCK))
+check("... and the unlock has the travel for it",
+      "MOVE=-0.150 SPEED=0.500 ACCEL=1.500 STOP_ON_ENDSTOP=home" in plan)
+err, plan = planned(dict(SQ, squeeze_vref=.3))
+i = plan.index(SQUEEZE[0])
+check("squeeze_vref: for the squeeze only, the grip's again after it",
+      plan.rindex("VALUE=0.30", 0, i) > plan.index(GRIP[1])
+      and "VALUE=0.25" in plan[i:plan.index(IN_DOCK)])
+err, plan = planned(SQ, SQUEEZE="0")
+check("SQUEEZE=0: one pick-up without it", err is None
+      and SQUEEZE[0] not in plan and GRIP[1] in plan)
+err, plan = planned({'enable': True})
+check("not set: no squeeze", err is None and "SPEED=0.020" not in plan)
+try:
+    make({'enable': True, 'squeeze_move': .03})
+    err = None
+except Section.error as e:
+    err = str(e)
+check("a release_move too short to open it again is refused (%s)" % (err,),
+      err is not None and "release_move" in err)
+
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
