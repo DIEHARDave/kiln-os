@@ -194,9 +194,14 @@ w, m, err = go(answers={"docks are done": "stop"})
 check("offered with the bowl and tool changes on", m._available())
 check("a clean run", err is None and w.log[-1] == "done"
       and "X +0.33 Y -0.10" in w.done)
-check("every tool looked over before anything moves",
-      w.log[1:5] == ["? T%d: any filament on it?" % n for n in range(4)]
-      and at(w, "M84") > 4 and at(w, "M84") < at(w, "G28"))
+check("one look at the grips before anything moves, clean nozzles not asked"
+      " for", w.log[1] == "? Is anything in the way?"
+      and 1 < at(w, "M84") < at(w, "G28")
+      and at(w, "clean") > at(w, "nozzle heights now"))
+w, m, err = go(answers={"in the way": "stuck"})
+check("something stuck: stops, nothing moved", "Nothing was moved" in err
+      and not any("G28" in x or "DOCK" in x for x in w.log))
+w, m, err = go(answers={"docks are done": "stop"})
 check("plate off, home, home X from home_y, Z, then the pin",
       at(w, "Build plate off") < at(w, "G28 X Y") < at(w, "Y214.000")
       < at(w, "G28 Z") < at(w, "TARGET=PROBE") < at(w, "TOOL_DOCK_SHIFT X"))
@@ -225,7 +230,7 @@ check("a tool on the carriage, stopped: nothing moved",
 for homed, how in (("", "TOOL_RECOVER"), ("xyz", "UNSELECT")):
     w, m, err = go(mounted=2, homed=homed, answers={"docks are": "stop"})
     check("a tool on the carriage (homed '%s'): put back, then on" % homed,
-          err is None and at(w, how) < at(w, "T0: any filament"))
+          err is None and at(w, how) < at(w, "in the way"))
 w, m, err = go(mounted=-2)
 check("switches that disagree: nothing asked or moved",
       err is not None and w.log == [])
@@ -233,10 +238,15 @@ w, m, err = go(temp=80.)
 check("a warm nozzle: nothing asked or moved", "80" in err and w.log == [])
 w, m, err = go(target=50.)
 check("a heater on: nothing asked or moved", err and w.log == [])
-w, m, err = go(answers={"T2: any": ["hot", "clean"], "docks are": "stop"})
-check("a dirty tool is cleaned by hand, looked at again, cooled, all before"
-      " any move", err is None and at(w, "T=2 S=250") < at(w, "T=2 S=0")
-      < at(w, "G28") and sum("T2: any" in x for x in w.log) == 2)
+w, m, err = go(answers={"heights now": "clean", "T0: clean": "heat",
+                        "T1: clean": "end", "docks are": "stop"},
+               shift=(.33, -.1))
+pins = [i for i, x in enumerate(w.log) if "TARGET=PROBE" in x]
+check("clean first, at the heights: by hand after the docks are saved, the"
+      " tips looked at, homed and the bowl measured again before a height",
+      err is None and at(w, "SHIFT SAVE=1") < at(w, "T=0 S=250")
+      < at(w, "T=0 S=0") < at(w, "tips once more") < pins[1]
+      < at(w, "HEIGHT TARGET=T0"))
 w, m, err = go(answers={"Check the carriage": "stop"})
 check("a carriage that catches stops before any move",
       err and not any("G28" in x for x in w.log))

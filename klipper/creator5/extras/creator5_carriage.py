@@ -7,7 +7,8 @@
 # rest on the screen (CALIBRATE_TOOLS, or the setup wizard's step), one
 # question at a time:
 #
-#  1. every docked tool looked over: no filament on it;
+#  1. a look at the docked tools: nothing where the carriage takes hold of
+#     them (the nozzles needn't be clean: nothing here touches a tip);
 #  2. the carriage looked over by hand, motors off;
 #  3. the build plate off;
 #  4. X and Y home, Z on the bare bed, then the probe pin measures the
@@ -71,10 +72,10 @@ TOOLS = 4
 COLD = 50
 
 INSPECT = (
-    "Look at T%d in its dock, from the front and from below. There must be no"
-    " filament on the nozzle's tip or sides, and no strand or blob where the"
-    " carriage takes hold of it.",
-    "Pull loose strands off by hand. The hotends are cold; don't push the"
+    "Look at the four tools in their docks from the front. Where the carriage"
+    " takes hold of them there must be no strand or blob of filament. The"
+    " nozzles don't have to be clean for this.",
+    "Pull loose strands off by hand. The hotends are cold; don't push a"
     " tool's side lever in (it cuts the filament).")
 HANDS = (
     "The motors are off. Move the carriage slowly by hand, left and right,"
@@ -205,14 +206,20 @@ class Creator5Carriage:
             self.looking = False
             self._try_tools()
             saved = False
-            if s.ask("Measure the nozzle heights now?", [
-                    "The plate is off already, so the bowl can measure every"
-                    " nozzle's height now (about 3 minutes, nothing heats).",
-                    "Only with perfectly clean nozzles: a little filament on a"
-                    " tip gives a wrong height. The paper test after this"
-                    " doesn't need it."],
-                    [("Measure the heights", "measure", "primary"),
-                     ("Skip", "skip")]) == "measure":
+            key = s.ask("Measure the nozzle heights now?", [
+                "The docks are done. The plate is off already, so the bowl can"
+                " measure every nozzle's height now (about 3 minutes, nothing"
+                " heats).",
+                "Only this needs perfectly clean nozzles: a little filament on"
+                " a tip gives a wrong height. The paper test after this"
+                " doesn't need it."],
+                [("They are clean: measure", "measure", "primary"),
+                 ("Clean them first", "clean"),
+                 ("Skip", "skip")])
+            if key != "skip":
+                if key == "clean":
+                    self._clean_between()
+                    self._pin()
                 saved = self._measure_heights()
                 if saved:
                     self._offer_xy()
@@ -307,15 +314,12 @@ class Creator5Carriage:
     def _inspect(self):
         s = self.setup
         self._mark(None, '')
-        for n in range(TOOLS):
-            self._mark(n, 'now')
-            s.status("Looking over the tools", progress=.04 * n)
-            while s.ask("T%d: any filament on it?" % (n,),
-                        [INSPECT[0] % (n,), INSPECT[1]],
-                        [("T%d is clean" % (n,), "clean", "primary"),
-                         ("Clean it hot", "hot")]) != "clean":
-                self._clean([n])
-            self._mark(n, 'done')
+        if s.ask("Is anything in the way?", INSPECT,
+                 [("Nothing in the way", "clear", "primary"),
+                  ("Something is stuck", "stuck")]) != "clear":
+            s.step_failed("Nothing was moved. Take off what is stuck (Clean"
+                          " nozzles heats a tool in your hand), then start"
+                          " again")
 
     def _bowl_shift(self):
         """Homes, measures the bowl with the pin; how far it reads from the
@@ -569,16 +573,21 @@ class Creator5Carriage:
             if key not in ("again", "clean"):
                 return key == "save"
             if key == "clean":
-                self._idle_again()
-                self._clean()
-                self._docked()
-                self._stay_awake()
-                self._cool()
-                # A full nozzle oozes a little more as it cools
-                self.setup.ask("Look at the tips once more", TIPS,
-                               [("They are clean", "ok", "primary")])
-                self._docked()
+                self._clean_between()
             self._pin()
+
+    def _clean_between(self):
+        """The nozzles cleaned with the plate off, before the bowl is
+        measured again (the motors were off: _pin homes)"""
+        self._idle_again()
+        self._clean()
+        self._docked()
+        self._stay_awake()
+        self._cool()
+        # A full nozzle oozes a little more as it cools
+        self.setup.ask("Look at the tips once more", TIPS,
+                       [("They are clean", "ok", "primary")])
+        self._docked()
 
     def _each_tool(self, what, gcode):
         """Every tool in turn picked up, measured with gcode, put back"""
