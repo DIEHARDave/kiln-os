@@ -88,6 +88,7 @@ Each printer's hardware and stock behaviour has its own folder.
 - [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
 - [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
+- [creator5/tool-lock.md](creator5/tool-lock.md): the tool lock: half-seated tools no switch shows, the measurements, the second squeeze, when to calibrate again.
 - [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
 
 ## Internal notes
