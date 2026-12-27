@@ -341,6 +341,56 @@ class RippleCalibrate:
                                desc=self.cmd_CALIBRATE_help)
         gcode.register_command('MOTOR_RIPPLE_MEASURE', self.cmd_MEASURE,
                                desc=self.cmd_MEASURE_help)
+        self.setup = None
+        self.printer.register_event_handler('klippy:connect',
+                                            self._handle_connect)
+
+    # ---- the screen's way (KILN_MOTOR_RIPPLE): a guided run ----
+
+    def _handle_connect(self):
+        setup = self.printer.lookup_object('kiln_setup', None)
+        if setup is not None and setup.register_step(
+                "motor_ripple", "Motor ripple", self._step,
+                available=self._step_available, kiln=True, on_request=True):
+            self.setup = setup
+
+    def _step_available(self):
+        return all(self.printer.lookup_object('creator5_motor ' + n, None)
+                   is not None for n in XY_STEPPERS)
+
+    def _step(self, params):
+        s = self.setup
+        if 'RESUMED' in params:
+            s.result("X and Y calibrated, saved")
+            s.step_done("Motor ripple: saved and in use")
+            return
+        s.ask("Smooth the X and Y motors", [
+            "The printer moves the empty carriage back and forth at several"
+            " speeds, listens with the toolhead's accelerometer and corrects"
+            " each motor. About 10 minutes, loud at times. Nothing heats.",
+            "Kiln ships corrections that suit most printers: this is for"
+            " fine, even lines on walls that they don't remove. Take"
+            " everything off the bed and keep your hands out."],
+            [("Start", "ok", "primary")])
+        s.status("Homing", progress=.02, action="homing")
+        tc = self.printer.lookup_object('creator5_toolchange', None)
+        if tc is not None and tc.mounted() >= 0:
+            s.run_gcode("PARK_TOOLHEAD\n_KILN_LEAVE_PURGE\n"
+                        "UNSELECT_TOOL AWAY=0 RETURN=0")
+        s.run_gcode("G28")
+        s.status("Measuring and correcting X, then Y", progress=.1,
+                 action="measuring")
+        s.run_gcode("MOTOR_RIPPLE_CALIBRATE")
+        if s.ask("The motors are calibrated", [
+                "The new corrections are in use now. Save keeps them and"
+                " restarts Klipper; without it they are gone at the next"
+                " restart."],
+                [("Save and restart", "save", "primary"),
+                 ("Don't keep them", "drop")]) == "save":
+            s.save_and_restart("Saving the motor corrections")
+        s.result("not kept")
+        s.step_done("Motor ripple: not kept, the old corrections are back"
+                    " after a restart")
 
     cmd_CALIBRATE_help = ("Measure the X/Y (or STEPPER=stepper_z) motors'"
                           " ripple correction with the accelerometer"

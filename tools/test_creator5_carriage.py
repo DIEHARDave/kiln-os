@@ -45,7 +45,7 @@ class World:
     command_error = CommandError
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
-                 mounted=-1, temp=22., target=0., heights=None, shift=None,
+                 mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
                  stuck=False, homed="", xy=None):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
@@ -76,7 +76,10 @@ class World:
                 if center else {}, 'heights': dict(heights or HEIGHTS)}),
             'creator5_nozzle_floor': Obj(get_status=lambda e: {
                 'offsets': [[.05 * n, 0., z] for n, z in enumerate(
-                    (3.05, 3.1, 3.2, None))]}),
+                    (3.05, 3.1, 3.2, None))],
+                'measured': [[.01 * n, .02] for n in range(4)]}),
+            'gcode_macro KILN_ALIGN_LAYER': Obj(get_status=lambda e: {
+                'unmeasured': unmeasured}),
             'heaters': Obj(get_status=lambda e: {
                 'available_heaters': ['heater_bed', 'extruder']},
                 lookup_heater=lambda n: heater),
@@ -363,6 +366,41 @@ w, m, err = go(answers={"heights now": "measure"})
 check("Tool docks: the heights, X and Y, no paper test after them",
       err is None and [x for x in w.log if x in RIM] == RIM
       and not w.went_on and at(w, "docks are done") == 10 ** 6)
+XYB = dict(step="nozzle_xy", center=(28.6, 213.8), shift=(.33, -.1))
+w, m, err = go(answers={"nozzles clean": "ok"}, **XYB)
+check("X/Y on the bowl: the plate off, the pin first, only X and Y saved, the"
+      " plate back on", err is None
+      and at(w, "Build plate off") < at(w, "TARGET=PROBE")
+      < at(w, "MEASURE TARGET=T0") < at(w, "SAVE AXES=XY")
+      < at(w, "Build plate on") and "AXES=Z" not in " ".join(w.log)
+      and not any("HEIGHT" in x for x in w.log) and "saved" in w.done)
+w, m, err = go(answers={"nozzles clean": "ok", "X and Y of": "keep"}, **XYB)
+check("... kept as it was: nothing saved", err is None
+      and "SAVE AXES" not in " ".join(w.log) and w.done == "nothing saved")
+XYP = dict(step="nozzle_xy")
+w, m, err = go(answers={"Where does": "print"}, **XYP)
+check("X/Y with a print: asked before it heats, the result refused or shown"
+      " before it is saved, no plate off", err is None
+      and at(w, "Print four") < at(w, "KILN_ALIGN_CYLINDERS TOOLS=0,1,2,3")
+      < at(w, "RESULT REF=0") < at(w, "cylinders are measured")
+      < at(w, "RESULT REF=0 APPLY=1") and at(w, "Build plate") > 10 ** 5)
+w, m, err = go(answers={"Where does": "print", "are measured": "keep"}, **XYP)
+check("... not saved", err is None and "APPLY" not in " ".join(w.log))
+w, m, err = go(answers={"Where does": "print"}, unmeasured=1,
+               fail="KILN_ALIGN_CYLINDERS TOOLS", **XYP)
+check("the pin gave up: measured again on the hot plate, not printed again",
+      err is None and at(w, "measurement stopped") < at(w, "_MEASURE TOOLS=")
+      < at(w, "RESULT REF=0") and sum(
+          x.startswith("KILN_ALIGN_CYLINDERS ") for x in w.log) == 1)
+w, m, err = go(answers={"Where does": "print", "stopped": "stop"},
+               unmeasured=1, fail="KILN_ALIGN_CYLINDERS TOOLS", **XYP)
+check("... given up: the bed off, failed", err is not None
+      and at(w, "_CYLINDERS_END") < 10 ** 5 and at(w, "RESULT") > 10 ** 5)
+w, m, err = go(answers={"Where does": "print"},
+               fail="KILN_ALIGN_CYLINDERS TOOLS", **XYP)
+check("the print itself failed: no measuring offered", err is not None
+      and at(w, "measurement stopped") > 10 ** 5)
+
 CLEAN = dict(step="nozzle_heights", params={'CLEAN': '1'})
 w, m, err = go(answers={"T2: clean": "skip", "T3: clean": "end"}, **CLEAN)
 check("cleaning: T0 and T1 heated in the hand and turned off, nothing moves",

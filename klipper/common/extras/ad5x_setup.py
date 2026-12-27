@@ -686,7 +686,7 @@ class AD5XSetup:
             self.reactor.monotonic()).get('state') in BUSY_STATES
     def _start(self, step, params, inline):
         error = self.printer.command_error
-        if step not in self.steps:
+        if not self._known_step(step):
             raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: STEP "
                                "must be one of %s" % (", ".join(self.steps),))
         if getattr(self, 'held_off', None):
@@ -2426,6 +2426,8 @@ class AD5XSetup:
             have.add("soak")
         added = []
         for name, entry in self.plugin_steps.items():
+            if entry['on_request']:
+                continue
             if not self._step_available(entry):
                 have.discard(name)
             elif entry['replaces']:
@@ -2442,6 +2444,12 @@ class AD5XSetup:
                     break
             steps.insert(at, name)
         return tuple(steps)
+    def _known_step(self, step):
+        """One of the wizard's, or one only started by its name"""
+        entry = self.plugin_steps.get(step)
+        return step in self.steps or (
+            entry is not None and entry['on_request']
+            and self._step_available(entry))
     def _step_available(self, entry):
         if entry['available'] is None:
             return True
@@ -2935,7 +2943,8 @@ class AD5XSetup:
     # step's handler (it runs as the core steps do, in the background,
     # taking the G-code lock per command).
     def register_step(self, name, label, handler, after=None,
-                      replaces=False, available=None, kiln=False):
+                      replaces=False, available=None, kiln=False,
+                      on_request=False):
         """Add a step (or replace one of Kiln's, replaces=True: its name
         and place). handler(params): the step, params the command's
         parameters (upper case names); returning is done, a command error
@@ -2945,7 +2954,8 @@ class AD5XSetup:
         printer (asked at Klipper's connect). kiln: a step of Kiln's own
         modules (KILN_MODULE_STEPS, or replacing a core step): a plugin's
         step with replaces=True takes its place, whichever registers
-        first. True when added (False also for a Kiln module's step a
+        first. on_request: not one of the wizard's steps, only started
+        by its name (STEP=, a macro, a screen's page). True when added (False also for a Kiln module's step a
         plugin already replaced)."""
         if not self.kiln:
             return False
@@ -2996,7 +3006,8 @@ class AD5XSetup:
         self.plugin_steps[name] = {
             'name': name, 'label': str(label or name), 'handler': handler,
             'after': None if core else after, 'replaces': core,
-            'available': available, 'kiln': bool(kiln)}
+            'available': available, 'kiln': bool(kiln),
+            'on_request': bool(on_request)}
         self._restep()
         return True
     def _restep(self):
@@ -3162,7 +3173,7 @@ class AD5XSetup:
         params = saved.get('params')
         if not isinstance(params, dict):
             params = {}
-        if step not in self.steps or step not in self.plugin_steps:
+        if not self._known_step(step) or step not in self.plugin_steps:
             # (a core step of that name, the stock probe's when the probe
             # plugin is off, isn't the step that restarted)
             self.message = ("Step %s is not here any more (its plugin is "

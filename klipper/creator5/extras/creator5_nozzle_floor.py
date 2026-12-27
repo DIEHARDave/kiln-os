@@ -462,6 +462,10 @@ class Creator5NozzleFloor:
                 'z_offsets': [0.] * TOOLS,
                 'xy_offsets': [o[:2] for o in self.offsets],
                 'offsets': [list(o) for o in self.offsets],
+                # Each cylinder's center as KILN_ALIGN_MEASURE found it
+                # (dx, dy off where it was printed), None: not measured
+                'measured': [None if m is None else list(m[:2])
+                             for m in self.measured],
                 'bowl_zone': self.zone is not None,
                 'sources': list(self.sources)}
 

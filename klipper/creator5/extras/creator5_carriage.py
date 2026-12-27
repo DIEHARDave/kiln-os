@@ -130,6 +130,7 @@ class Creator5Carriage:
         self.setup = None
         self.plate_off = self.looking = False
         self.last = self.last_heights = None
+        self.last_xy = ''
         # What the screen shows of each tool: '', now, done or skip
         self.marks = []
         self.printer.register_event_handler('klippy:connect',
@@ -145,6 +146,9 @@ class Creator5Carriage:
             setup.register_step(
                 "nozzle_heights", "Nozzle heights (bowl)", self._heights_step,
                 after=("carriage",), available=self._available, kiln=True)
+            setup.register_step(
+                "nozzle_xy", "Nozzle X/Y", self._xy_step,
+                available=self._tool_changes, kiln=True, on_request=True)
 
     def _enabled(self, name):
         obj = self.printer.lookup_object(name, None)
@@ -158,6 +162,9 @@ class Creator5Carriage:
         heater off, every nozzle cold"""
         self._docked()
         self._cold()
+
+    def _tool_changes(self):
+        return self._enabled('creator5_toolchange')
 
     def _available(self):
         return (self._enabled('creator5_tool_align')
@@ -431,6 +438,19 @@ class Creator5Carriage:
             s.result("nozzles cleaned")
             s.step_done("Nozzles cleaned")
             return
+        self._on_bowl(self._heights_and_xy)
+        s.result(self.last_heights)
+        s.step_done("Nozzle heights: %s" % (self.last_heights,))
+
+    def _heights_and_xy(self):
+        if self._measure_heights():
+            self._offer_xy()
+
+    def _on_bowl(self, measure):
+        """The way to the bowl and back: the docks trusted, the nozzles
+        clean and cold, the plate off, the pin on the bowl, measure(), the
+        plate on"""
+        s = self.setup
         if s.ask("Before a tool is picked up", [
                 "Was the carriage taken off, or did anything hit it or the"
                 " tools, since the last calibration?",
@@ -455,16 +475,89 @@ class Creator5Carriage:
             s.ask("Build plate off", PLATE_OFF,
                   [("The plate is off", "ok", "primary")])
             self._pin()
-            if self._measure_heights():
-                self._offer_xy()
+            measure()
             self._plate_back()
         except Exception:
             self._make_safe()
             raise
         finally:
             self._idle_again()
-        s.result(self.last_heights)
-        s.step_done("Nozzle heights: %s" % (self.last_heights,))
+
+    # X and Y alone (KILN_NOZZLE_XY), on the bowl or with a small print
+    def _xy_step(self, params):
+        s = self.setup
+        self.plate_off = self.looking = False
+        how = "print"
+        if self._available():
+            how = s.ask("Where does each nozzle sit in X and Y?", [
+                "On the bowl: the build plate comes off and every nozzle"
+                " touches the bowl under it, cold (about 6 minutes). The"
+                " nozzles must be perfectly clean, their sides as well.",
+                "With a small print: every tool prints a little cylinder and"
+                " the probe pin measures them (about 20 minutes). The plate"
+                " stays on; every tool needs filament loaded."],
+                [("On the bowl", "bowl", "primary"),
+                 ("With a small print", "print")])
+        self.last_xy = "nothing saved"
+        if how == "bowl":
+            self._docked()
+
+            def measure():
+                if self._until_kept(self._xy_once):
+                    self.last_xy = "measured on the bowl, saved"
+            self._on_bowl(measure)
+        else:
+            self._xy_print()
+        s.result(self.last_xy)
+        s.step_done("Nozzle X/Y: %s" % (self.last_xy,))
+
+    def _xy_print(self):
+        s = self.setup
+        s.ask("Print four small cylinders", [
+            "The build plate is on and empty, and every tool has filament"
+            " loaded. The bed and the nozzles heat, each tool prints a"
+            " cylinder 2 mm tall, then the probe pin touches them.",
+            "Keep your hands out until the results show."],
+            [("Print them", "ok", "primary")])
+        self._mark(None, '')
+        s.status("Printing the cylinders", progress=.1, action="printing")
+        tools = ",".join(str(n) for n in range(TOOLS))
+        try:
+            s.run_gcode("KILN_ALIGN_CYLINDERS TOOLS=%s" % (tools,))
+        except self.printer.command_error as e:
+            # A cylinder the pin didn't get: the bed is still hot and the
+            # parts are still there, unless the print itself stopped
+            while True:
+                left = self._status('gcode_macro KILN_ALIGN_LAYER').get(
+                    'unmeasured')
+                if not left or self.printer.is_shutdown():
+                    raise
+                if s.ask("The measurement stopped", [
+                        str(e), "The cylinders are still on the plate and the"
+                        " bed is still hot, so they can be measured again."],
+                        [("Measure again", "again", "primary"),
+                         ("Give up", "stop")]) != "again":
+                    s.run_gcode("_KILN_ALIGN_CYLINDERS_END")
+                    raise
+                try:
+                    s.run_gcode("_KILN_ALIGN_CYLINDERS_MEASURE TOOLS=%s"
+                                % (tools,))
+                    break
+                except self.printer.command_error as again:
+                    e = again
+        s.run_gcode("KILN_ALIGN_RESULT REF=0")  # refuses what doesn't fit
+        got = self._status('creator5_nozzle_floor')['measured']
+        lines = ["How far each tool prints from T0:"] + [
+            "T%d: X %+.3f Y %+.3f mm" % ((n,) + tuple(
+                got[n][i] - got[0][i] for i in (0, 1)))
+            for n in range(1, TOOLS)]
+        if s.ask("The cylinders are measured", ["\n".join(lines),
+                 "Save corrects every tool by that. Below about 0.03 mm there"
+                 " is nothing to gain."],
+                 [("Save", "save", "primary"),
+                  ("Keep as it was", "keep")]) == "save":
+            s.run_gcode("KILN_ALIGN_RESULT REF=0 APPLY=1")
+            self.last_xy = "measured with a print, saved"
 
     def _clean(self, tools=None):
         """Each nozzle wiped by hand, the tool held in the hand on its cable:
@@ -723,7 +816,8 @@ class Creator5Carriage:
 
     def get_status(self, eventtime):
         return {'available': self._available(), 'last': self.last,
-                'last_heights': self.last_heights, 'tools': list(self.marks)}
+                'last_heights': self.last_heights,
+                'last_xy': self.last_xy, 'tools': list(self.marks)}
 
 
 def load_config(config):
