@@ -609,7 +609,7 @@ class Creator5Carriage:
                          " tip: clean it and measure again before you save."
                          % (" and ".join(far),))
         save, clean = ("Save", "save"), ("Clean first", "clean")
-        again, keep = ("Measure again", "again"), ("Keep old", "keep")
+        again, keep = ("Repeat", "again"), ("Keep old", "keep")
         return self.setup.ask(title, lines,
                               [clean + ("primary",), again, keep, save] if far
                               else [save + ("primary",), again, clean, keep])
