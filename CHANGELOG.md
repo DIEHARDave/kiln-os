@@ -11,6 +11,18 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc5 (2026-12-27)
+
+- **Klipper tries again when a board is slow to answer at the start** (PR #140, thanks to DIEHARDave!). Before, it could stop with "Unhandled exception during run" when a board needed more than 5 seconds to send its data. The Rust Klipper host never had this fault.
+
+- **No Korean row in the setup wizard's language step** (PR #141, thanks to DIEHARDave!). Kiln OS has no Korean language pack or font, so the row didn't work.
+
+- **No more message at the start that SSH host keys are lost** (PR #142, thanks to DIEHARDave!). They are kept.
+
+- **A spool changed while the printer was off is noticed** (AD5X). New filament put into the loaded slot with the power off left that slot marked as loaded although the toolhead was empty, so the next print with it could start without loading anything. With Flashforge's IFS firmware Kiln OS now waits for the toolhead sensor's first report (10 seconds at most); if the toolhead is empty, the slot is no longer marked as loaded and the new filament is fed in like any other. With Klipper firmware on the IFS, the slot is no longer marked as loaded about 20 seconds after the start if the toolhead has read empty all along, with a line in the console; nothing moves by itself, and the next load or print feeds the filament in.
+
+- **A pulled IFS cable is noticed** (AD5X with Flashforge's IFS firmware). With the cable out, Kiln OS kept reporting the IFS as connected until the next command failed. Now `printer.ifs.connected`, which the setup wizard's check, the slot data for slicers and plugins read, turns false after about 15 seconds without an answer while the printer is idle, and true again by itself when the IFS answers. Slots and the loaded slot are kept, and nothing changes during a print.
+
 ## v1.3.1-rc4 (2026-12-26)
 
 - **A print continued after a power cut no longer starts at top speed** (issue #137, found by DIEHARDave, thanks!). The saved feed rate was sent 60 times too high, so the first moves ran as fast as the printer's limits allow, until the file set its own speed. This was wrong since the feature came out.

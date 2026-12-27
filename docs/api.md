@@ -1408,7 +1408,7 @@ The IFS (4-slot filament unit). Absent when a plugin drives the IFS
 
 | Field | Type | |
 |---|---|---|
-| `connected` | bool | The IFS answers (serial link open, or Klipper IFS firmware) |
+| `connected` | bool | The IFS answers: the serial link is open and, since v1.3.1, the last three idle status polls were not all unanswered (cable out); always true with Klipper IFS firmware. The other fields keep their last values |
 | `mode` | string | `serial` (stock IFS firmware) or `mcu` (Kiln's Klipper IFS firmware). Since v0.0.44 |
 | `version` | string | IFS firmware version |
 | `busy` | bool | An IFS operation runs |

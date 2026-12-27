@@ -145,6 +145,9 @@ PRIME_AT_PRINT_MARGIN = 5.
 # Seconds between tries while the IFS is not answering (at start, or after
 # the link drops, e.g. a loose cable). The link comes back by itself.
 RECONNECT_INTERVAL = 10.
+# So many idle status polls in a row without an answer (the cable out: the
+# port stays open): printer.ifs says not connected until the next answer
+MISSED_POLLS = 3
 # MCU mode: length of one feeder move, in seconds at the feed speed (the
 # overshoot past a sensor is at most two of them)
 MCU_FEED_STEP_TIME = .5
@@ -153,6 +156,9 @@ RUNOUT_SETTLE_TIME = 2.
 # The loaded slot's IFS sensor and the toolhead sensor both read empty this
 # long (seconds) while idle: nothing is loaded any more (_check_loaded_gone)
 LOADED_GONE_TIME = 12.
+# After klippy:ready, new filament in the loaded slot waits this long
+# (seconds) for the toolhead sensor's first report (_await_head)
+HEAD_REPORT_TIME = 10.
 # Purge-out of a strand whose slot ran empty at the IFS (_purge_out): how
 # much more than the slot's tube (its tuned load distance, else
 # load_length) the extruder may push out before the swap gives up
@@ -660,6 +666,10 @@ class IFS:
         self.silk = [0] * MAX_CHANNELS
         self.stall = [0] * MAX_CHANNELS
         self.busy = False
+        # MCU mode: the slot recorded as loaded at klippy:ready, until the
+        # toolhead sensor sees filament or a slot is recorded (0: none)
+        self.start_slot = 0
+        self.head_due = 0.      # wait for the toolhead sensor until then
         self.is_ready = False     # klippy:ready seen (MCU mode pre-feeds after it)
         # MCU mode: the status light (LED_RED, LED_GREEN). led_enabled:
         # IFS_LED ENABLE= (saved: ifs_led); led_pins: (red, green) output_pin
@@ -674,6 +684,7 @@ class IFS:
         self.led_blink = False
         self.led_timer = None
         self.error = None         # last failure, for printer.ifs.error
+        self.missed_polls = 0
         self.error_channel = 0    # slot it concerns, 0 = none or unknown
         self.driver_fault = False  # a motor fault: activity driver_error
         # Host-tracked progress (OPERATIONS, PHASES): set by _run and the
@@ -1135,6 +1146,10 @@ class IFS:
                     self.rx_lines = []
                     self.rx_buf = b""
                     logging.debug("ifs: <- %s", reply)
+                    if self.missed_polls >= MISSED_POLLS:
+                        logging.info("ifs: %s answers again",
+                                     self.serial_port)
+                    self.missed_polls = 0
                     return reply
             if self.reactor.monotonic() >= end:
                 raise IfsError("no reply to %s" % (cmd,), fault=False)
@@ -1235,6 +1250,7 @@ class IFS:
                     logging.info("ifs: status poll failed: %s", e)
                     adopt = False
                     self.gone_since = None
+                    self._poll_missed()
             if adopt and not self.gcode.get_mutex().test():
                 # Its save under the G-code mutex (_background_save), taken
                 # before self.mutex as a command takes them; a command
@@ -1248,12 +1264,23 @@ class IFS:
         if self.auto_refill and self._in_print():
             return eventtime + min(self.status_interval, self.refill_poll)
         return eventtime + self.status_interval
+    def _poll_missed(self):
+        """A status poll failed: counted only while the printer is idle. In
+        a print, a pause or a command a late answer is normal."""
+        if self._print_holds_printer() or self.gcode.get_mutex().test():
+            return
+        self.missed_polls += 1
+        if self.missed_polls == MISSED_POLLS:
+            logging.warning("ifs: no answer on %s: not connected",
+                            self.serial_port)
     def _handle_ready(self):
         # Sensors settle before ready: what they saw until now doesn't count
         self.mcu_present = None
         self.mcu_inserted = 0
         self.adopt_pending = True
         self.gone_since = None
+        self.head_due = self.reactor.monotonic() + HEAD_REPORT_TIME
+        self.start_slot = self.channel if self.is_mcu_mode else 0
         # A zMod-compat print that did not end in a state we saw (power loss,
         # shutdown, restart): no print runs now, so its map mode goes back.
         # From a callback: SAVE_VARIABLE waits for its file write, and
@@ -1381,15 +1408,35 @@ class IFS:
             if obj is not None and obj.get_status(eventtime)[key]:
                 return False
         return True
+    def _await_head(self, eventtime):
+        """The toolhead sensor has yet to say whether the loaded slot is in
+        the toolhead: before klippy:ready (_loaded_gone can't tell then),
+        and after it until its first report. A sensor silent for
+        HEAD_REPORT_TIME is not waited for, nor a missing one, nor without
+        status polls, which decide later."""
+        adc = self._head_adc()
+        if adc is None or not self.status_interval:
+            return False
+        return not self.is_ready or (not adc.get_last_value()[0]
+                                     and eventtime < self.head_due)
     def _check_loaded_gone(self, eventtime):
         """From the status poll: the loaded slot's filament was pulled out
         by hand, of the toolhead and of the IFS. Left as loaded, the slot's
-        next spool was only acknowledged, never pre-fed."""
+        next spool was only acknowledged, never pre-fed.
+        MCU mode, the toolhead empty since klippy:ready: also with filament
+        in the slot. A spool changed while the printer was off gives no
+        insert flag there (the board's own does), and a print start took the
+        slot as already in the nozzle. Only the record goes: where that
+        filament's end is, nobody knows, and only the toolhead sensor could
+        stop the feeder; the next load feeds it in."""
+        if self.start_slot and self.head_state():
+            self.start_slot = 0
         chan, st = self.channel, self.last_status
         inlet = "temperature_sensor ifs_spool%d_inlet" % (chan,)
+        filled = chan in self._mask(st.get('silk_state', -1))
         if (not self._loaded_gone(eventtime)
                 or st.get('FFS_state') != STATE_READY
-                or chan in self._mask(st.get('silk_state', -1))
+                or (filled and chan != self.start_slot)
                 # MCU mode: a slot without its sensor reads empty too
                 or (self.is_mcu_mode
                     and self.printer.lookup_object(inlet, None) is None)):
@@ -1398,11 +1445,18 @@ class IFS:
             self.gone_since = (chan, eventtime)
         elif (eventtime - self.gone_since[1] >= LOADED_GONE_TIME
                 and not self.gcode.get_mutex().test()):
+            if filled:
+                self._background_save(
+                    self._clear_loaded, chan,
+                    "the toolhead has been empty since the start",
+                    ". The next load feeds its filament in (IFS_LOAD "
+                    "SLOT=%d, the screen or a print)" % (chan,))
+                return
             self._background_save(
                 self._clear_loaded, chan,
                 "slot %d's filament is out of the toolhead and the IFS"
                 % (chan,))
-    def _clear_loaded(self, chan, why):
+    def _clear_loaded(self, chan, why, note=""):
         """Nothing loaded, as IFS_SET_CHANNEL CHANNEL=0 records it (the
         caller holds the G-code mutex)."""
         with self.mutex:
@@ -1417,7 +1471,7 @@ class IFS:
             except self.gcode.error as e:
                 # A failed save, from a timer: it must not stop Klipper
                 logging.warning("ifs: nothing loaded, not saved: %s", e)
-        self.gcode.respond_info("IFS: " + msg)
+        self.gcode.respond_info("IFS: " + msg + note)
     def _prefeed_inserted(self, eventtime):
         """Pre-feed every channel flagged as newly inserted (stock does
         this at power-on). In MCU mode the moves are G-code
@@ -1435,6 +1489,12 @@ class IFS:
         # New filament in the loaded slot with the toolhead empty: the old
         # was pulled out by hand, so this one is fed like any other
         loaded = self.channel
+        if loaded in chans and self._await_head(eventtime):
+            # Not acknowledged yet: a later poll decides. The other slots
+            # don't wait
+            chans.remove(loaded)
+            if not chans:
+                return
         gone = loaded in chans and self._loaded_gone(eventtime)
         why = "new filament in slot %d, the toolhead is empty" % (loaded,)
         if not self.is_mcu_mode:
@@ -1638,7 +1698,8 @@ class IFS:
             activity, activity_channel = "driver_error", self.error_channel
         count = len(self.channels)
         return {
-            'connected': self.is_mcu_mode or (self.fd is not None),
+            'connected': self.is_mcu_mode or (
+                self.fd is not None and self.missed_polls < MISSED_POLLS),
             'mode': "mcu" if self.is_mcu_mode else "serial",
             'version': self.version,
             'busy': self.busy,
@@ -1810,16 +1871,19 @@ class IFS:
         """The toolhead sensor for callers that must not guess (the setup
         wizard, IFS_FIND_HEAD_SLOT): True / False, None when there is no
         head_sensor or it has not reported yet."""
-        if self.head_sensor is None:
-            return None
-        qa = self.printer.lookup_object('query_adc', None)
-        adc = qa.adc.get(self.head_sensor) if qa is not None else None
+        adc = self._head_adc()
         if adc is None:
             return None
         t, value = adc.get_last_value()
         if not t:
             return None
         return value <= self.head_below or value >= self.head_above
+    def _head_adc(self):
+        """The toolhead sensor's ADC, None without one."""
+        if self.head_sensor is None:
+            return None
+        qa = self.printer.lookup_object('query_adc', None)
+        return qa.adc.get(self.head_sensor) if qa is not None else None
     def _adopt_after_poll(self):
         with self.mutex:
             if self.adopt_pending and not self.busy:
@@ -2481,6 +2545,7 @@ class IFS:
         # after it: a power cut between the two leaves the slot marked a
         # guess, never a guess marked as Kiln's. With nothing loaded the
         # saved source is left as it is (read only with a channel)
+        self.start_slot = 0
         source = source if chan else ""
         keep = source if source in SAVED_SOURCES else None
         if keep is not None and keep != self.saved_source:
