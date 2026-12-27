@@ -38,8 +38,8 @@
 # a carriage that has moved: then nothing is picked up), three floor touches
 # per nozzle (TOOL_ALIGN_HEIGHT), the new heights shown beside the saved ones
 # and saved when wanted (heights only: X and Y stay), the plate back on. With
-# CLEAN=1 (KILN_NOZZLE_CLEAN) only the cleaning: each tool heated on the
-# carriage, one at a time, and wiped by hand.
+# CLEAN=1 (KILN_NOZZLE_CLEAN) only the cleaning: each tool taken off its dock
+# by hand, heated in the hand, wiped and put back; nothing moves.
 #
 #   [creator5_carriage]
 #   #reference: x, y      # the bowl's center by the pin when the docks were
@@ -58,9 +58,7 @@
 #   #moved: 0.25          # mm the bowl may read off where the docks'
 #                         # correction has it before the heights step stops
 #   #height_warn: 0.15    # mm a nozzle's height may change without a remark
-#   #clean_gcode: _KILN_NOZZLE_CLEAN_HEAT T={tool}
-#   #clean_done_gcode: _KILN_NOZZLE_CLEAN_DONE T={tool}
-#   #clean_z: 120         # the bed this far down while a nozzle is wiped
+#   #clean_temp: 240      # C to wipe a nozzle at, without a material set
 #
 # Copyright (C) 2026  Kiln OS contributors
 #
@@ -121,15 +119,13 @@ class Creator5Carriage:
                           ' DOCK_SPEED={speed}')
         self.moved = config.getfloat('moved', .25, above=0., maxval=1.)
         self.height_warn = config.getfloat('height_warn', .15, above=0.)
-        self.clean_gcode = config.get('clean_gcode',
-                                      '_KILN_NOZZLE_CLEAN_HEAT T={tool}')
-        self.clean_done_gcode = config.get(
-            'clean_done_gcode', '_KILN_NOZZLE_CLEAN_DONE T={tool}')
-        self.clean_z = config.getfloat('clean_z', 120., minval=20.,
-                                       maxval=250.)
+        self.clean_temp = config.getfloat('clean_temp', 240., minval=150.,
+                                          maxval=300.)
         self.setup = None
         self.plate_off = self.looking = False
         self.last = self.last_heights = None
+        # What the screen shows of each tool: '', now, done or skip
+        self.marks = []
         self.printer.register_event_handler('klippy:connect',
                                             self._handle_connect)
 
@@ -188,6 +184,8 @@ class Creator5Carriage:
         self._stay_awake()
         try:
             self._inspect()
+            self._docked()
+            self._cool()
             s.run_gcode("M84")
             s.ask("Check the carriage", HANDS,
                   [("It moves freely", "ok", "primary"),
@@ -220,6 +218,14 @@ class Creator5Carriage:
         s.result(self.last)
         self._offsets()
 
+    def _mark(self, n, what):
+        """Tool n is `now` (earlier ones stay as they were), done or skip;
+        None: a new round"""
+        if n is None:
+            self.marks = [''] * TOOLS
+        else:
+            self.marks[n] = what
+
     def _plate_back(self):
         s = self.setup
         # Room to lay the plate on
@@ -246,6 +252,25 @@ class Creator5Carriage:
     def _docked(self):
         s = self.setup
         tc = self.printer.lookup_object('creator5_toolchange')
+        n = tc.mounted()
+        if n >= 0:
+            if s.ask("T%d is on the carriage" % (n,), [
+                    "It has to go back in its dock first. The printer moves"
+                    " for that: keep your hands out, the build plate on and"
+                    " nothing on it.",
+                    "If the carriage was taken off since T%d was picked up,"
+                    " stop here instead: its dock may read shifted." % (n,)],
+                    [("Put T%d back" % (n,), "back", "primary"),
+                     ("Stop here", "stop")]) != "back":
+                s.step_failed("T%d is still on the carriage" % (n,))
+            s.status("Putting T%d back" % (n,), action="moving")
+            homed = self._status('toolhead')['homed_axes']
+            if all(a in homed for a in "xyz"):
+                s.run_gcode("_KILN_BED_CLEAR Z=10")
+                s.run_gcode(self.drop_gcode.format(speed=self.dock_speed))
+            else:
+                # The position is lost (motors off, a restart)
+                s.run_gcode("TOOL_RECOVER")
         if tc.mounted() != -1:
             s.step_failed("Every tool must be in its dock and the carriage"
                           " empty (%s)" % (tc.explain(),))
@@ -269,21 +294,16 @@ class Creator5Carriage:
 
     def _inspect(self):
         s = self.setup
+        self._mark(None, '')
         for n in range(TOOLS):
+            self._mark(n, 'now')
             s.status("Looking over the tools", progress=.04 * n)
             while s.ask("T%d: any filament on it?" % (n,),
                         [INSPECT[0] % (n,), INSPECT[1]],
                         [("T%d is clean" % (n,), "clean", "primary"),
-                         ("It won't come off", "stuck")]) != "clean":
-                if s.ask("T%d needs cleaning" % (n,), [
-                        "Stop here and clean T%d first. To soften the"
-                        " plastic, heat T%d from its temperature page, wipe"
-                        " it, turn it off and let it cool below 50 C." % (
-                            n, n),
-                        "Then start this calibration again."],
-                        [("Stop here", "stop", "primary"),
-                         ("Look at T%d again" % (n,), "again")]) == "stop":
-                    s.step_failed("Clean T%d, then start again" % (n,))
+                         ("Clean it hot", "hot")]) != "clean":
+                self._clean([n])
+            self._mark(n, 'done')
 
     def _bowl_shift(self):
         """Homes, measures the bowl with the pin; how far it reads from the
@@ -332,7 +352,9 @@ class Creator5Carriage:
     def _look(self, shift):
         s = self.setup
         s.run_gcode("TOOL_DOCK_SHIFT X=%.4f Y=%.4f" % shift)
+        self._mark(None, '')
         for n in range(TOOLS):
+            self._mark(n, 'now')
             for gap in self.looks if n == 0 else sorted(
                     {self.looks[0], self.looks[-1]}, reverse=True):
                 s.status("To T%d's dock, %g mm short" % (n, gap),
@@ -351,6 +373,7 @@ class Creator5Carriage:
                                   " %+.2f Y %+.2f). Nothing was picked up"
                                   % ((n,) + shift))
             s.run_gcode("TOOL_DOCK_LOOK OUT=1 SPEED=20")
+            self._mark(n, 'done')
 
     def _try_tools(self):
         s = self.setup
@@ -358,20 +381,27 @@ class Creator5Carriage:
             "Each tool is now picked up and put back once, slowly. Watch the"
             " first one closely. Nothing heats."],
             [("Start with T0", "ok", "primary")])
+        self._mark(None, '')
         for n in range(TOOLS):
+            self._mark(n, 'now')
             s.status("T%d: picking it up and putting it back" % (n,),
                      progress=.7 + .05 * n, action="moving")
             s.run_gcode(self.pick_gcode.format(tool=n,
                                                speed=self.dock_speed))
             s.run_gcode(self.drop_gcode.format(tool=n,
                                                speed=self.dock_speed))
+            self._mark(n, 'done')
 
     # The nozzle heights
     def _heights_step(self, params):
         s = self.setup
         self.plate_off = self.looking = False
-        only_clean = params.get('CLEAN') == '1'
         self._docked()
+        if params.get('CLEAN') == '1':
+            self._clean()
+            s.result("nozzles cleaned")
+            s.step_done("Nozzles cleaned")
+            return
         if s.ask("Before a tool is picked up", [
                 "Was the carriage taken off, or did anything hit it or the"
                 " tools, since the last calibration?",
@@ -382,16 +412,13 @@ class Creator5Carriage:
             self._step(params)
             return
         try:
-            if only_clean or s.ask("Are the nozzles clean?", [
+            if s.ask("Are the nozzles clean?", [
                     "The bowl needs perfectly clean nozzles: a little filament"
                     " on a tip gives a wrong height."],
                     [("Clean them first", "clean", "primary"),
                      ("They are clean", "ok")]) == "clean":
                 self._clean()
-            if only_clean:
-                s.result("nozzles cleaned")
-                s.step_done("Nozzles cleaned")
-                return
+                self._docked()
             self._stay_awake()
             self._cool()
             self._cold()
@@ -416,35 +443,80 @@ class Creator5Carriage:
         s.result(self.last_heights)
         s.step_done("Nozzle heights: %s" % (self.last_heights,))
 
-    def _clean(self):
+    def _clean(self, tools=None):
+        """Each nozzle wiped by hand, the tool held in the hand on its cable:
+        nothing moves, so this needs no homing and no checked docks. A tool is
+        heated only while its dock says it is out, and goes back with its
+        heater off"""
         s = self.setup
-        for n in range(TOOLS):
+        s.run_gcode("M84")
+        if tools is None:
+            self._mark(None, '')
+        for n in range(TOOLS) if tools is None else tools:
+            self._mark(n, 'now')
             key = s.ask("T%d: clean its nozzle?" % (n,), [
-                "The printer takes T%d, heats it to its filament's temperature"
-                " and holds it out for you to wipe. Then it cools in its"
-                " dock." % (n,)],
-                [("Heat T%d" % (n,), "heat", "primary"),
-                 ("Skip T%d" % (n,), "skip"), ("No more", "end")])
+                "Take T%d off its dock by hand, straight toward you, its cable"
+                " and tube still on. The motors are off: push the carriage"
+                " aside first if it is in the way. Don't push the side lever"
+                " in, it cuts the filament." % (n,),
+                "Hold it by its body, the nozzle away from you and from the"
+                " cables. Only then heat it."],
+                [("T%d is in my hand: heat it" % (n,), "heat", "primary"),
+                 ("Skip T%d" % (n,), "skip")]
+                + ([("No more", "end")] if tools is None else []))
+            if key != "heat":
+                self._mark(n, 'skip')
             if key == "end":
                 break
             if key == "skip":
                 continue
-            s.status("T%d: heating for cleaning" % (n,), progress=.05 * n,
-                     action="heating")
-            try:
-                s.run_gcode(self.clean_gcode.format(tool=n))
-                s.run_gcode("_KILN_BED_CLEAR Z=%g\nM400" % (self.clean_z,))
-                s.ask("Wipe T%d's nozzle now" % (n,), [
-                    "It is HOT: don't touch it with your fingers.",
-                    "Wipe the tip and its sides with a brass brush, or a"
-                    " folded cloth held in pliers, until the metal shows clean"
-                    " all around. Don't push it sideways hard."],
-                    [("T%d is clean" % (n,), "ok", "primary")])
-            finally:
-                self.printer.lookup_object('gcode').run_script(
-                    self.clean_done_gcode.format(tool=n))
-        if self.printer.lookup_object('creator5_toolchange').mounted() >= 0:
-            s.run_gcode(self.drop_gcode.format(speed=20))
+            while self._tool_state(n) != "away":
+                if s.ask("T%d still reads docked" % (n,), [
+                        "The switch in T%d's dock says the tool is in it."
+                        " Nothing heats until it is out." % (n,)],
+                        [("It is out now", "again", "primary"),
+                         ("Skip T%d" % (n,), "skip")]) == "skip":
+                    self._mark(n, 'skip')
+                    break
+            else:
+                self._clean_in_hand(n)
+                self._mark(n, 'done')
+
+    def _tool_state(self, n):
+        # The switch may need a moment
+        self.setup.pause(.5)
+        return self.printer.lookup_object('creator5_toolchange').tool_state(n)
+
+    def _clean_in_hand(self, n):
+        s = self.setup
+        mats = self.printer.lookup_object('kiln_materials', None)
+        temp = (mats.temp(n) if mats is not None else None) or self.clean_temp
+        heater = self.printer.lookup_object(self._hotends()[n])
+        reactor = self.printer.get_reactor()
+        try:
+            s.run_gcode("KILN_TOOL_TEMP T=%d S=%.0f" % (n, temp))
+            while True:
+                now = heater.get_status(reactor.monotonic())['temperature']
+                if now >= temp - 5.:
+                    break
+                s.status("T%d in your hand: %.0f of %.0f C" % (n, now, temp),
+                         progress=max(0., min(1., (now - 20.) / (temp - 20.))),
+                         action="heating")
+                s.pause(1.)
+            s.ask("Wipe T%d's nozzle now" % (n,), [
+                "The nozzle is HOT (%.0f C). Wipe the tip and its sides with a"
+                " brass brush, or a folded cloth held in pliers, until the"
+                " metal shows clean all around." % (temp,)],
+                [("T%d is clean, heater off" % (n,), "ok", "primary")])
+        finally:
+            self.printer.lookup_object('gcode').run_script(
+                "KILN_TOOL_TEMP T=%d S=0" % (n,))
+        while s.ask("Put T%d back" % (n,), [
+                "Its heater is off, but the nozzle is still hot. Push T%d"
+                " straight back onto its dock until it sits flush." % (n,)],
+                [("T%d is in its dock" % (n,), "ok", "primary")]) \
+                and self._tool_state(n) != "docked":
+            s.status("T%d's dock doesn't see it yet" % (n,))
 
     def _cool(self):
         """Waits for every nozzle to cool; Abort ends it"""
@@ -469,7 +541,9 @@ class Creator5Carriage:
         """Each nozzle on the bowl's floor (the pin measured, the plate off,
         the carriage empty), then the result shown and saved when wanted"""
         s = self.setup
+        self._mark(None, '')
         for n in range(TOOLS):
+            self._mark(n, 'now')
             s.status("T%d: its height on the bowl" % (n,),
                      progress=.4 + .1 * n, action="measuring")
             s.run_gcode("_KILN_BED_CLEAR Z=10")
@@ -483,6 +557,7 @@ class Creator5Carriage:
                     gcode = self.printer.lookup_object('gcode')
                     gcode.run_script("_KILN_BED_CLEAR Z=10")
                     gcode.run_script(self.drop_gcode.format(speed=20))
+            self._mark(n, 'done')
         new = self._status('creator5_tool_align')['heights']
         old = [o[2] for o in self._status('creator5_nozzle_floor')['offsets']]
         lines, far = [], []
@@ -553,7 +628,7 @@ class Creator5Carriage:
 
     def get_status(self, eventtime):
         return {'available': self._available(), 'last': self.last,
-                'last_heights': self.last_heights}
+                'last_heights': self.last_heights, 'tools': list(self.marks)}
 
 
 def load_config(config):

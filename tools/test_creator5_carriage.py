@@ -41,20 +41,25 @@ class World:
     command_error = CommandError
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
-                 mounted=-1, temp=22., target=0., heights=None, shift=None):
+                 mounted=-1, temp=22., target=0., heights=None, shift=None,
+                 stuck=False, homed=""):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
         w = self
         heater = Obj(get_status=lambda e: {'temperature': temp,
                                            'target': target})
-        self.tc = Obj(mounted=lambda: mounted, explain=lambda: "T0 away",
+        self.on = mounted
+        self.tc = Obj(mounted=lambda: w.on, explain=lambda: "T0 away",
                       base_docks=lambda: ([297.] * 4, [55.] * 4),
                       trial_shift=None, dock_shift=lambda: shift or (0., 0.),
+                      tool_state=self.tool_state,
                       get_status=lambda e: {'enabled': True})
+        self.stuck, self.hot = stuck, None
         kin = Obj(clear_homing_state=lambda a: setattr(w, 'cleared', a))
 
         self.temps = [180., 180., 20., 20.]
-        cooling = Obj(get_status=lambda e: {'temperature': self.temps.pop(0)
+        cooling = Obj(get_status=lambda e: {'temperature': 250. if self.hot
+                                            else self.temps.pop(0)
                                             if self.temps else 20.})
 
         def manual():
@@ -71,14 +76,22 @@ class World:
                 lookup_heater=lambda n: heater),
             'gcode': Obj(run_script=self.run_gcode,
                          respond_info=lambda m: None),
-            'toolhead': Obj(get_kinematics=lambda: kin),
+            'toolhead': Obj(get_kinematics=lambda: kin, get_status=lambda e: {
+                'homed_axes': homed}),
             'kiln_tool_offsets': Obj(run_manual=manual),
+            'kiln_materials': Obj(temp=lambda n: 250.),
             'kiln_setup': self,
             'configfile': Obj(get_status=lambda e: {
                 'settings': {'idle_timeout': {'timeout': 600.}}})}
         self.steps = {}
         for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
             self.objects[name] = cooling
+
+    def tool_state(self, n):
+        # out of its dock from the first question about it to "Put it back"
+        asked = [x for x in self.log if "T%d" % n in x and x[0] == "?"]
+        out = asked and "Put" not in asked[-1] and "any" not in asked[-1]
+        return "away" if out and not self.stuck else "docked"
 
     def lookup_object(self, name, default=None):
         return self.objects.get(name, default)
@@ -99,6 +112,10 @@ class World:
 
     def run_gcode(self, script):
         self.log.append(script)
+        if script == "TOOL_RECOVER" or "UNSELECT" in script:
+            self.on = -1
+        if script.startswith("KILN_TOOL_TEMP"):
+            self.hot = not script.endswith("S=0")
         if script.startswith("TOOL_DOCK_SHIFT X="):
             self.tc.trial_shift = script
         if script == "TOOL_DOCK_SHIFT SAVE=1":
@@ -110,6 +127,8 @@ class World:
         self.log.append("? " + title)
         for key, answer in self.answers.items():
             if key in title:
+                if isinstance(answer, list):
+                    answer = answer.pop(0)
                 if answer == "abort":
                     raise CommandError("Aborted")
                 assert answer in [b[1] for b in buttons], (title, answer)
@@ -171,7 +190,7 @@ check("a clean run", err is None and w.log[-1] == "done"
       and "X +0.33 Y -0.10" in w.done)
 check("every tool looked over before anything moves",
       w.log[1:5] == ["? T%d: any filament on it?" % n for n in range(4)]
-      and w.log[5] == "M84")
+      and at(w, "M84") > 4 and at(w, "M84") < at(w, "G28"))
 check("plate off, home, home X from home_y, Z, then the pin",
       at(w, "Build plate off") < at(w, "G28 X Y") < at(w, "Y214.000")
       < at(w, "G28 Z") < at(w, "TARGET=PROBE") < at(w, "TOOL_DOCK_SHIFT X"))
@@ -194,16 +213,24 @@ check("Z homes again once the plate is on, and stays homed",
 w, m, err = go()
 check("on to the paper test when asked", err is None and w.went_on)
 
-w, m, err = go(mounted=2)
-check("a tool on the carriage: nothing asked or moved",
+w, m, err = go(mounted=2, answers={"is on the carriage": "stop"})
+check("a tool on the carriage, stopped: nothing moved",
+      err is not None and w.log == ["? T2 is on the carriage"])
+for homed, how in (("", "TOOL_RECOVER"), ("xyz", "UNSELECT")):
+    w, m, err = go(mounted=2, homed=homed, answers={"docks are": "stop"})
+    check("a tool on the carriage (homed '%s'): put back, then on" % homed,
+          err is None and at(w, how) < at(w, "T0: any filament"))
+w, m, err = go(mounted=-2)
+check("switches that disagree: nothing asked or moved",
       err is not None and w.log == [])
 w, m, err = go(temp=80.)
 check("a warm nozzle: nothing asked or moved", "80" in err and w.log == [])
 w, m, err = go(target=50.)
 check("a heater on: nothing asked or moved", err and w.log == [])
-w, m, err = go(answers={"T2: any": "stuck", "needs cleaning": "stop"})
-check("a dirty tool stops before any move", "Clean T2" in err
-      and not any("G28" in x or x == "M84" for x in w.log))
+w, m, err = go(answers={"T2: any": ["hot", "clean"], "docks are": "stop"})
+check("a dirty tool is cleaned by hand, looked at again, cooled, all before"
+      " any move", err is None and at(w, "T=2 S=250") < at(w, "T=2 S=0")
+      < at(w, "G28") and sum("T2: any" in x for x in w.log) == 2)
 w, m, err = go(answers={"Check the carriage": "stop"})
 check("a carriage that catches stops before any move",
       err and not any("G28" in x for x in w.log))
@@ -262,18 +289,24 @@ w, m, err = go(answers={"Before a tool": "yes", "docks are done": "stop",
                         "heights now": "skip"}, step="nozzle_heights")
 check("the carriage was off: the docks first",
       err is None and at(w, "Check the carriage") < at(w, "SELECT_TOOL"))
-w, m, err = go(params={'CLEAN': '1'}, answers={"T2: clean": "skip",
-                                               "T3: clean": "end"},
-               step="nozzle_heights")
-check("cleaning only: T0 and T1 heated, turned off, nothing measured",
-      err is None and [x for x in w.log if "CLEAN_" in x] == [
-          "_KILN_NOZZLE_CLEAN_HEAT T=0", "_KILN_NOZZLE_CLEAN_DONE T=0",
-          "_KILN_NOZZLE_CLEAN_HEAT T=1", "_KILN_NOZZLE_CLEAN_DONE T=1"]
-      and not any("G28" in x or "plate" in x for x in w.log))
-w, m, err = go(params={'CLEAN': '1'}, answers={"Wipe T0": "abort"},
-               step="nozzle_heights")
+CLEAN = dict(step="nozzle_heights", params={'CLEAN': '1'})
+w, m, err = go(answers={"T2: clean": "skip", "T3: clean": "end"}, **CLEAN)
+check("cleaning: T0 and T1 heated in the hand and turned off, nothing moves",
+      err is None and [x for x in w.log if "TOOL_TEMP" in x] == [
+          "KILN_TOOL_TEMP T=0 S=250", "KILN_TOOL_TEMP T=0 S=0",
+          "KILN_TOOL_TEMP T=1 S=250", "KILN_TOOL_TEMP T=1 S=0"]
+      and all(x[0] == "?" or x in ("M84", "wait") or "TOOL_TEMP" in x
+              or x == "done" for x in w.log))
+check("the heater goes off before the tool goes back",
+      at(w, "T=0 S=0") < at(w, "Put T0 back"))
+w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end",
+                        "still reads docked": "skip"}, stuck=True, **CLEAN)
+check("a tool still in its dock is not heated", err is None
+      and at(w, "still reads docked") < 99
+      and not any("TOOL_TEMP" in x for x in w.log))
+w, m, err = go(answers={"Wipe T0": "abort"}, **CLEAN)
 check("aborted with a hot nozzle: its heater is turned off",
-      err and w.log[-1] == "_KILN_NOZZLE_CLEAN_DONE T=0")
+      err and w.log[-1] == "KILN_TOOL_TEMP T=0 S=0")
 
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
