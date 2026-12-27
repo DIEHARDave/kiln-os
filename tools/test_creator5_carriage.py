@@ -23,6 +23,10 @@ def check(name, ok):
     fails += not ok
 
 
+# Each nozzle on the bowl's rim: T1-T3 0.05, 0.10, 0.15 mm in X from T0
+XY = {'T%d' % n: [15.9 + .05 * n, 213.5, 1.2] for n in range(4)}
+
+
 class CommandError(Exception):
     pass
 
@@ -42,7 +46,7 @@ class World:
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
                  mounted=-1, temp=22., target=0., heights=None, shift=None,
-                 stuck=False, homed=""):
+                 stuck=False, homed="", xy=None):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
         w = self
@@ -67,10 +71,12 @@ class World:
         self.objects = {
             'creator5_toolchange': self.tc,
             'creator5_tool_align': Obj(get_status=lambda e: {
-                'enabled': True, 'centers': {'PROBE': list(center) + [-1.9]}
+                'enabled': True, 'centers': dict(
+                    XY, PROBE=list(center) + [-1.9], **(xy or {}))
                 if center else {}, 'heights': dict(heights or HEIGHTS)}),
             'creator5_nozzle_floor': Obj(get_status=lambda e: {
-                'offsets': [[0., 0., z] for z in (3.05, 3.1, 3.2, None)]}),
+                'offsets': [[.05 * n, 0., z] for n, z in enumerate(
+                    (3.05, 3.1, 3.2, None))]}),
             'heaters': Obj(get_status=lambda e: {
                 'available_heaters': ['heater_bed', 'extruder']},
                 lookup_heater=lambda n: heater),
@@ -210,8 +216,8 @@ check("all four tried slowly", sum("SELECT_TOOL T=" in x and
 check("Z homes again once the plate is on, and stays homed",
       len(w.log) - 1 - w.log[::-1].index("G28 Z") > at(w, "Build plate on")
       and w.cleared == '')
-w, m, err = go()
-check("on to the paper test when asked", err is None and w.went_on)
+w, m, err = go(answers={"heights now": "skip"})
+check("on to the paper test when asked, the heights skipped", err is None and w.went_on)
 
 w, m, err = go(mounted=2, answers={"is on the carriage": "stop"})
 check("a tool on the carriage, stopped: nothing moved",
@@ -257,7 +263,7 @@ check("a failed pick-up: nothing moves after it, the shift is kept",
 
 # --- The nozzle heights on the bowl
 H = dict(step="nozzle_heights", center=(28.6, 213.8), shift=(.33, -.1))
-w, m, err = go(answers={"nozzles clean": "ok"}, **H)
+w, m, err = go(answers={"nozzles clean": "ok", "Go on with": "skip"}, **H)
 check("heights: a clean run, saved", err is None
       and "TOOL_ALIGN_SAVE AXES=Z" in w.log and "T1 3.090" in w.done)
 check("cools, plate off, the pin first, then each nozzle, plate on, Z",
@@ -320,6 +326,33 @@ w, m, err = go(answers={"Before a tool": "yes"}, step="nozzle_heights")
 check("the carriage was off: sent to Tool docks, nothing moved",
       "Tool docks" in (err or "") and not any(
           "G28" in x or "SELECT_TOOL" in x or "TARGET" in x for x in w.log))
+RIM = ["TOOL_ALIGN_MEASURE TARGET=T%d" % n for n in range(4)]
+w, m, err = go(answers={"nozzles clean": "ok"}, **H)
+check("saved: X and Y on the bowl next, the plate still off, then saved too",
+      err is None and [x for x in w.log if x in RIM] == RIM
+      and at(w, "SAVE AXES=Z") < at(w, "Go on with X and Y?") < at(w, RIM[0])
+      < at(w, RIM[3]) < at(w, "X and Y of the nozzles")
+      < at(w, "SAVE AXES=XY") < at(w, "Build plate on")
+      and "X/Y saved" in w.done)
+w, m, err = go(answers={"nozzles clean": "ok", "Go on with": "skip"}, **H)
+check("... not now: the plate back on, no rim touched", err is None
+      and not any(x in RIM or "AXES=XY" in x for x in w.log)
+      and at(w, "Build plate on") < 10 ** 6 and "X/Y" not in w.done)
+w, m, err = go(answers={"nozzles clean": "ok", "X and Y of": "keep"}, **H)
+check("... measured, the old X and Y kept", err is None
+      and not any("AXES=XY" in x for x in w.log) and "X/Y" not in w.done)
+w, m, err = go(answers={"nozzles clean": "ok", "T0: clean": "abort"},
+               xy={'T2': [16.4, 213.5, 1.2]}, **H)
+check("... one far off: cleaning comes first", err == "Aborted"
+      and not any("AXES=XY" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok"}, fail=RIM[2], **H)
+check("... a failed rim touch: that tool goes back, X and Y not saved",
+      err and "UNSELECT" in w.log[-1] and w.cleared == "z"
+      and not any("AXES=XY" in x for x in w.log))
+w, m, err = go(answers={"heights now": "measure"})
+check("Tool docks: the heights, X and Y, no paper test after them",
+      err is None and [x for x in w.log if x in RIM] == RIM
+      and not w.went_on and at(w, "docks are done") == 10 ** 6)
 CLEAN = dict(step="nozzle_heights", params={'CLEAN': '1'})
 w, m, err = go(answers={"T2: clean": "skip", "T3: clean": "end"}, **CLEAN)
 check("cleaning: T0 and T1 heated in the hand and turned off, nothing moves",

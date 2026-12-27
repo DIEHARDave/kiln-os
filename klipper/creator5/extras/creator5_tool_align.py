@@ -637,6 +637,27 @@ class Creator5ToolAlign:
         gcmd.respond_info("%s: heights saved: %s" % (name, ", ".join(
             "T%d %.3f" % v for v in sorted(new.items()))))
 
+    def _save_xy(self, gcmd):
+        """AXES=XY: each measured tool's X/Y from T0; the heights stay"""
+        name = "TOOL_ALIGN_SAVE"
+        floor = self.printer.lookup_object('creator5_nozzle_floor', None)
+        new = {int(t[1]): v[:2] for t, v in offsets(self.centers).items()
+               if t != "PROBE"}
+        if floor is None or not new:
+            raise gcmd.error("%s AXES=XY: measure T0 and at least one other"
+                             " tool first" % (name,))
+        for n, (x, y) in sorted(new.items()):
+            if not floor.xy_offset_ok(x, y):
+                raise gcmd.error("%s: T%d X %+.3f Y %+.3f outside +-%.1f mm,"
+                                 " nothing saved" % (name, n, x, y,
+                                                     floor.xy_offset_max))
+        new[0] = (0., 0.)       # the reference
+        for n, (x, y) in sorted(new.items()):
+            floor.set_tool_offset(n, x=x, y=y, what=name)
+        gcmd.respond_info("%s: X/Y saved: %s" % (name, "; ".join(
+            "T%d X %+.3f Y %+.3f" % ((n,) + tuple(v))
+            for n, v in sorted(new.items()))))
+
     help_TOOL_ALIGN_RESULTS = "The measured bowl centers and the offsets"
 
     def cmd_TOOL_ALIGN_RESULTS(self, gcmd):
@@ -665,6 +686,9 @@ class Creator5ToolAlign:
         name = "TOOL_ALIGN_SAVE"
         if gcmd.get('AXES', 'XYZ').upper() == 'Z':
             self._save_heights(gcmd)
+            return
+        if gcmd.get('AXES', 'XYZ').upper() == 'XY':
+            self._save_xy(gcmd)
             return
         off = offsets(self.centers)
         if not off:

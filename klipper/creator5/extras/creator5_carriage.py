@@ -204,6 +204,7 @@ class Creator5Carriage:
             s.run_gcode("TOOL_DOCK_SHIFT SAVE=1")
             self.looking = False
             self._try_tools()
+            saved = False
             if s.ask("Measure the nozzle heights now?", [
                     "The plate is off already, so the bowl can measure every"
                     " nozzle's height now (about 3 minutes, nothing heats).",
@@ -212,7 +213,9 @@ class Creator5Carriage:
                     " doesn't need it."],
                     [("Measure the heights", "measure", "primary"),
                      ("Skip", "skip")]) == "measure":
-                self._measure_heights()
+                saved = self._measure_heights()
+                if saved:
+                    self._offer_xy()
             self._plate_back()
         except Exception:
             self._make_safe()
@@ -221,7 +224,11 @@ class Creator5Carriage:
             self._idle_again()
         self.last = "docks corrected by X %+.2f Y %+.2f mm" % shift
         s.result(self.last)
-        self._offsets()
+        if saved:
+            # No paper test: it would replace the heights just saved
+            s.step_done("Tool docks: %s" % (self.last,))
+        else:
+            self._offsets()
 
     def _mark(self, n, what):
         """Tool n is `now` (earlier ones stay as they were), done or skip;
@@ -444,7 +451,8 @@ class Creator5Carriage:
             s.ask("Build plate off", PLATE_OFF,
                   [("The plate is off", "ok", "primary")])
             self._pin()
-            self._measure_heights()
+            if self._measure_heights():
+                self._offer_xy()
             self._plate_back()
         except Exception:
             self._make_safe()
@@ -551,11 +559,15 @@ class Creator5Carriage:
     def _measure_heights(self):
         """Each nozzle on the bowl's floor (the pin measured, the plate off,
         the carriage empty), then the result shown: saved, measured again,
-        the nozzles cleaned first and measured again, or the old ones kept"""
+        the nozzles cleaned first and measured again, or the old ones kept.
+        True when saved"""
+        return self._until_kept(self._heights_once)
+
+    def _until_kept(self, once):
         while True:
-            key = self._heights_once()
+            key = once()
             if key not in ("again", "clean"):
-                return
+                return key == "save"
             if key == "clean":
                 self._idle_again()
                 self._clean()
@@ -568,25 +580,76 @@ class Creator5Carriage:
                 self._docked()
             self._pin()
 
-    def _heights_once(self):
+    def _each_tool(self, what, gcode):
+        """Every tool in turn picked up, measured with gcode, put back"""
         s = self.setup
         self._mark(None, '')
         for n in range(TOOLS):
             self._mark(n, 'now')
-            s.status("T%d: its height on the bowl" % (n,),
-                     progress=.4 + .1 * n, action="measuring")
+            s.status("T%d: %s" % (n, what), progress=.4 + .1 * n,
+                     action="measuring")
             s.run_gcode("_KILN_BED_CLEAR Z=10")
             s.run_gcode(self.pick_gcode.format(tool=n, speed=20))
             try:
-                s.run_gcode("TOOL_ALIGN_HEIGHT TARGET=T%d" % (n,))
+                s.run_gcode(gcode % (n,))
             finally:
                 # Back in its dock also after a failed touch or Abort, while
                 # Z still counts as homed
                 if not self.printer.is_shutdown():
-                    gcode = self.printer.lookup_object('gcode')
-                    gcode.run_script("_KILN_BED_CLEAR Z=10")
-                    gcode.run_script(self.drop_gcode.format(speed=20))
+                    gc = self.printer.lookup_object('gcode')
+                    gc.run_script("_KILN_BED_CLEAR Z=10")
+                    gc.run_script(self.drop_gcode.format(speed=20))
             self._mark(n, 'done')
+
+    def _measured(self, title, lines, far):
+        """The result's page: what to do with it. Saving is the first choice
+        only when nothing looks wrong"""
+        if far:
+            lines.append("%s changed a lot. That is usually filament on the"
+                         " tip: clean it and measure again before you save."
+                         % (" and ".join(far),))
+        save, clean = ("Save", "save"), ("Clean first", "clean")
+        again, keep = ("Measure again", "again"), ("Keep old", "keep")
+        return self.setup.ask(title, lines,
+                              [clean + ("primary",), again, keep, save] if far
+                              else [save + ("primary",), again, clean, keep])
+
+    def _offer_xy(self):
+        """X and Y on the bowl too, while the plate is off"""
+        if self.setup.ask("Go on with X and Y?", [
+                "The heights are saved. The plate is still off, so the bowl"
+                " can measure where each nozzle sits in X and Y too: every"
+                " nozzle touches the bowl's rim, cold (about 6 minutes).",
+                "Only with perfectly clean nozzles, their sides as well."],
+                [("Measure X and Y", "measure", "primary"),
+                 ("Not now", "skip")]) != "measure":
+            return
+        if self._until_kept(self._xy_once):
+            self.last_heights += ", X/Y saved"
+
+    def _xy_once(self):
+        self._each_tool("its X and Y on the bowl",
+                        "TOOL_ALIGN_MEASURE TARGET=T%d")
+        centers = self._status('creator5_tool_align')['centers']
+        old = self._status('creator5_nozzle_floor')['offsets']
+        lines, far = ["Each tool's X and Y from T0:"], []
+        for n in range(1, TOOLS):
+            new = [centers["T%d" % (n,)][i] - centers["T0"][i]
+                   for i in (0, 1)]
+            was = old[n][:2]
+            lines.append("T%d: X %+.3f Y %+.3f, was X %+.3f Y %+.3f"
+                         % ((n,) + tuple(new) + tuple(was)))
+            if max(abs(a - b) for a, b in zip(new, was)) > self.height_warn:
+                far.append("T%d" % (n,))
+        key = self._measured("X and Y of the nozzles", lines, far)
+        if key == "save":
+            self.setup.run_gcode("TOOL_ALIGN_SAVE AXES=XY")
+        return key
+
+    def _heights_once(self):
+        s = self.setup
+        self._each_tool("its height on the bowl",
+                        "TOOL_ALIGN_HEIGHT TARGET=T%d")
         new = self._status('creator5_tool_align')['heights']
         old = [o[2] for o in self._status('creator5_nozzle_floor')['offsets']]
         lines, far = [], []
@@ -596,16 +659,7 @@ class Creator5Carriage:
                 ", was %.3f (%+.3f)" % (was, z - was))))
             if was is not None and abs(z - was) > self.height_warn:
                 far.append("T%d" % (n,))
-        if far:
-            lines.append("%s changed a lot. That is usually filament on the"
-                         " tip: clean it and measure again before you save."
-                         % (" and ".join(far),))
-        # Saving is the first choice only when nothing looks wrong
-        save, clean = ("Save", "save"), ("Clean first", "clean")
-        again, keep = ("Measure again", "again"), ("Keep old", "keep")
-        key = s.ask("The nozzle heights", lines,
-                    [clean + ("primary",), again, keep, save] if far
-                    else [save + ("primary",), again, clean, keep])
+        key = self._measured("The nozzle heights", lines, far)
         if key == "save":
             s.run_gcode("TOOL_ALIGN_SAVE AXES=Z")
             self.last_heights = ", ".join(

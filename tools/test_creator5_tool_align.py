@@ -713,6 +713,27 @@ g, err = run(m, p, "TOOL_ALIGN_SAVE")
 check("save: one height out of range: nothing saved at all (%s)" % err,
       err is not None and "nothing saved" in err and not p.floor.calls
       and not p.gcode.scripts)
+p, m = make(Bowl(15, 214, 7.05, 1))
+p.floor.saved[1] = [0.1, 0.1, 3.3]
+m.centers = dict(log)
+g, err = run(m, p, "TOOL_ALIGN_SAVE", AXES="XY")
+check("save AXES=XY: each tool's X/Y from T0, no height touched (%s, %s)"
+      % (p.floor.calls, err), err is None and [
+          (c[0], round(c[1], 4), round(c[2], 4), c[3])
+          for c in p.floor.calls] == [
+              (0, 0., 0., None), (1, -0.3371, 0.1816, None),
+              (2, -0.1744, -0.1238, None), (3, -0.1163, -0.2723, None)]
+      and not p.gcode.scripts)
+p, m = make(Bowl(15, 214, 7.05, 1))
+m.centers = {"PROBE": log["PROBE"], "T1": log["T1"]}
+g, err = run(m, p, "TOOL_ALIGN_SAVE", AXES="XY")
+check("save AXES=XY without T0: refused (%s)" % (err,),
+      err is not None and "measure T0" in err and not p.floor.calls)
+p, m = make(Bowl(15, 214, 7.05, 1))
+m.centers = dict(log, T2=(20., 214., 1.))
+g, err = run(m, p, "TOOL_ALIGN_SAVE", AXES="XY")
+check("save AXES=XY: one far out, nothing saved (%s)" % (err,),
+      err is not None and "nothing saved" in err and not p.floor.calls)
 p, m = make(Bowl(15, 214, 7.05, 1), save_vars=False)
 m.centers = dict(log)
 g, err = run(m, p, "TOOL_ALIGN_SAVE")
