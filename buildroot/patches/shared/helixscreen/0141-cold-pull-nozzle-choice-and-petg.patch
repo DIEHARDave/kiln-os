@@ -1,0 +1,578 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 01:56:43 -0700
+Subject: [PATCH] cold pull: choose the nozzle, and PETG
+
+On a printer with several heads, Setup has the row of nozzles the filament
+page has (TargetTool). A docked one is mounted first, through
+offer_tool_change(), and the pull starts once that tool is on the carriage
+and its extruder is the active one: closing the page, or a change that is
+refused, declined or fails, starts nothing and heats nothing.
+
+PETG: soak 250 C, pull 105 C (guides give 100-110).
+
+The strings of creator5/0141-cold-pull-nozzle-choice-and-petg-creator5-part.patch are here too
+(one catalog for every printer).
+
+Upstream-Status: Pending
+---
+ docs/devel/COLD_PULL.md                    |   7 +-
+ include/cold_pull_runner.h                 |  22 ++++++
+ include/cold_pull_temps.h                  |   7 +-
+ src/settings/material_settings_manager.cpp |   3 +-
+ src/ui/filament/cold_pull_runner.cpp       | 114 ++++++++++++++++++++++++++++-
+ src/ui/filament/ui_cold_pull_overlay.cpp   |   5 +-
+ tests/unit/test_cold_pull_runner.cpp       | 110 ++++++++++++++++++++++++++++
+ translations/en.yml                        |   5 ++
+ translations/ru.yml                        |   5 ++
+ ui_xml/cold_pull_overlay.xml               |  26 ++++++-
+ 10 files changed, 295 insertions(+), 9 deletions(-)
+
+diff --git a/docs/devel/COLD_PULL.md b/docs/devel/COLD_PULL.md
+index ad94e95..3b4c9ed 100644
+--- a/docs/devel/COLD_PULL.md
++++ b/docs/devel/COLD_PULL.md
+@@ -42,12 +42,16 @@ Setup with "A print holds the printer." until the job ends.
+ 
+ ## The procedure
+ 
+-The pull runs on the **active tool**: its heater, its part fan. Sources disagree by tens of
++The pull runs on the nozzle Setup aims at (`TargetTool`, shown as a row of nozzles on a printer
++with several heads): its heater, its part fan. A docked tool is mounted first, through
++`offer_tool_change()`, and the pull starts once ToolState and the active extruder both name it;
++a refused, declined or failed change, or closing the overlay, starts nothing. Sources disagree by tens of
+ degrees, so every number is a default the user can edit at Setup, in 5 °C steps.
+ 
+ | Material | Soak (°C) | Pull (°C) | Evidence |
+ |---|---|---|---|
+ | PLA (default) | 230 | 90 | Bambu P1S soaks PLA at 230; Bambu X1 pulls PLA at 70-100; Prusa's manual procedure pulls at 100. 90 sits inside every range |
++| PETG | 250 | 105 | Guides pull PETG at 100-110; Creality says 120. 250 is as hot as PETG is printed |
+ | Nylon | 250 | 140 | Community guides pull at 140-160 after a 240 soak. No vendor publishes a nylon number |
+ | Cleaning filament | 260 | 100 | Ultimaker soaks cleaning filament at 260. No maker publishes a pull temperature; FBRC8 pulls at 145 on the UM2, so 140 is the other candidate |
+ 
+@@ -99,7 +103,6 @@ idle, 8 min; cooling, 10 min (20 without a part fan); waiting at Pull, 5 min.
+ 
+ ## Not built
+ 
+-- A choice of head on multi-head printers: the pull runs on the active tool.
+ - Offering the printer's own cold pull macro: `StandardMacros` has no slot for one.
+ - A filament panel entry.
+ - The maintenance meter reset at Done: the flow asks for it (`ColdPullActions::reset_meter`), and
+diff --git a/include/cold_pull_runner.h b/include/cold_pull_runner.h
+index 5e17ed9..c88b1e9 100644
+--- a/include/cold_pull_runner.h
++++ b/include/cold_pull_runner.h
+@@ -99,6 +99,16 @@ class ColdPullRunner {
+     void adjust_pull(int delta_c);
+     /// start() with what Setup shows; the edit is saved for the material.
+     ColdPullRefusal start_from_setup();
++    /// start_from_setup() on the nozzle Setup aims at (TargetTool): a docked one is
++    /// mounted first, by the tool change every surface offers, and the pull starts once
++    /// that tool is on the carriage. Nothing heats before.
++    void start_on_target();
++    /// Setup is waiting for the chosen tool.
++    [[nodiscard]] bool changing_tool() const {
++        return pending_tool_ >= 0;
++    }
++    /// Stop waiting: the tool change goes on, no pull follows it.
++    void forget_tool_change();
+ 
+   private:
+     using TimePoint = std::chrono::steady_clock::time_point;
+@@ -119,6 +129,11 @@ class ColdPullRunner {
+     void after_event();
+     void publish();
+     void publish_setup();
++    void set_pending_tool(int tool);
++    /// Starts when the chosen tool is mounted and its nozzle is the active one.
++    void on_tool_mounted();
++    /// The extruder Setup's temperatures are for: the aimed-at nozzle's.
++    [[nodiscard]] std::string setup_heater() const;
+     void watch(bool on);
+     void on_temperature();
+     void on_lifecycle();
+@@ -157,6 +172,8 @@ class ColdPullRunner {
+     ColdPullMaterial material_ = ColdPullMaterial::Pla;
+     ColdPullTemps setup_temps_{};
+     int last_sensor_ = -1;
++    int pending_tool_ = -1;           ///< The tool a start waits for; -1 when none
++    TimePoint pending_since_{};
+ 
+     DisplayAwakeToken awake_;
+     ObserverGuard temp_observer_;
+@@ -165,7 +182,11 @@ class ColdPullRunner {
+     ObserverGuard connection_observer_;
+     ObserverGuard klippy_observer_;
+     ObserverGuard sensor_observer_;
++    ObserverGuard mounted_observer_;
++    ObserverGuard active_extruder_observer_;
++    ObserverGuard target_tool_observer_;
+     lv_timer_t* tick_timer_ = nullptr;
++    lv_timer_t* pending_timer_ = nullptr;
+     AsyncLifetimeGuard lifetime_;
+ 
+     SubjectManager subjects_;
+@@ -183,6 +204,7 @@ class ColdPullRunner {
+     helix::Subject material_subject_{};
+     helix::Subject hold_pressure_{};
+     helix::Subject refusal_{};
++    helix::Subject changing_tool_{};
+     helix::Subject progress_{};
+     helix::Subject soak_text_{};
+     char soak_text_buf_[16] = {};
+diff --git a/include/cold_pull_temps.h b/include/cold_pull_temps.h
+index 2fca4e4..4a149a5 100644
+--- a/include/cold_pull_temps.h
++++ b/include/cold_pull_temps.h
+@@ -19,8 +19,9 @@ namespace helix {
+ /// layer (the clog code's recovery action) can name it.
+ inline constexpr const char* kColdPullFlowId = "cold_pull";
+ 
+-enum class ColdPullMaterial : int { Pla = 0, Nylon = 1, Cleaning = 2 };
+-inline constexpr int kColdPullMaterialCount = 3;
++/// Saved by value: a new material goes at the end, whatever its place on the screen.
++enum class ColdPullMaterial : int { Pla = 0, Nylon = 1, Cleaning = 2, Petg = 3 };
++inline constexpr int kColdPullMaterialCount = 4;
+ 
+ struct ColdPullTemps {
+     int soak_c = 0; ///< Melt the old residue loose; at least as hot as what was printed
+@@ -50,6 +51,8 @@ inline constexpr int kCleaningFilamentPullC = 100;
+         return {250, 140};
+     case ColdPullMaterial::Cleaning:
+         return {260, kCleaningFilamentPullC};
++    case ColdPullMaterial::Petg:
++        return {250, 105};
+     case ColdPullMaterial::Pla:
+         break;
+     }
+diff --git a/src/settings/material_settings_manager.cpp b/src/settings/material_settings_manager.cpp
+index 2088be6..90a6aca 100644
+--- a/src/settings/material_settings_manager.cpp
++++ b/src/settings/material_settings_manager.cpp
+@@ -379,7 +379,8 @@ void MaterialSettingsManager::clear_preset_filament(int index) {
+ namespace {
+ 
+ constexpr const char* kColdPullPath = "/cold_pull";
+-constexpr const char* kColdPullMaterialKeys[kColdPullMaterialCount] = {"pla", "nylon", "cleaning"};
++constexpr const char* kColdPullMaterialKeys[kColdPullMaterialCount] = {"pla", "nylon", "cleaning",
++                                                                      "petg"};
+ /// A stored temperature above this is corrupt, not a hot nozzle.
+ constexpr int kMaxStoredNozzleC = 500;
+ 
+diff --git a/src/ui/filament/cold_pull_runner.cpp b/src/ui/filament/cold_pull_runner.cpp
+index a632097..9e0dc88 100644
+--- a/src/ui/filament/cold_pull_runner.cpp
++++ b/src/ui/filament/cold_pull_runner.cpp
+@@ -27,7 +27,9 @@
+ #include "printer_print_state.h"
+ #include "printer_state.h"
+ #include "standard_macros.h"
++#include "target_tool.h"
+ #include "temperature_controller.h"
++#include "tool_change_request.h"
+ #include "tool_state.h"
+ #include "toolhead_homing.h"
+ 
+@@ -46,6 +48,9 @@ namespace {
+ 
+ constexpr uint32_t kTickMs = 1000;
+ constexpr const char* kLogTag = "[ColdPull]";
++/// How long a start waits for the chosen tool: homing, putting one tool back and taking
++/// the next.
++constexpr std::chrono::minutes kToolChangeTimeout{4};
+ 
+ /// The part fan this head's tip cools under: its tool's own, else the printer's.
+ /// Empty when the screen may not command it.
+@@ -111,6 +116,8 @@ ColdPullRunner::~ColdPullRunner() {
+         apply(flow_->exit_actions(job_holds_machine(state_.print_state().get_print_lifecycle())));
+     }
+     watch(false);
++    set_pending_tool(-1);
++    target_tool_observer_.reset();
+     lifetime_.invalidate();
+     awake_.reset();
+     if (subjects_initialized_) {
+@@ -126,6 +133,7 @@ void ColdPullRunner::before_disconnect() {
+     }
+     owed_.reset();
+     owed_query_in_flight_ = false;
++    set_pending_tool(-1);
+     if (running()) {
+         spdlog::info("{} Disconnecting mid-pull: heater off, fan restored", kLogTag);
+         apply(flow_->exit_actions(job_holds_machine(state_.print_state().get_print_lifecycle())));
+@@ -165,6 +173,7 @@ void ColdPullRunner::init_subjects() {
+                            subjects_);
+     UI_MANAGED_SUBJECT_INT(hold_pressure_, 0, "cold_pull_hold_pressure", subjects_);
+     UI_MANAGED_SUBJECT_INT(refusal_, 0, "cold_pull_refusal", subjects_);
++    UI_MANAGED_SUBJECT_INT(changing_tool_, 0, "cold_pull_changing_tool", subjects_);
+     UI_MANAGED_SUBJECT_INT(progress_, 0, "cold_pull_progress", subjects_);
+     UI_MANAGED_SUBJECT_STRING(soak_text_, soak_text_buf_, "", "cold_pull_soak_text", subjects_);
+     UI_MANAGED_SUBJECT_STRING(pull_text_, pull_text_buf_, "", "cold_pull_pull_text", subjects_);
+@@ -193,6 +202,17 @@ void ColdPullRunner::prepare_setup() {
+     }
+     flow_.reset();
+     awake_.reset();
++    set_pending_tool(-1);
++    // Another nozzle's range may differ: Setup's numbers follow the one aimed at.
++    auto& target = TargetTool::instance();
++    target.attach(state_);
++    target_tool_observer_ = observe<int>(
++        target.subject(), this, [](ColdPullRunner* self, int) {
++            if (!self->running()) {
++                self->publish_setup();
++            }
++        },
++        target.get_subjects_lifetime());
+     if (subjects_initialized_) {
+         lv_subject_set_int(&stage_, static_cast<int>(ColdPullStage::Setup));
+         lv_subject_set_int(&end_reason_, 0);
+@@ -654,6 +674,98 @@ void ColdPullRunner::adjust_pull(int delta_c) {
+     publish_setup();
+ }
+ 
++std::string ColdPullRunner::setup_heater() const {
++    return ToolState::instance().has_multiple_toolheads()
++               ? TargetTool::instance().extruder_name()
++               : state_.temperature_state().active_extruder_name();
++}
++
++void ColdPullRunner::set_pending_tool(int tool) {
++    pending_tool_ = tool;
++    mounted_observer_.reset();
++    active_extruder_observer_.reset();
++    lv_timer_cancel_safe(pending_timer_);
++    pending_timer_ = nullptr;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&changing_tool_, tool >= 0 ? 1 : 0);
++    }
++}
++
++void ColdPullRunner::forget_tool_change() {
++    if (changing_tool()) {
++        spdlog::info("{} Not starting on T{} any more", kLogTag, pending_tool_);
++        set_pending_tool(-1);
++    }
++}
++
++void ColdPullRunner::start_on_target() {
++    if (changing_tool()) {
++        return;
++    }
++    const TargetTool& target = TargetTool::instance();
++    if (!ToolState::instance().has_multiple_toolheads() || target.mounted()) {
++        (void)start_from_setup();
++        return;
++    }
++    // What would refuse the pull refuses it before anything moves.
++    const ColdPullRefusal refusal = can_start();
++    if (subjects_initialized_) {
++        lv_subject_set_int(&refusal_, static_cast<int>(refusal));
++    }
++    if (refusal != ColdPullRefusal::Ok && refusal != ColdPullRefusal::NoHeater) {
++        spdlog::info("{} Start refused ({})", kLogTag, static_cast<int>(refusal));
++        return;
++    }
++
++    const int tool = target.tool();
++    spdlog::info("{} Changing to T{} first", kLogTag, tool);
++    set_pending_tool(tool);
++    pending_since_ = now();
++    auto& tools = ToolState::instance();
++    mounted_observer_ = observe<int>(
++        tools.get_active_tool_subject(), this,
++        [](ColdPullRunner* self, int) { self->on_tool_mounted(); }, tools.get_subjects_lifetime());
++    auto& temps = state_.temperature_state();
++    active_extruder_observer_ = observe<int>(
++        temps.get_active_extruder_temp_subject(), this,
++        [](ColdPullRunner* self, int) { self->on_tool_mounted(); }, temps.get_subjects_lifetime());
++    // TIMER_DTOR_OK: cancelled in the destructor through set_pending_tool(-1).
++    pending_timer_ = lv_timer_create(
++        [](lv_timer_t* t) {
++            auto* self = static_cast<ColdPullRunner*>(lv_timer_get_user_data(t));
++            self->on_tool_mounted();
++            if (self->changing_tool() && self->now() - self->pending_since_ >= kToolChangeTimeout) {
++                spdlog::warn("{} T{} never came: not starting", kLogTag, self->pending_tool_);
++                self->set_pending_tool(-1);
++            }
++        },
++        kTickMs, this);
++
++    ToolChangeHooks hooks;
++    hooks.owner_token = lifetime_.token();
++    // May run off the main thread.
++    hooks.on_failed = lifetime_.bg_cb("ColdPullRunner::tool_change_failed",
++                                      [this]() { set_pending_tool(-1); });
++    hooks.on_declined = [this]() { set_pending_tool(-1); };
++    (void)offer_tool_change(state_, tool, std::move(hooks));
++}
++
++void ColdPullRunner::on_tool_mounted() {
++    if (!changing_tool()) {
++        return;
++    }
++    // Both have to say so: the tool on the carriage, and the nozzle Klipper extrudes
++    // with, which is the one a pull heats.
++    if (ToolState::instance().active_tool_index() != pending_tool_ ||
++        ToolState::instance().extruder_name_for_tool(pending_tool_) !=
++            state_.temperature_state().active_extruder_name()) {
++        return;
++    }
++    spdlog::info("{} T{} is on the carriage: starting", kLogTag, pending_tool_);
++    set_pending_tool(-1);
++    (void)start_from_setup();
++}
++
+ ColdPullRefusal ColdPullRunner::start_from_setup() {
+     setup_temps_ = clamp_for(setup_temps_, state_.temperature_state().active_extruder_name());
+     const bool hold = subjects_initialized_ && lv_subject_get_int(&hold_pressure_) != 0;
+@@ -670,7 +782,7 @@ ColdPullRefusal ColdPullRunner::start_from_setup() {
+ void ColdPullRunner::publish_setup() {
+     // Setup shows what start() will send: a stored edit outside this head's range
+     // shows clamped.
+-    setup_temps_ = clamp_for(setup_temps_, state_.temperature_state().active_extruder_name());
++    setup_temps_ = clamp_for(setup_temps_, setup_heater());
+     if (!subjects_initialized_) {
+         return;
+     }
+diff --git a/src/ui/filament/ui_cold_pull_overlay.cpp b/src/ui/filament/ui_cold_pull_overlay.cpp
+index cd95f52..f94d187 100644
+--- a/src/ui/filament/ui_cold_pull_overlay.cpp
++++ b/src/ui/filament/ui_cold_pull_overlay.cpp
+@@ -39,9 +39,9 @@ ColdPullOverlay& get_cold_pull_overlay() {
+ }
+ 
+ void ColdPullOverlay::start_clicked() {
+-    // Start parks a homed printer straight away.
++    // Start parks a homed printer straight away, or changes tool.
+     ensure_bed_clear_then(lifetime_.token(), []() {
+-        with_runner([](ColdPullRunner& r) { (void)r.start_from_setup(); });
++        with_runner([](ColdPullRunner& r) { r.start_on_target(); });
+     });
+ }
+ 
+@@ -110,6 +110,7 @@ void ColdPullOverlay::on_deactivating(DeactivateReason reason) {
+ 
+ void ColdPullOverlay::on_dismissed() {
+     with_runner([](ColdPullRunner& r) {
++        r.forget_tool_change();
+         if (r.running()) {
+             spdlog::info("[ColdPull] Overlay closed mid-run: cancelling");
+             r.cancel();
+diff --git a/tests/unit/test_cold_pull_runner.cpp b/tests/unit/test_cold_pull_runner.cpp
+index 5e39144..aae8c38 100644
+--- a/tests/unit/test_cold_pull_runner.cpp
++++ b/tests/unit/test_cold_pull_runner.cpp
+@@ -20,10 +20,14 @@
+ #include "moonraker_api.h"
+ #include "moonraker_client_mock.h"
+ #include "post_op_cooldown_manager.h"
++#include "printer_discovery.h"
+ #include "printer_state.h"
+ #include "printer_temperature_state.h"
++#include "safety_settings_manager.h"
++#include "target_tool.h"
+ #include "temperature_controller.h"
+ #include "test_helpers/mock_client_subclass.h"
++#include "tool_state.h"
+ 
+ #include <memory>
+ #include <string>
+@@ -404,3 +408,109 @@ TEST_CASE_METHOD(RunnerFixture,
+     drain();
+     CHECK(runner->flow()->busy());
+ }
++
++// ----------------------------------------------------------------------------
++// The nozzle chosen on Setup (a printer with several heads)
++// ----------------------------------------------------------------------------
++
++TEST_CASE("cold pull: a material saved by number keeps its number", "[cold_pull]") {
++    CHECK(static_cast<int>(ColdPullMaterial::Pla) == 0);
++    CHECK(static_cast<int>(ColdPullMaterial::Nylon) == 1);
++    CHECK(static_cast<int>(ColdPullMaterial::Cleaning) == 2);
++    CHECK(static_cast<int>(ColdPullMaterial::Petg) == 3);
++    CHECK(helix::cold_pull_material_valid(3));
++    CHECK_FALSE(helix::cold_pull_material_valid(4));
++    CHECK(helix::cold_pull_default_temps(ColdPullMaterial::Petg) == helix::ColdPullTemps{250, 105});
++}
++
++namespace {
++
++/// Two heads with a heater each, T0 on the carriage.
++class TwoHeadFixture : public RunnerFixture {
++  public:
++    TwoHeadFixture() {
++        auto& tools = helix::ToolState::instance();
++        tools.init_subjects(false);
++        state.temperature_state().init_extruders({"extruder", "extruder1"});
++        helix::PrinterDiscovery hw;
++        hw.parse_objects(json::array({"extruder", "extruder1", "heater_bed"}));
++        tools.init_tools(hw);
++        helix::SafetySettingsManager::instance().set_tool_change_require_confirmation(false);
++        mounted("extruder");
++        helix::ui::TargetTool::instance().attach(state);
++        helix::ui::TargetTool::instance().pick(0);
++        runner->init_subjects();
++        runner->prepare_setup();
++        drain();
++        client.clear_gcode_script_history();
++    }
++
++    ~TwoHeadFixture() override {
++        runner.reset();
++        helix::SafetySettingsManager::instance().set_tool_change_require_confirmation(true);
++        helix::ui::TargetTool::instance().deinit_subjects();
++        helix::ToolState::instance().deinit_subjects();
++    }
++
++    /// Klipper reports @p extruder as the one on the carriage.
++    void mounted(const char* extruder) {
++        const json status = {{"toolhead", {{"extruder", extruder}}}};
++        helix::ToolState::instance().update_from_status(status);
++        state.update_from_status(status);
++        drain();
++    }
++};
++
++} // namespace
++
++TEST_CASE_METHOD(TwoHeadFixture, "cold pull: the mounted nozzle starts at once", "[cold_pull]") {
++    runner->start_on_target();
++    drain();
++    CHECK_FALSE(runner->changing_tool());
++    REQUIRE(runner->running());
++    CHECK(runner->flow()->params().heater == "extruder");
++    CHECK_FALSE(sent("T1"));
++}
++
++TEST_CASE_METHOD(TwoHeadFixture, "cold pull: a docked nozzle is mounted before the pull starts",
++                 "[cold_pull]") {
++    helix::ui::TargetTool::instance().pick(1);
++    drain();
++    CHECK_FALSE(sent("T1")); // choosing moves nothing
++
++    runner->start_on_target();
++    drain();
++    CHECK(sent("T1"));
++    CHECK(runner->changing_tool());
++    CHECK_FALSE(runner->running());
++    CHECK_FALSE(sent("SET_HEATER_TEMPERATURE"));
++
++    mounted("extruder1");
++    CHECK_FALSE(runner->changing_tool());
++    REQUIRE(runner->running());
++    CHECK(runner->flow()->params().heater == "extruder1");
++}
++
++TEST_CASE_METHOD(TwoHeadFixture, "cold pull: closing Setup while the tool changes starts nothing",
++                 "[cold_pull]") {
++    helix::ui::TargetTool::instance().pick(1);
++    runner->start_on_target();
++    drain();
++    REQUIRE(runner->changing_tool());
++
++    runner->forget_tool_change();
++    mounted("extruder1");
++    CHECK_FALSE(runner->running());
++}
++
++TEST_CASE_METHOD(TwoHeadFixture, "cold pull: a print refuses before any tool change",
++                 "[cold_pull]") {
++    helix::ui::TargetTool::instance().pick(1);
++    state.update_from_status({{"print_stats", {{"state", "printing"}}}});
++    drain();
++    runner->start_on_target();
++    drain();
++    CHECK_FALSE(sent("T1"));
++    CHECK_FALSE(runner->changing_tool());
++    CHECK_FALSE(runner->running());
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 03de14d..a4a1476 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -1663,6 +1663,11 @@ translations:
+   Distance from toolhead sensor to nozzle tip: Distance from toolhead sensor to nozzle tip
+   Distance moved per jog button tap: Distance moved per jog button tap
+   Distance moved per jog button tap. The arrow layouts offer every distance as a step.: Distance moved per jog button tap. The arrow layouts offer every distance as a step.
++  "Do not cold pull a coated nozzle. The printer changes to the chosen nozzle first.": "Do not cold pull a coated nozzle. The printer changes to the chosen nozzle first."
++  "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats.": "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats."
++  "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament.": "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament."
++  "Pull the filament out of the top by hand, in one firm motion.": "Pull the filament out of the top by hand, in one firm motion."
++  "Changing to the chosen nozzle...": "Changing to the chosen nozzle..."
+   Do not cold pull a coated nozzle. The cold pull runs on the active tool.: Do not cold pull a coated nozzle. The cold pull runs on the active tool.
+   Do not power off your printer.: Do not power off your printer.
+   Do not touch the filament yet.: Do not touch the filament yet.
+diff --git a/translations/ru.yml b/translations/ru.yml
+index cc0e5d8..a71274f 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1690,6 +1690,11 @@ translations:
+   Distance from toolhead sensor to nozzle tip: 'Расстояние от датчика печатающей головки до кончика сопла'
+   Distance moved per jog button tap: Расстояние за одно нажатие кнопки перемещения
+   Distance moved per jog button tap. The arrow layouts offer every distance as a step.: 'Расстояние за одно нажатие кнопки перемещения. Раскладки со стрелками предлагают каждое расстояние как шаг.'
++  "Do not cold pull a coated nozzle. The printer changes to the chosen nozzle first.": "Не выполняйте холодную протяжку на сопле с покрытием. Сначала принтер установит выбранное сопло."
++  "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats.": "Придерживая инструмент, выньте трубку из него сверху. Рычаг не трогайте. Затем продолжите: сопло нагреется."
++  "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament.": "Придерживайте инструмент одной рукой. Нажмите его рычаг лишь слегка: до упора он отрежет филамент."
++  "Pull the filament out of the top by hand, in one firm motion.": "Вытяните филамент сверху рукой одним уверенным движением."
++  "Changing to the chosen nozzle...": "Установка выбранного сопла..."
+   Do not cold pull a coated nozzle. The cold pull runs on the active tool.: "Не выполняйте холодную протяжку на сопле с покрытием. Протяжка выполняется на активном инструменте."
+   Do not power off your printer.: Не выключайте принтер.
+   Do not touch the filament yet.: "Пока не трогайте филамент."
+diff --git a/ui_xml/cold_pull_overlay.xml b/ui_xml/cold_pull_overlay.xml
+index 4105ddd..3e2b09f 100644
+--- a/ui_xml/cold_pull_overlay.xml
++++ b/ui_xml/cold_pull_overlay.xml
+@@ -19,12 +19,24 @@
+         <bind_flag_if_not_eq subject="cold_pull_stage" flag="hidden" ref_value="0"/>
+         <lv_obj width="100%"
+                 flex_grow="1" style_pad_all="0" flex_flow="column" style_pad_gap="#space_sm" scroll_dir="ver">
++          <!-- Aims the shared target tool: a tap picks the nozzle, only Start moves -->
++          <lv_obj name="cold_pull_nozzle_row"
++                  width="100%" height="content" style_pad_all="0" flex_flow="column" style_pad_gap="#space_xs"
++                  scrollable="false">
++            <bind_flag_if_eq subject="target_tool_multi_head" flag="hidden" ref_value="0"/>
++            <bind_state_if_eq subject="cold_pull_changing_tool" state="disabled" ref_value="1"/>
++            <text_small width="100%" text="Nozzle" style_text_color="#text_muted"/>
++            <tool_target_row name="cold_pull_nozzles" labels="_row"/>
++          </lv_obj>
+           <text_small width="100%" text="Material" style_text_color="#text_muted"/>
+           <lv_obj width="100%"
+                   height="content" style_pad_all="0" flex_flow="row" style_pad_gap="#space_xs" scrollable="false">
+             <choice_button name="btn_cold_pull_pla"
+                            flex_grow="1" text="PLA" subject="cold_pull_material" value="0"
+                            callback="on_cold_pull_material" user_data="0"/>
++            <choice_button name="btn_cold_pull_petg"
++                           flex_grow="1" text="PETG" subject="cold_pull_material" value="3"
++                           callback="on_cold_pull_material" user_data="3"/>
+             <choice_button name="btn_cold_pull_nylon"
+                            flex_grow="1" text="Nylon" subject="cold_pull_material" value="1"
+                            callback="on_cold_pull_material" user_data="1"/>
+@@ -64,7 +76,18 @@
+                       long_mode="wrap" style_text_color="#text_muted" text="Leave this off for a clogged nozzle."/>
+           <text_small width="100%"
+                       long_mode="wrap" style_text_color="#warning"
+-                      text="Do not cold pull a coated nozzle. The cold pull runs on the active tool."/>
++                      text="Do not cold pull a coated nozzle. The cold pull runs on the active tool.">
++            <bind_flag_if_eq subject="target_tool_multi_head" flag="hidden" ref_value="1"/>
++          </text_small>
++          <text_small name="cold_pull_coated_multi"
++                      width="100%" long_mode="wrap" style_text_color="#warning"
++                      text="Do not cold pull a coated nozzle. The printer changes to the chosen nozzle first.">
++            <bind_flag_if_eq subject="target_tool_multi_head" flag="hidden" ref_value="0"/>
++          </text_small>
++          <text_small name="cold_pull_changing"
++                      width="100%" long_mode="wrap" style_text_color="#info" text="Changing to the chosen nozzle...">
++            <bind_flag_if_eq subject="cold_pull_changing_tool" flag="hidden" ref_value="0"/>
++          </text_small>
+           <text_small name="cold_pull_refused_job"
+                       width="100%" long_mode="wrap" style_text_color="#danger" text="A print holds the printer.">
+             <bind_flag_if_not_eq subject="cold_pull_refusal" flag="hidden" ref_value="1"/>
+@@ -94,6 +117,7 @@
+             <event_cb trigger="clicked" callback="on_cold_pull_close"/>
+           </ui_button>
+           <ui_button name="btn_cold_pull_start" flex_grow="2" text="Start" moves_machine="true">
++            <bind_state_if_eq subject="cold_pull_changing_tool" state="disabled" ref_value="1"/>
+             <event_cb trigger="clicked" callback="on_cold_pull_start"/>
+           </ui_button>
+         </lv_obj>
