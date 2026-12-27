@@ -555,6 +555,20 @@ class Creator5Toolchange:
                  % (self.grip_stepper, self.grip_move, self.grip_speed,
                     self.grip_accel))] + self._squeeze_steps()
 
+    def _rest_lock(self):
+        """After a release that failed: its high current off (the tool is in
+        its dock, nothing needs holding)"""
+        try:
+            pin = self.printer.lookup_object('output_pin '
+                                             + self.grip_vref_pin)
+            now = self.printer.get_reactor().monotonic()
+            if abs(pin.get_status(now)['value'] - self.release_vref) < .005:
+                self.gcode.run_script_from_command(self._pin(
+                    self.rest_vref)[1])
+        except Exception:
+            logging.exception("creator5_toolchange: lock motor's rest"
+                              " current not set")
+
     def _squeeze_steps(self):
         if not self.squeeze_move:
             return []
@@ -855,6 +869,7 @@ class Creator5Toolchange:
                     "RESTORE_GCODE_STATE NAME=%s MOVE=0" % (STATE_NAME,))
             except Exception:
                 logging.exception("creator5_toolchange: restore failed")
+            self._rest_lock()
             # Every heater off: a tool may be hot, docked, on the carriage
             # or in between (in a print, virtual_sdcard's on_error_gcode
             # does the same)

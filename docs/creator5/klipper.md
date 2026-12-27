@@ -674,7 +674,11 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
 
 Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
 grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
-stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The moves and
+stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). `creator5.cfg` adds
+a second, slow squeeze (`squeeze_move`, as stock's `MOTOR_GRAB2`) and a longer, slower release:
+after the fast grip alone the tools of our unit sat 0.2 mm low and up to 0.5 mm off in X, which
+no switch shows (2026-12-26). Heights and X/Y belong to the lock they were measured with. A
+release that fails leaves the tool in its dock and the lock motor at rest current. The moves and
 the switch states along the way are stock's, observed ([stock-klipper.md](stock-klipper.md),
 "Tool docks"); opening the grip before going in to pick up is ours (the switches can't show
 it). The checks sit where the switches settle: both pressed only at the dock, so the docked

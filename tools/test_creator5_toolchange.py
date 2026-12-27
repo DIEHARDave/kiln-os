@@ -1613,5 +1613,41 @@ except Section.error as e:
 check("a release_move too short to open it again is refused (%s)" % (err,),
       err is not None and "release_move" in err)
 
+# --- A release that fails: the lock motor doesn't stay at its high current
+
+
+class Vref:
+    value = 0.
+
+    def get_status(self, eventtime):
+        return {'value': self.value}
+
+
+def failing(match):
+    """T2 on the carriage goes back; the line with match raises"""
+    p, mod = make({'enable': True, 'dry_run': False})
+    p.set_tool(2, False, True)
+    Docks(p, 2)
+    vref = p.objects['output_pin grip_motor_vref'] = Vref()
+    docks = p.gcode.hook
+
+    def hook(line):
+        if line.startswith("SET_PIN PIN=grip_motor_vref"):
+            vref.value = float(line.split("VALUE=")[1])
+        if match in line:
+            raise CommandError("No trigger")
+        docks(line)
+    p.gcode.hook = hook
+    return p, vref, run(p, "UNSELECT_TOOL")
+
+
+p, vref, err = failing("STOP_ON_ENDSTOP")
+check("a release that never opens: stops in the dock, the lock motor at rest"
+      " current (%s)" % (err,), err and "No trigger" in err
+      and vref.value == .05
+      and p.toolhead.moves[-1][0] == (DOCK_X[2], DOCK_Y[2], None))
+p, vref, err = failing("G4 P")
+check("... also when it fails after the release", err and vref.value == .05)
+
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
