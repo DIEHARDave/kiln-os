@@ -270,6 +270,8 @@ class AD5XSetup:
         self.bed_timer = self.reactor.register_timer(self._bed_tick)
         self.answer = None          # ask: the key answered, None not yet
         self.ask_keys = []          # ask: the keys its buttons send
+        self.ask_shown = None       # ask: its prompt, to show again
+        self.step_params = {}
         if self.kiln:
             self.tuning_sections = tuple(
                 t.strip() for t in config.get('tuning_sections', '').split(
@@ -631,6 +633,13 @@ class AD5XSetup:
             return "%s: bed cleared" % (self.label,)
         if self.kiln and action == 'answer':
             return self._answer(params.get('ANSWER'))
+        if self.kiln and action == 'show':
+            # The open question again: its prompt was closed unanswered
+            if not self._show_again():
+                raise self._refuse("not_waiting", "SETUP_WIZARD_STEP: "
+                                   "ACTION=show works only while a step asks "
+                                   "you something")
+            return "%s: %s" % (self.label, self.message)
         if (self.kiln and action == 'accept' and self.state == "waiting_user"
                 and self.prompt not in (None, "place_nozzle", "paper_test",
                                         "clear_bed")
@@ -689,6 +698,9 @@ class AD5XSetup:
                     and self.state == "waiting_user" and self.prompt is None):
                 self.z_reprint = True     # another patch beside the last
                 return
+            if (step == self.step and params == self.step_params
+                    and not inline and self._show_again()):
+                return      # its question, closed unanswered
             if self.prompt == "clear_bed":
                 raise self._refuse("step_running", "SETUP_WIZARD_STEP: the "
                                    "Z offset is saved: remove the test print "
@@ -705,6 +717,7 @@ class AD5XSetup:
             else:
                 self._bed_off()
         self.step = step
+        self.step_params = dict(params)
         self.state = "running"
         self.abort_requested = False
         self.guard_hit = None
@@ -3070,8 +3083,9 @@ class AD5XSetup:
         self.state = "waiting_user"
         self._act("waiting")
         self._set(title)
-        self._prompt(title, list(text), shown, [
+        self.ask_shown = (title, list(text), shown, [
             ("Abort", "SETUP_WIZARD_STEP ACTION=abort", "error")])
+        self._prompt(*self.ask_shown)
         end = self.reactor.monotonic() + self.user_timeout
         try:
             while self.answer is None:
@@ -3083,10 +3097,19 @@ class AD5XSetup:
             return self.answer
         finally:
             self.ask_keys = []
+            self.ask_shown = None
             self.prompt = None
             if self.state == "waiting_user":
                 self.state = "running"
             self._prompt_end()
+    def _show_again(self):
+        """Show ask's open question again. A prompt closed in one place
+        (Fluidd's X) is closed everywhere, while the step still waits."""
+        if (self.state != "waiting_user" or not self.ask_shown
+                or self.answer is not None or self.abort_requested):
+            return False
+        self._prompt(*self.ask_shown)
+        return True
     def _answer(self, key):
         """ACTION=answer ANSWER=<key> while a plugin step asks"""
         if self.state != "waiting_user" or not self.ask_keys:

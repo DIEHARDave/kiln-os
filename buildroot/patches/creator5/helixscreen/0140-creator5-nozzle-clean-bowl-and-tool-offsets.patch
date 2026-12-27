@@ -34,7 +34,7 @@ diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
 new file mode 100644
 --- /dev/null
 +++ b/include/ui_kiln_run_overlay.h
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,120 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#pragma once
 +
@@ -99,6 +99,8 @@ new file mode 100644
 +    /// A prompt of the run becomes this screen's page. False: not this run's,
 +    /// it belongs in a dialog.
 +    bool take_prompt(const PromptData& data);
++    /// The prompt is gone. Closed elsewhere (Fluidd's X) without an answer, the
++    /// printer still waits: the page stays until a reading says it doesn't.
 +    void prompt_closed();
 +
 +    void press(int button);
@@ -111,12 +113,14 @@ new file mode 100644
 +    void add_string(helix::Subject& subject, char* buf, size_t size, std::string name);
 +    void send(const std::string& gcode);
 +    void poll();
-+    void apply(const KilnRunStatus& status);
++    void apply(const KilnRunStatus& status, bool sent_after_close);
 +    void end(const std::string& title, const std::string& text);
 +    void clear_buttons();
++    void leave_question();
 +
 +    bool running_ = false;
 +    bool asking_ = false;
++    bool closed_ = false; ///< the question's prompt was closed, not answered here
 +    /// The printer has reported the run as started (an answer may still show the
 +    /// one before it).
 +    bool seen_running_ = false;
@@ -276,7 +280,7 @@ diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_
 new file mode 100644
 --- /dev/null
 +++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,341 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#include "ui_kiln_run_overlay.h"
 +
@@ -306,6 +310,8 @@ new file mode 100644
 +/// Every answer and Abort of a Kiln guided run is this command.
 +constexpr const char* kStepCommand = "SETUP_WIZARD_STEP";
 +constexpr const char* kStopGcode = "SETUP_WIZARD_STEP ACTION=abort";
++/// Asks the open question again.
++constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
 +constexpr uint32_t kPollMs = 1000;
 +/// Polls the printer may still report the run before this one.
 +constexpr int kStartPolls = 5;
@@ -404,6 +410,7 @@ new file mode 100644
 +
 +void KilnRunOverlay::clear_buttons() {
 +    asking_ = false;
++    closed_ = false;
 +    for (size_t i = 0; i < kMaxButtons; ++i) {
 +        button_gcode_[i].clear();
 +        lv_subject_set_int(&button_shown_[i], 0);
@@ -448,12 +455,14 @@ new file mode 100644
 +        gcode, []() {},
 +        [this, tok, gcode](const MoonrakerError& err) {
 +            spdlog::warn("{} {}: {}", kTag, gcode, err.message);
-+            // A refused start ends the page; a refused answer is asked again by
-+            // the printer, which the next reading shows
++            // A refused start ends the page; after a refused answer the printer
++            // shows its question again, if it still has one
 +            const std::string text = err.localized_message();
-+            tok.defer("KilnRunOverlay::refused", [this, text]() {
++            tok.defer("KilnRunOverlay::refused", [this, gcode, text]() {
 +                if (running_ && !seen_running_) {
 +                    end(lv_tr("Could not start"), text);
++                } else if (running_ && !asking_ && gcode != kShowGcode) {
++                    send(kShowGcode);
 +                }
 +            });
 +        });
@@ -472,16 +481,16 @@ new file mode 100644
 +             {{"kiln_setup",
 +               nlohmann::json::array({"state", "step", "message", "progress", "results"})},
 +              {"creator5_carriage", nlohmann::json::array({"tools"})}}}},
-+        [this, tok](const nlohmann::json& response) {
++        [this, tok, closed = closed_](const nlohmann::json& response) {
 +            // BG THREAD: parse only
 +            auto status = parse_kiln_run_status(response);
-+            tok.defer("KilnRunOverlay::status", [this, status]() { apply(status); });
++            tok.defer("KilnRunOverlay::status", [this, status, closed]() { apply(status, closed); });
 +        },
 +        [](const MoonrakerError& err) { spdlog::debug("{} no reading: {}", kTag, err.message); }, 0,
 +        true);
 +}
 +
-+void KilnRunOverlay::apply(const KilnRunStatus& status) {
++void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
 +    if (!running_ || status.state.empty()) {
 +        return;
 +    }
@@ -504,6 +513,9 @@ new file mode 100644
 +            end(lv_tr("It did not finish"), status.message);
 +        }
 +        return;
++    }
++    if (closed_ && sent_after_close && status.state != "waiting_user") {
++        leave_question(); // answered elsewhere
 +    }
 +    if (!asking_) {
 +        set_text(heading_, status.message);
@@ -550,9 +562,10 @@ new file mode 100644
 +}
 +
 +void KilnRunOverlay::prompt_closed() {
-+    if (!running_ || !asking_) {
-+        return;
-+    }
++    closed_ = running_ && asking_;
++}
++
++void KilnRunOverlay::leave_question() {
 +    clear_buttons();
 +    set_text(text_, "");
 +    lv_subject_set_int(&working_, 1);
@@ -567,7 +580,7 @@ new file mode 100644
 +        return;
 +    }
 +    set_text(heading_, lv_tr("One moment"));
-+    prompt_closed();
++    leave_question();
 +    send(gcode);
 +}
 +
@@ -577,7 +590,7 @@ new file mode 100644
 +        return;
 +    }
 +    set_text(heading_, lv_tr("Stopping"));
-+    prompt_closed();
++    leave_question();
 +    send(kStopGcode);
 +}
 +

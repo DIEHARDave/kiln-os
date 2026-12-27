@@ -521,7 +521,8 @@ differs from the AD5X:
   `ACTION=accept`, `ACTION=abort`). A probe plugin replaces the step
   with its own (the kiln-eddy plugin: the Eddy's drive current, height
   and tap). A plugin step may ask with its own buttons (`ACTION=answer
-  ANSWER=<key>`, endpoint `answer`), place the nozzle by hand (prompt
+  ANSWER=<key>`, endpoint `answer`; closed unanswered, `ACTION=show`
+  or the same step started again shows it once more), place the nozzle by hand (prompt
   `place_nozzle`, `ACTION=accept`) and take its own parameters (the
   command's, or the endpoint's `params` object). One that saves and
   restarts Klipper (`SAVE_CONFIG`) leaves the prompt `resume` after the
