@@ -470,6 +470,20 @@ static int settings_rot(void)
 	return rot;
 }
 
+#define BITS_LONG (8 * sizeof(long))
+#define TEST_BIT(b, a) (((a)[(b) / BITS_LONG] >> ((b) % BITS_LONG)) & 1)
+
+static int is_touchscreen(int fd)
+{
+	unsigned long keys[KEY_MAX / BITS_LONG + 1] = { 0 };
+	unsigned long abs[ABS_MAX / BITS_LONG + 1] = { 0 };
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0
+	    || ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0)
+		return 0;
+	return TEST_BIT(BTN_TOUCH, keys) && TEST_BIT(ABS_X, abs)
+	    && TEST_BIT(ABS_Y, abs);
+}
+
 static int find_touch(void)
 {
 	char path[64], name[128];
@@ -482,6 +496,11 @@ static int find_touch(void)
 			continue;
 		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0
 		    && strstr(name, "ouch"))
+			return fd;
+		// Not every touch driver says so in its name (the U1's
+		// "generic ft5x06 (0a)"): a device with BTN_TOUCH and absolute
+		// X and Y is a touch screen
+		if (is_touchscreen(fd))
 			return fd;
 		close(fd);
 	}
