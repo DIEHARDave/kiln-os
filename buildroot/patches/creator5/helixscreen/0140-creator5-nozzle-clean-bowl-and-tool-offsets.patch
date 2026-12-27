@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] calibration: Kiln's Creator 5 guided runs on the screen
+
+The Z offset page's start on Kiln's Creator 5 gets three rows: clean the
+nozzles first (KILN_NOZZLE_CLEAN), the paper test with its head chooser, and
+the alignment bowl (KILN_NOZZLE_BOWL). The first and the last only open the
+printer's own guided runs, which ask in action:prompt dialogs. Elsewhere the
+page is unchanged (zoffset_kiln_tools is 0).
+
+Tool offsets on the Calibration page opens CALIBRATE_TOOLS the same way,
+where creator5_carriage is there to run it. The printer database's
+hide_manual_z_calibration would then hide the Z offset entries: not on a
+Kiln Creator 5 build, which has both.
+---
+diff --git a/include/ui_panel_calibration_zoffset.h b/include/ui_panel_calibration_zoffset.h
+--- a/include/ui_panel_calibration_zoffset.h
++++ b/include/ui_panel_calibration_zoffset.h
+@@ -257,6 +257,9 @@
+     void handle_kiln_tool_step(int direction);
+     /// The result page's Next button: the next head, calibrated at once.
+     void handle_kiln_next_tool();
++    /// Kiln's Creator 5: open one of the printer's own guided runs, which ask
++    /// in action:prompts (clean the nozzles, measure them on the bowl)
++    void handle_kiln_prompt(const char* macro);
+     /// Read each head's drop and saved offset from Kiln (one query), then
+     /// refresh the chooser's saved-offset line.
+     void query_kiln_heights();
+diff --git a/src/printer/printer_state.cpp b/src/printer/printer_state.cpp
+--- a/src/printer/printer_state.cpp
++++ b/src/printer/printer_state.cpp
+@@ -1111,8 +1111,14 @@
+ 
+     // Does the automatic tool offset calibration make the paper test redundant?
+     // Opt-in per printer; the default keeps the paper test for the reference tool.
++#ifdef HELIX_KILN_CREATOR5
++    // The Z offset page has Kiln's paper test and bowl beside the tool offsets'
++    // guided run: both entries show
++    capabilities_state().set_hide_manual_z_calibration(false);
++#else
+     capabilities_state().set_hide_manual_z_calibration(
+         PrinterDetector::hide_manual_z_calibration(type));
++#endif
+ 
+     // Recalculate composite visibility subjects
+     update_gcode_modification_visibility();
+diff --git a/src/printer/tool_offset_calibration.cpp b/src/printer/tool_offset_calibration.cpp
+--- a/src/printer/tool_offset_calibration.cpp
++++ b/src/printer/tool_offset_calibration.cpp
+@@ -50,6 +50,11 @@
+ /// confirms the build plate is out and then measures.
+ constexpr const char* kWizardPromptMacro = "C5_CALIBRATE_OFFSETS";
+ 
++/// Kiln's Creator 5 (creator5_carriage.py): a guided run in action:prompts that
++/// finds how far the carriage homes from before, corrects and checks the docks,
++/// then offers the nozzle heights and the X/Y print. The macro only opens it.
++constexpr const char* kKilnPromptMacro = "CALIBRATE_TOOLS";
++
+ /// AFC's `[AFC_Toolchanger <name>]` unit: AFC owns head swaps, each
+ /// AFC_extruder lane is a tool.
+ constexpr std::string_view kAfcToolchangerUnitPrefix = "AFC_Toolchanger ";
+@@ -99,6 +104,13 @@
+            hw.has_macro(kWizardPromptMacro);
+ }
+ 
++/// creator5_carriage is there only with the code that runs it.
++bool kiln_prompt_detect(const PrinterDiscovery& hw) {
++    const auto& objects = hw.printer_objects();
++    return hw.has_macro(kKilnPromptMacro) &&
++           std::find(objects.begin(), objects.end(), "creator5_carriage") != objects.end();
++}
++
+ /// Precedence order: the first row that detects wins.
+ const Row kRows[] = {
+ #if HELIX_HAS_SNAPMAKER
+@@ -107,6 +119,8 @@
+ #endif
+     {"INDX seat by hand", indx::supports_seat_by_hand, ProcedureKind::GuidedFlow,
+      indx::kSeatByHandFlowId, TR_NOOP("Seat a tool by hand for the first Z home")},
++    {"Kiln Creator 5 guided run", kiln_prompt_detect, ProcedureKind::PrinterPrompt,
++     kKilnPromptMacro, TR_NOOP("Check the docks and every tool, step by step")},
+     {"klipper-toolchanger", panel_detect, ProcedureKind::Panel, kPanelMacro, kMeasureDescription},
+     {"VRTX", vrtx_panel_detect, ProcedureKind::Panel, kVrtxPanelMacro, kMeasureDescription,
+      /*needs_homed_idle=*/true, /*persists_itself=*/true},
+diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+--- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+@@ -178,6 +178,14 @@
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_tool_step(1); }},
+             {"on_zoffset_kiln_next_tool",
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_next_tool(); }},
++            {"on_zoffset_kiln_clean",
++             [](lv_event_t*) {
++                 get_global_zoffset_cal_panel().handle_kiln_prompt("KILN_NOZZLE_CLEAN");
++             }},
++            {"on_zoffset_kiln_bowl",
++             [](lv_event_t*) {
++                 get_global_zoffset_cal_panel().handle_kiln_prompt("KILN_NOZZLE_BOWL");
++             }},
+         });
+ 
+         s_callbacks_registered = true;
+@@ -1586,6 +1594,20 @@
+     start_calibration();
+ }
+ 
++void ZOffsetCalibrationPanel::handle_kiln_prompt(const char* macro) {
++    if (!api_ || state_ != State::IDLE || run_done_) {
++        return;
++    }
++    spdlog::info("[ZOffsetCal] {}: the printer asks from here on", macro);
++    // Answers at once: the run itself goes on in the printer's prompts
++    api_->execute_gcode(
++        macro, []() {},
++        [](const MoonrakerError& err) {
++            spdlog::warn("[ZOffsetCal] Guided run refused: {}", err.message);
++            NOTIFY_ERROR("{}", err.localized_message());
++        });
++}
++
+ void ZOffsetCalibrationPanel::handle_kiln_tool_step(int direction) {
+     const int count = ToolState::instance().tool_count();
+     if (count < 2 || kiln_tool_index_ < 0 || state_ != State::IDLE) {
+diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_panel.xml
+--- a/ui_xml/calibration_zoffset_panel.xml
++++ b/ui_xml/calibration_zoffset_panel.xml
+@@ -81,7 +81,7 @@
+               width="100%" flex_grow="1" style_pad_all="#space_lg" flex_flow="column" style_flex_main_place="center"
+               style_flex_cross_place="center" style_pad_gap="#space_lg" scrollable="false">
+         <!-- A guided run never shows the intro: it starts at once and leaves on abort. -->
+-        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1" flag="hidden"/>
++        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1 or zoffset_kiln_tools ne 0" flag="hidden"/>
+         <!-- Instructions -->
+         <lv_obj width="100%" style_pad_all="0" flex_flow="column" style_pad_gap="#space_sm">
+           <text_heading width="100%" text="Paper Test Calibration" style_text_align="center"/>
+@@ -132,33 +132,79 @@
+             </ui_switch>
+           </lv_obj>
+         </lv_obj>
+-        <!-- Kiln's Creator 5: the head to calibrate (zoffset_kiln_tools is 0 elsewhere) -->
+-        <lv_obj name="zo_kiln_tool_row"
+-                width="100%" height="content" style_pad_all="0" flex_flow="row"
+-                style_flex_main_place="center" style_flex_cross_place="center"
+-                style_pad_gap="#space_md" scrollable="false">
+-          <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
+-          <text_body text="Print head"/>
+-          <ui_button name="btn_kiln_tool_prev" height="#button_height_sm" icon="arrow_left" variant="secondary">
+-            <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_prev"/>
+-          </ui_button>
+-          <lv_label name="zo_kiln_tool_label"
+-                    bind_text="zoffset_kiln_tool_text" style_text_font="#font_heading" style_text_color="#text"/>
+-          <ui_button name="btn_kiln_tool_next" height="#button_height_sm" icon="arrow_right" variant="secondary">
+-            <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_next"/>
+-          </ui_button>
+-        </lv_obj>
+-        <text_small name="zo_kiln_saved"
+-                    width="100%" bind_text="zoffset_kiln_saved_text" style_text_align="center"
+-                    style_text_color="#text_muted">
+-          <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
+-        </text_small>
+         <!-- Start Button -->
+         <ui_button name="btn_start" width="60%" text="Start Calibration">
+           <event_cb trigger="clicked" callback="on_zoffset_start_clicked"/>
+         </ui_button>
+       </lv_obj>
+       <!-- ================================================================== -->
++      <!-- STATE: IDLE (0) on Kiln's Creator 5 - clean the nozzles, then one of
++           two ways to measure them. The cleaning and the bowl are guided runs of
++           the printer's own (action:prompt dialogs) -->
++      <!-- ================================================================== -->
++      <lv_obj name="state_idle_kiln"
++              width="100%" flex_grow="1" style_pad_all="#space_md" flex_flow="column" style_pad_gap="#space_sm"
++              scrollable="true">
++        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1 or zoffset_kiln_tools eq 0" flag="hidden"/>
++        <lv_obj name="zo_kiln_clean"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xxs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Clean the nozzles first"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="Each one is heated and held out for you to wipe. Filament on a tip spoils both measurements."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_clean" width="150" text="Clean" variant="secondary">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_clean"/>
++          </ui_button>
++        </lv_obj>
++        <lv_obj name="zo_kiln_paper"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Option 1: Paper test"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="One nozzle at a time, over the plate, until a sheet of paper drags lightly."
++                        style_text_color="#text_muted"/>
++            <lv_obj name="zo_kiln_tool_row"
++                    width="100%" height="content" style_pad_all="0" flex_flow="row" style_flex_cross_place="center"
++                    style_pad_gap="#space_sm" style_bg_opa="0" style_border_width="0" scrollable="false">
++              <ui_button name="btn_kiln_tool_prev" height="#button_height_sm" icon="arrow_left" variant="secondary">
++                <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_prev"/>
++              </ui_button>
++              <text_body name="zo_kiln_tool_label" bind_text="zoffset_kiln_tool_text"/>
++              <ui_button name="btn_kiln_tool_next" height="#button_height_sm" icon="arrow_right" variant="secondary">
++                <event_cb trigger="clicked" callback="on_zoffset_kiln_tool_next"/>
++              </ui_button>
++              <text_small name="zo_kiln_saved" bind_text="zoffset_kiln_saved_text" style_text_color="#text_muted"/>
++            </lv_obj>
++          </lv_obj>
++          <ui_button name="btn_kiln_paper" width="150" text="Start">
++            <event_cb trigger="clicked" callback="on_zoffset_start_clicked"/>
++          </ui_button>
++        </lv_obj>
++        <lv_obj name="zo_kiln_bowl"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xxs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Option 2: Alignment bowl"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="All the nozzles by themselves, on the sensor under the build plate. The plate comes off."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_bowl" width="150" text="Start">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_bowl"/>
++          </ui_button>
++        </lv_obj>
++      </lv_obj>
++      <!-- ================================================================== -->
+       <!-- STATE: PROBING (1) - Waiting for probe to complete -->
+       <!-- ================================================================== -->
+       <lv_obj name="state_probing"

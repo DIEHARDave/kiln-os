@@ -48,6 +48,11 @@
 #   #speed: 5               # touching speed (mm/s)
 #   #travel_speed: 50       # moves between touches (mm/s)
 #   #retract: 1.0           # back off after a touch (mm)
+#   #height_correction: 0   # added to every nozzle height TOOL_ALIGN_HEIGHT
+#                           # gives (mm): the pin and a nozzle's tip meet the
+#                           # cup's floor differently than a flat plate, so
+#                           # the bowl reads a little low against the paper
+#                           # test (0.075-0.11 on our unit)
 #   #plate_check_z: -0.6    # the build plate check: how far below Z 0 the
 #                           # probe pin probes over the bowl (mm)
 #
@@ -133,6 +138,8 @@ import math
 
 TARGETS = ("T0", "T1", "T2", "T3", "PROBE")
 LATER_REACH = 0.6   # mm past rim_radius a later pass's rim touch may go
+# mm the floor touches of one TOOL_ALIGN_HEIGHT may differ by
+MAX_FLOOR_SPREAD = 0.04
 MIN_TRAVEL = 0.01   # mm a touch must travel before the contact closes
 
 
@@ -261,9 +268,12 @@ class Creator5ToolAlign:
         self.retract = config.getfloat('retract', 1., above=0.)
         self.plate_check_z = config.getfloat('plate_check_z', -0.6,
                                              maxval=-0.1)
+        self.height_correction = config.getfloat('height_correction', 0.,
+                                                 minval=-.3, maxval=.3)
         self.plate_off = False
         self.centers = {}
         self.radii = {}
+        self.heights = {}
         self.last = {}
         self.endstop = None
         self.rise = None
@@ -277,7 +287,8 @@ class Creator5ToolAlign:
             self.printer.register_event_handler('klippy:mcu_identify',
                                                 self._handle_mcu_identify)
         for cmd in ("TOOL_ALIGN_MEASURE", "TOOL_ALIGN_RESULTS",
-                    "TOOL_ALIGN_SAVE", "TOOL_ALIGN_CLEAR", "TOOL_ALIGN_QUERY"):
+                    "TOOL_ALIGN_SAVE", "TOOL_ALIGN_CLEAR", "TOOL_ALIGN_QUERY",
+                    "TOOL_ALIGN_HEIGHT"):
             self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
                                         desc=getattr(self, "help_" + cmd))
 
@@ -536,6 +547,96 @@ class Creator5ToolAlign:
                              % ", ".join(TARGETS))
         self.measure(gcmd, target)
 
+    help_TOOL_ALIGN_HEIGHT = ("Only the height of the nozzle on the carriage"
+                              " (TARGET=T0..T3): SAMPLES= touches of the"
+                              " bowl's floor, after TARGET=PROBE's"
+                              " measurement")
+
+    def cmd_TOOL_ALIGN_HEIGHT(self, gcmd):
+        """The nozzle's drop below the pin from floor touches alone: no
+        sideways push on the bowl, whose rim reads nozzles unevenly"""
+        name = "TOOL_ALIGN_HEIGHT"
+        target = gcmd.get('TARGET').upper()
+        samples = gcmd.get_int('SAMPLES', 3, minval=1, maxval=9)
+        if target not in TARGETS or target == "PROBE":
+            raise gcmd.error("%s: TARGET is one of T0..T3" % (name,))
+        toolhead = self.printer.lookup_object('toolhead')
+        self._check(toolhead, target)
+        if "PROBE" not in self.centers:
+            raise gcmd.error("%s: TOOL_ALIGN_MEASURE TARGET=PROBE first"
+                             % (name,))
+        # Over the center: the pin's, as far over as the nominal centers are
+        # apart (the same wherever the carriage homes), and the tool's own
+        # place from an earlier bowl run
+        px, py, pz = self.centers["PROBE"]
+        cx = px + self.bowl[0] - self.probe_bowl[0]
+        cy = py + self.bowl[1] - self.probe_bowl[1]
+        sv = self.printer.lookup_object('save_variables', None)
+        if sv is not None:
+            rel = (sv.get_status(None).get('variables') or {}).get(
+                'tool_align_t%d' % (int(target[1]),))
+            if (isinstance(rel, (list, tuple)) and len(rel) == 3
+                    and all(isinstance(v, (int, float)) and abs(v) < 1.
+                            for v in rel[:2])):
+                cx, cy = cx + rel[0], cy + rel[1]
+        z_low = max(self.safe_z - self.z_search, self.bowl_min_z,
+                    self.nozzle_z_min)
+        if toolhead.get_position()[2] < self.safe_z:
+            self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
+        self._move(toolhead, [cx, cy, None], self.travel_speed)
+        self._move(toolhead, [None, None, self.safe_z], self.travel_speed)
+        floor = self.printer.lookup_object('creator5_nozzle_floor')
+        found = []
+        with floor.bowl_zone(cx, cy, 2., self.bowl_min_z):
+            if self.rise is not None:
+                self.rise.start_session()
+            try:
+                for i in range(samples):
+                    z = self._touch(toolhead, [cx, cy, z_low],
+                                    "%s floor touch %d" % (target, i + 1))[2]
+                    found.append(z)
+                    self._move(toolhead, [None, None, z + self.retract],
+                               self.speed)
+            finally:
+                try:
+                    if not self.printer.is_shutdown():
+                        self._move(toolhead, [None, None, self.safe_z],
+                                   self.travel_speed)
+                finally:
+                    if self.rise is not None:
+                        self.rise.end_session()
+        spread = max(found) - min(found)
+        logging.info("creator5_tool_align: %s floor at %.3f, %.3f: %s", target,
+                     cx, cy, ", ".join("%.4f" % z for z in found))
+        if spread > MAX_FLOOR_SPREAD:
+            raise gcmd.error("%s %s: the touches differ by %.3f mm (at most"
+                             " %.2f): filament on the tip?"
+                             % (name, target, spread, MAX_FLOOR_SPREAD))
+        drop = (sorted(found)[len(found) // 2] - pz
+                + self.height_correction)
+        self.heights[target] = drop
+        gcmd.respond_info("%s: nozzle %.3f below the pin (%d touches within"
+                          " %.3f mm)" % (target, drop, samples, spread))
+
+    def _save_heights(self, gcmd):
+        """AXES=Z: the heights TOOL_ALIGN_HEIGHT found; X/Y stay"""
+        name = "TOOL_ALIGN_SAVE"
+        floor = self.printer.lookup_object('creator5_nozzle_floor', None)
+        if floor is None or not self.heights:
+            raise gcmd.error("%s AXES=Z: no height measured (TOOL_ALIGN_"
+                             "HEIGHT)" % (name,))
+        new = {int(t[1]): z for t, z in self.heights.items()}
+        for n, z in sorted(new.items()):
+            if not floor.drop_ok(z):
+                raise gcmd.error("%s: T%d height Z %.3f outside %.1f..%.1f mm,"
+                                 " nothing saved" % (name, n, z,
+                                                     floor.min_drop,
+                                                     floor.max_drop))
+        for n, z in sorted(new.items()):
+            floor.set_tool_offset(n, z=z, what=name)
+        gcmd.respond_info("%s: heights saved: %s" % (name, ", ".join(
+            "T%d %.3f" % v for v in sorted(new.items()))))
+
     help_TOOL_ALIGN_RESULTS = "The measured bowl centers and the offsets"
 
     def cmd_TOOL_ALIGN_RESULTS(self, gcmd):
@@ -562,6 +663,9 @@ class Creator5ToolAlign:
 
     def cmd_TOOL_ALIGN_SAVE(self, gcmd):
         name = "TOOL_ALIGN_SAVE"
+        if gcmd.get('AXES', 'XYZ').upper() == 'Z':
+            self._save_heights(gcmd)
+            return
         off = offsets(self.centers)
         if not off:
             raise gcmd.error("%s: measure T0 and at least one other target"
@@ -640,6 +744,7 @@ class Creator5ToolAlign:
         self.plate_off = False
         self.centers = {}
         self.radii = {}
+        self.heights = {}
         self.last = {}
         gcmd.respond_info("TOOL_ALIGN_CLEAR: done")
 
@@ -648,6 +753,7 @@ class Creator5ToolAlign:
         status = {"enabled": self.enable,
                   "centers": {t: list(v) for t, v in self.centers.items()},
                   "offsets": {t: list(v) for t, v in off.items()},
+                  "heights": dict(self.heights),
                   "last": dict(self.last)}
         if self.rise is not None:
             status.update(self.rise.get_status())

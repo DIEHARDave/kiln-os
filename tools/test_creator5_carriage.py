@@ -32,12 +32,16 @@ class Obj:
         self.__dict__.update(kw)
 
 
+IDLE = "SET_IDLE_TIMEOUT TIMEOUT=600"
+HEIGHTS = {'T0': 3.06, 'T1': 3.09, 'T2': 3.21, 'T3': 3.07}
+
+
 class World:
     """The printer, [kiln_setup] and the user: answers by title"""
     command_error = CommandError
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
-                 mounted=-1, temp=22., target=0.):
+                 mounted=-1, temp=22., target=0., heights=None, shift=None):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
         w = self
@@ -45,9 +49,13 @@ class World:
                                            'target': target})
         self.tc = Obj(mounted=lambda: mounted, explain=lambda: "T0 away",
                       base_docks=lambda: ([297.] * 4, [55.] * 4),
-                      trial_shift=None,
+                      trial_shift=None, dock_shift=lambda: shift or (0., 0.),
                       get_status=lambda e: {'enabled': True})
         kin = Obj(clear_homing_state=lambda a: setattr(w, 'cleared', a))
+
+        self.temps = [180., 180., 20., 20.]
+        cooling = Obj(get_status=lambda e: {'temperature': self.temps.pop(0)
+                                            if self.temps else 20.})
 
         def manual():
             w.went_on = True
@@ -55,7 +63,9 @@ class World:
             'creator5_toolchange': self.tc,
             'creator5_tool_align': Obj(get_status=lambda e: {
                 'enabled': True, 'centers': {'PROBE': list(center) + [-1.9]}
-                if center else {}}),
+                if center else {}, 'heights': dict(heights or HEIGHTS)}),
+            'creator5_nozzle_floor': Obj(get_status=lambda e: {
+                'offsets': [[0., 0., z] for z in (3.05, 3.1, 3.2, None)]}),
             'heaters': Obj(get_status=lambda e: {
                 'available_heaters': ['heater_bed', 'extruder']},
                 lookup_heater=lambda n: heater),
@@ -63,7 +73,12 @@ class World:
                          respond_info=lambda m: None),
             'toolhead': Obj(get_kinematics=lambda: kin),
             'kiln_tool_offsets': Obj(run_manual=manual),
-            'kiln_setup': self}
+            'kiln_setup': self,
+            'configfile': Obj(get_status=lambda e: {
+                'settings': {'idle_timeout': {'timeout': 600.}}})}
+        self.steps = {}
+        for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
+            self.objects[name] = cooling
 
     def lookup_object(self, name, default=None):
         return self.objects.get(name, default)
@@ -79,7 +94,7 @@ class World:
 
     # kiln_setup's side
     def register_step(self, name, label, handler, **kw):
-        self.handler, self.kw = handler, kw
+        self.steps[name] = handler
         return True
 
     def run_gcode(self, script):
@@ -103,6 +118,9 @@ class World:
 
     def status(self, *a, **k):
         pass
+
+    def pause(self, seconds):
+        self.log.append("wait")
 
     def result(self, text):
         self.done = text
@@ -128,15 +146,18 @@ class Config:
     getfloat = getfloatlist = get
 
 
-def go(reference=(28.27, 213.9), **kw):
+def go(reference=(28.27, 213.9), step="carriage", params=None, **kw):
     w = World(**kw)
     m = cc.load_config(Config(w, reference=reference))
     w.connect()
     err = None
+    w.tail = []
     try:
-        w.handler({})
+        w.steps[step](params or {})
     except CommandError as e:
         err = str(e)
+        if w.log and w.log[-1] == IDLE:
+            w.log.pop()
     return w, m, err
 
 
@@ -149,8 +170,8 @@ check("offered with the bowl and tool changes on", m._available())
 check("a clean run", err is None and w.log[-1] == "done"
       and "X +0.33 Y -0.10" in w.done)
 check("every tool looked over before anything moves",
-      w.log[:4] == ["? T%d: any filament on it?" % n for n in range(4)]
-      and w.log[4] == "M84")
+      w.log[1:5] == ["? T%d: any filament on it?" % n for n in range(4)]
+      and w.log[5] == "M84")
 check("plate off, home, home X from home_y, Z, then the pin",
       at(w, "Build plate off") < at(w, "G28 X Y") < at(w, "Y214.000")
       < at(w, "G28 Z") < at(w, "TARGET=PROBE") < at(w, "TOOL_DOCK_SHIFT X"))
@@ -206,6 +227,53 @@ w, m, err = go(fail="SELECT_TOOL T=1")
 check("a failed pick-up: nothing moves after it, the shift is kept",
       err and w.log[-1].startswith("SELECT_TOOL T=1")
       and any("SAVE=1" in x for x in w.log) and w.cleared == "z")
+
+# --- The nozzle heights on the bowl
+H = dict(step="nozzle_heights", center=(28.6, 213.8), shift=(.33, -.1))
+w, m, err = go(answers={"nozzles clean": "ok"}, **H)
+check("heights: a clean run, saved", err is None
+      and "TOOL_ALIGN_SAVE AXES=Z" in w.log and "T1 3.090" in w.done)
+check("cools, plate off, the pin first, then each nozzle, plate on, Z",
+      at(w, "wait") < at(w, "Build plate off") < at(w, "TARGET=PROBE")
+      < at(w, "HEIGHT TARGET=T0") < at(w, "HEIGHT TARGET=T3")
+      < at(w, "The nozzle heights") < at(w, "Build plate on")
+      and w.log[-4] == "G28 Z")
+check("the motors stay on through the questions, the usual timeout after",
+      w.log.index("SET_IDLE_TIMEOUT TIMEOUT=3600")
+      < at(w, "Build plate off") and w.log[-2] == IDLE)
+check("every tool put back", sum("SELECT_TOOL T=" in x for x in w.log)
+      == 4 and sum("UNSELECT" in x for x in w.log) == 4)
+w, m, err = go(answers={"nozzles clean": "ok", "nozzle heights": "keep"}, **H)
+check("not wanted: nothing saved", err is None
+      and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok"}, heights=dict(HEIGHTS, T2=3.6),
+               **H)
+check("a height far off: keeping the old ones comes first", err is None
+      and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok"}, step="nozzle_heights",
+               center=(28.6, 213.8))
+check("the carriage moved: no tool picked up", "Tool offsets" in (err or "")
+      and not any("SELECT_TOOL" in x for x in w.log) and w.cleared == "z")
+w, m, err = go(answers={"nozzles clean": "ok"}, fail="HEIGHT TARGET=T1", **H)
+check("a failed touch: that tool goes back, nothing saved",
+      err and "UNSELECT" in w.log[-1] and w.cleared == "z"
+      and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"Before a tool": "yes", "docks are done": "stop",
+                        "heights now": "skip"}, step="nozzle_heights")
+check("the carriage was off: the docks first",
+      err is None and at(w, "Check the carriage") < at(w, "SELECT_TOOL"))
+w, m, err = go(params={'CLEAN': '1'}, answers={"T2: clean": "skip",
+                                               "T3: clean": "end"},
+               step="nozzle_heights")
+check("cleaning only: T0 and T1 heated, turned off, nothing measured",
+      err is None and [x for x in w.log if "CLEAN_" in x] == [
+          "_KILN_NOZZLE_CLEAN_HEAT T=0", "_KILN_NOZZLE_CLEAN_DONE T=0",
+          "_KILN_NOZZLE_CLEAN_HEAT T=1", "_KILN_NOZZLE_CLEAN_DONE T=1"]
+      and not any("G28" in x or "plate" in x for x in w.log))
+w, m, err = go(params={'CLEAN': '1'}, answers={"Wipe T0": "abort"},
+               step="nozzle_heights")
+check("aborted with a hot nozzle: its heater is turned off",
+      err and w.log[-1] == "_KILN_NOZZLE_CLEAN_DONE T=0")
 
 print("%d failed" % (fails,) if fails else "all passed")
 sys.exit(1 if fails else 0)
