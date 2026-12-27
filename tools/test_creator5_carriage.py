@@ -273,22 +273,53 @@ check("every tool put back", sum("SELECT_TOOL T=" in x for x in w.log)
 w, m, err = go(answers={"nozzles clean": "ok", "nozzle heights": "keep"}, **H)
 check("not wanted: nothing saved", err is None
       and not any("SAVE" in x for x in w.log))
-w, m, err = go(answers={"nozzles clean": "ok"}, heights=dict(HEIGHTS, T2=3.6),
-               **H)
-check("a height far off: keeping the old ones comes first", err is None
+w, m, err = go(answers={"nozzles clean": "ok", "T0: clean": "abort"},
+               heights=dict(HEIGHTS, T2=3.6), **H)
+check("a height far off: cleaning comes first, nothing saved",
+      err == "Aborted" and w.log[-1] == "? T0: clean its nozzle?"
       and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok",
+                        "nozzle heights": ["again", "save"]}, **H)
+again = [i for i, x in enumerate(w.log) if x == "? The nozzle heights"]
+between = w.log[again[0]:again[1]]
+check("measure again: homed, the pin, every nozzle once more, then saved",
+      err is None and len(again) == 2 and at(w, "SAVE AXES=Z") > again[1]
+      and [x for x in between if "HEIGHT TARGET" in x] == [
+          "TOOL_ALIGN_HEIGHT TARGET=T%d" % n for n in range(4)]
+      and between.index("G28 X Y") < between.index("G28 Z")
+      < between.index("TOOL_ALIGN_HEIGHT TARGET=T0")
+      and not any("TOOL_TEMP" in x for x in between))
+w, m, err = go(answers={"nozzles clean": "ok",
+                        "nozzle heights": ["clean", "keep"],
+                        "T0: clean": "skip", "T1: clean": "heat",
+                        "T2: clean": "end"}, **H)
+again = [i for i, x in enumerate(w.log) if x == "? The nozzle heights"]
+between = w.log[again[0]:again[1]]
+check("clean first: by hand, a look at the cold tips, homed again before "
+      "any tool is picked up", err is None and len(again) == 2
+      and [x for x in between if "TOOL_TEMP" in x] == [
+          "KILN_TOOL_TEMP T=1 S=250", "KILN_TOOL_TEMP T=1 S=0"]
+      and between.index("M84") < between.index("KILN_TOOL_TEMP T=1 S=0")
+      < between.index("? Look at the tips once more")
+      < between.index("G28 X Y") < between.index("G28 Z")
+      < min(i for i, x in enumerate(between) if "SELECT_TOOL T=" in x)
+      and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok", "nozzle heights": "clean",
+                        "T0: clean": "end", "tips once more": "abort"}, **H)
+check("... stopped there: Z doesn't count as homed (the plate is off)",
+      err and w.cleared == "z")
 w, m, err = go(answers={"nozzles clean": "ok"}, step="nozzle_heights",
                center=(28.6, 213.8))
-check("the carriage moved: no tool picked up", "Tool offsets" in (err or "")
+check("the carriage moved: no tool picked up", "Tool docks" in (err or "")
       and not any("SELECT_TOOL" in x for x in w.log) and w.cleared == "z")
 w, m, err = go(answers={"nozzles clean": "ok"}, fail="HEIGHT TARGET=T1", **H)
 check("a failed touch: that tool goes back, nothing saved",
       err and "UNSELECT" in w.log[-1] and w.cleared == "z"
       and not any("SAVE" in x for x in w.log))
-w, m, err = go(answers={"Before a tool": "yes", "docks are done": "stop",
-                        "heights now": "skip"}, step="nozzle_heights")
-check("the carriage was off: the docks first",
-      err is None and at(w, "Check the carriage") < at(w, "SELECT_TOOL"))
+w, m, err = go(answers={"Before a tool": "yes"}, step="nozzle_heights")
+check("the carriage was off: sent to Tool docks, nothing moved",
+      "Tool docks" in (err or "") and not any(
+          "G28" in x or "SELECT_TOOL" in x or "TARGET" in x for x in w.log))
 CLEAN = dict(step="nozzle_heights", params={'CLEAN': '1'})
 w, m, err = go(answers={"T2: clean": "skip", "T3: clean": "end"}, **CLEAN)
 check("cleaning: T0 and T1 heated in the hand and turned off, nothing moves",

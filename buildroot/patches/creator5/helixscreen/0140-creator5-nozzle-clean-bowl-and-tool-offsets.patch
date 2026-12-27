@@ -4,7 +4,7 @@ Subject: [PATCH] calibration: Kiln's Creator 5 guided runs on the screen
 The Z offset page starts with a choice on Kiln's Creator 5: clean the nozzles
 first (KILN_NOZZLE_CLEAN), the paper test, whose own page has the head
 chooser, or the alignment bowl (KILN_NOZZLE_BOWL). Elsewhere it is unchanged
-(zoffset_kiln_tools is 0). Tool offsets on the Calibration page starts
+(zoffset_kiln_tools is 0). The Tool offsets tile is named Tool docks and starts
 CALIBRATE_TOOLS, where creator5_carriage is there to run it. The printer
 database's hide_manual_z_calibration would then hide the Z offset entries:
 not on a Kiln Creator 5 build, which has both.
@@ -79,7 +79,7 @@ new file mode 100644
 +class KilnRunOverlay : public OverlayBase {
 +  public:
 +    static constexpr size_t kMaxTools = 4;
-+    static constexpr size_t kMaxButtons = 3;
++    static constexpr size_t kMaxButtons = 4;
 +    enum Tool { Waiting = 0, Now = 1, Done = 2, Skipped = 3 };
 +
 +    const char* get_name() const override {
@@ -640,7 +640,7 @@ diff --git a/src/ui/calibration/ui_panel_calibration_tool_offset.cpp b/src/ui/ca
      case cal::ProcedureKind::PrinterPrompt: {
 +        // Kiln's guided run has its own screen
 +        if (procedure.gcode == cal::kKilnPromptMacro) {
-+            helix::ui::get_kiln_run_overlay().start(procedure.gcode, lv_tr("Tool Offsets"));
++            helix::ui::get_kiln_run_overlay().start(procedure.gcode, lv_tr("Tool docks"));
 +            return;
 +        }
          // A macro that can leave heads out asks which to measure first. The
@@ -733,6 +733,18 @@ diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibr
  void ZOffsetCalibrationPanel::handle_kiln_tool_step(int direction) {
      const int count = ToolState::instance().tool_count();
      if (count < 2 || kiln_tool_index_ < 0 || state_ != State::IDLE) {
+diff --git a/ui_xml/calibration_hub_overlay.xml b/ui_xml/calibration_hub_overlay.xml
+--- a/ui_xml/calibration_hub_overlay.xml
++++ b/ui_xml/calibration_hub_overlay.xml
+@@ -100,7 +100,7 @@
+         <calibration_hub_tile name="cal_tile_bed_screws"
+                               step="bed_screws" glyph="S" label="Bed screws" callback="on_screws_tilt_row_clicked"/>
+         <calibration_hub_tile name="cal_tile_tool_offsets"
+-                              step="tool_offsets" glyph="T" label="Tool offsets" callback="on_tool_offset_row_clicked"/>
++                              step="tool_offsets" glyph="T" label="Tool docks" callback="on_tool_offset_row_clicked"/>
+         <calibration_hub_tile name="cal_tile_vertical_artifact"
+                               step="vertical_artifact" glyph="M" label="Vertical artifact compensation"
+                               callback="on_stepper_resonance_cal_clicked"/>
 diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_panel.xml
 --- a/ui_xml/calibration_zoffset_panel.xml
 +++ b/ui_xml/calibration_zoffset_panel.xml
@@ -828,6 +840,18 @@ diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_p
        <!-- STATE: PROBING (1) - Waiting for probe to complete -->
        <!-- ================================================================== -->
        <lv_obj name="state_probing"
+diff --git a/ui_xml/controls_panel.xml b/ui_xml/controls_panel.xml
+--- a/ui_xml/controls_panel.xml
++++ b/ui_xml/controls_panel.xml
+@@ -493,7 +493,7 @@
+                             flag="hidden"/>
+             </calib_tile>
+             <calib_tile icon="axis_arrow"
+-                        label="Tool Offsets" callback="on_calibration_tool_offsets" button_name="btn_tool_offsets"
++                        label="Tool Docks" callback="on_calibration_tool_offsets" button_name="btn_tool_offsets"
+                         icon_name="btn_tool_offsets_icon" moves_machine="true" hidden="true">
+               <bind_flag_if_eq subject="printer_has_tool_offset_cal" flag="hidden" ref_value="0"/>
+             </calib_tile>
 diff --git a/ui_xml/kiln_run_overlay.xml b/ui_xml/kiln_run_overlay.xml
 new file mode 100644
 --- /dev/null
@@ -894,7 +918,7 @@ new file mode 100644
 +        <bind_flag_if_eq subject="kiln_run_ended" flag="hidden" ref_value="1"/>
 +        <event_cb trigger="clicked" callback="on_kiln_run_stop"/>
 +      </ui_button>
-+      <repeat count="3">
++      <repeat count="4">
 +        <ui_button name="btn_kr_primary_${i}" width="0" flex_grow="3" variant="primary" bind_text="kiln_run_button_${i}">
 +          <bind_flag_if_not_eq subject="kiln_run_button_shown_${i}" flag="hidden" ref_value="1"/>
 +          <event_cb trigger="clicked" callback="on_kiln_run_button" user_data="${i}"/>

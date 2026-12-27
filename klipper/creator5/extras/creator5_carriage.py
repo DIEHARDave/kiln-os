@@ -81,6 +81,11 @@ HANDS = (
     " then front and back, but keep away from the tools on the right.",
     "It should glide without catching. No cable or tube is pinched, nothing"
     " is loose, and nothing lies on the bed.")
+TIPS = (
+    "Look at every nozzle from below. They are cold now: pick off any bead or"
+    " thread that came out while they cooled.",
+    "The build plate stays off and nothing lies on the bed. Next the printer"
+    " homes and measures again: keep your hands out.")
 PLATE_OFF = (
     "Take the build plate off. The printer measures the bowl underneath it"
     " with the carriage's probe pin.",
@@ -132,7 +137,7 @@ class Creator5Carriage:
     def _handle_connect(self):
         setup = self.printer.lookup_object('kiln_setup', None)
         if setup is not None and setup.register_step(
-                "carriage", "Carriage refitted", self._step,
+                "carriage", "Tool docks", self._step,
                 after=("tool_offsets", "filament", "shaper"),
                 available=self._available, kiln=True):
             self.setup = setup
@@ -329,6 +334,19 @@ class Creator5Carriage:
                      ref[0], ref[1], shift[0], shift[1])
         return shift
 
+    def _pin(self):
+        """The bowl measured with the pin for the heights, and the docks
+        still where the carriage expects them"""
+        shift = self._bowl_shift()
+        used = self.printer.lookup_object(
+            'creator5_toolchange').dock_shift() or (0., 0.)
+        off = max(abs(a - b) for a, b in zip(shift, used))
+        if not off <= self.moved:
+            self.setup.step_failed(
+                "The carriage homes %.2f mm from where the docks expect it:"
+                " nothing was picked up. Run Tool docks (CALIBRATE_TOOLS)"
+                " first, it corrects them" % (off,))
+
     def _measure(self):
         """The shift, checked and shown"""
         s = self.setup
@@ -407,10 +425,11 @@ class Creator5Carriage:
                 " tools, since the last calibration?",
                 "Then the docks have to be checked first: a tool picked up"
                 " off its place can be damaged."],
-                [("No, nothing changed", "no", "primary"),
-                 ("Yes, check the docks", "yes")]) == "yes":
-            self._step(params)
-            return
+                [("No, nothing changed", "no"),
+                 ("Yes, or not sure", "yes")]) == "yes":
+            s.step_failed("Nothing was moved. Run Calibration, Tool docks"
+                          " (CALIBRATE_TOOLS) first: it checks the docks and"
+                          " can measure the nozzle heights at its end")
         try:
             if s.ask("Are the nozzles clean?", [
                     "The bowl needs perfectly clean nozzles: a little filament"
@@ -424,15 +443,7 @@ class Creator5Carriage:
             self._cold()
             s.ask("Build plate off", PLATE_OFF,
                   [("The plate is off", "ok", "primary")])
-            shift = self._bowl_shift()
-            used = self.printer.lookup_object(
-                'creator5_toolchange').dock_shift() or (0., 0.)
-            off = max(abs(a - b) for a, b in zip(shift, used))
-            if not off <= self.moved:
-                s.step_failed("The carriage homes %.2f mm from where the docks"
-                              " expect it: nothing was picked up. Run Tool"
-                              " offsets (CALIBRATE_TOOLS) first, it corrects"
-                              " the docks" % (off,))
+            self._pin()
             self._measure_heights()
             self._plate_back()
         except Exception:
@@ -539,7 +550,25 @@ class Creator5Carriage:
 
     def _measure_heights(self):
         """Each nozzle on the bowl's floor (the pin measured, the plate off,
-        the carriage empty), then the result shown and saved when wanted"""
+        the carriage empty), then the result shown: saved, measured again,
+        the nozzles cleaned first and measured again, or the old ones kept"""
+        while True:
+            key = self._heights_once()
+            if key not in ("again", "clean"):
+                return
+            if key == "clean":
+                self._idle_again()
+                self._clean()
+                self._docked()
+                self._stay_awake()
+                self._cool()
+                # A full nozzle oozes a little more as it cools
+                self.setup.ask("Look at the tips once more", TIPS,
+                               [("They are clean", "ok", "primary")])
+                self._docked()
+            self._pin()
+
+    def _heights_once(self):
         s = self.setup
         self._mark(None, '')
         for n in range(TOOLS):
@@ -569,18 +598,21 @@ class Creator5Carriage:
                 far.append("T%d" % (n,))
         if far:
             lines.append("%s changed a lot. That is usually filament on the"
-                         " tip: clean it and measure again rather than save."
+                         " tip: clean it and measure again before you save."
                          % (" and ".join(far),))
         # Saving is the first choice only when nothing looks wrong
-        save = ("Save these heights", "save") + (() if far else ("primary",))
-        keep = ("Keep the old ones", "keep") + (("primary",) if far else ())
-        if s.ask("The nozzle heights", lines,
-                 [keep, save] if far else [save, keep]) == "save":
+        save, clean = ("Save", "save"), ("Clean first", "clean")
+        again, keep = ("Measure again", "again"), ("Keep old", "keep")
+        key = s.ask("The nozzle heights", lines,
+                    [clean + ("primary",), again, keep, save] if far
+                    else [save + ("primary",), again, clean, keep])
+        if key == "save":
             s.run_gcode("TOOL_ALIGN_SAVE AXES=Z")
             self.last_heights = ", ".join(
                 "T%d %.3f" % (n, new["T%d" % (n,)]) for n in range(TOOLS))
-        else:
+        elif key == "keep":
             self.last_heights = "measured, the old heights kept"
+        return key
 
     def _home_on_plate(self):
         s = self.setup
