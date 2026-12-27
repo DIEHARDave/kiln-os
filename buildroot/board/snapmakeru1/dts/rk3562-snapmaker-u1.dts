@@ -104,6 +104,19 @@
 		"", "", "", "u1-usb-hub-reset", "", "", "", "",
 		"u1-main-mcu-power", "", "", "", "u1-main-mcu-boot", "u1-head-power", "", "",
 		"", "", "", "", "", "", "", "";
+
+	/*
+	 * GPIO0_B4 lets the heads' USB hub (on the OTG port) run. Stock's
+	 * U-Boot sets it high and stock's kernel never touches it; the EVB
+	 * tree below uses the pin for its Wi-Fi wake line with a pull-down,
+	 * which leaves the hub, and with it all four heads, off the bus.
+	 */
+	u1-head-usb-hub-hog {
+		gpio-hog;
+		gpios = <RK_PB4 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "u1-head-usb-hub";
+	};
 };
 
 &gpio3 {
@@ -304,9 +317,18 @@
 		reset-gpios = <&gpio0 RK_PB7 GPIO_ACTIVE_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&touch_gpio>;
-		touchscreen-size-x = <480>;
-		touchscreen-size-y = <320>;
+		/* The chip reports a portrait 320x480 panel: X runs down the
+		 * screen, Y from right to left */
+		touchscreen-size-x = <320>;
+		touchscreen-size-y = <480>;
+		touchscreen-inverted-y;
+		touchscreen-swapped-x-y;
 	};
+};
+
+/* The EVB's Wi-Fi wake pin is the heads' hub line here (see &gpio0) */
+&wifi_host_wake_irq {
+	rockchip,pins = <0 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
 };
 
 &touch_gpio {
