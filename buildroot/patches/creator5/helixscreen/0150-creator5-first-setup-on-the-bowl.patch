@@ -43,15 +43,16 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/ui/controls/ui_panel_advanced.cpp             |   6 +
  src/ui/filament/ui_panel_filament.cpp             |  12 +-
  src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++-
+ tests/unit/test_calibration_catalog.cpp           |   9 ++
  tests/unit/test_kiln_run_temperatures.cpp         |  24 ++++
  ui_xml/advanced_panel.xml                         |   6 +
  ui_xml/calibration_run_overlay.xml                |   6 +
  ui_xml/kiln_run_overlay.xml                       |   2 +-
  ui_xml/pa_tuning_overlay.xml                      |  18 ++-
- 25 files changed, 382 insertions(+), 19 deletions(-)
+ 26 files changed, 391 insertions(+), 19 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
-index e1a17d9..eed68cf 100644
+index 5d768f8..dd47b67 100644
 --- a/include/calibration_catalog.h
 +++ b/include/calibration_catalog.h
 @@ -82,6 +82,8 @@ struct StepInfo {
@@ -63,8 +64,8 @@ index e1a17d9..eed68cf 100644
      PrereqSet prereqs = kPrereqNone;
      /// Position in the fixed run order; lower runs first.
      int order = 0;
-@@ -117,6 +119,10 @@ struct CatalogInputs {
-     bool z_offset_reapplied_per_head = false;
+@@ -122,6 +124,10 @@ struct CatalogInputs {
+     bool tool_change_sets_z_offset = false;
      /// The tool offset calibration also sets the reference tool's Z.
      bool hide_manual_z_calibration = false;
 +    /// Kiln's Creator 5: the paper test is by hand, one toolhead at a time, and
@@ -262,10 +263,10 @@ index 868ff46..59d48c1 100644
          req.prompt_text =
              docked.size() == 1
 diff --git a/src/printer/calibration_catalog.cpp b/src/printer/calibration_catalog.cpp
-index 85cca7c..b09d769 100644
+index 9aa852c..1a1f7d3 100644
 --- a/src/printer/calibration_catalog.cpp
 +++ b/src/printer/calibration_catalog.cpp
-@@ -240,6 +240,10 @@ std::vector<StepInfo> applicable_steps(const CatalogInputs& in) {
+@@ -241,6 +241,10 @@ std::vector<StepInfo> applicable_steps(const CatalogInputs& in) {
                  s.tier = tier;
              }
          }
@@ -277,12 +278,12 @@ index 85cca7c..b09d769 100644
              // Tuning that works needs no new run; only a heater with none does.
              if (heaters_all_tuned(in)) {
 diff --git a/src/printer/calibration_catalog_inputs.cpp b/src/printer/calibration_catalog_inputs.cpp
-index 43695a1..f5cef5e 100644
+index 5192f67..04832f1 100644
 --- a/src/printer/calibration_catalog_inputs.cpp
 +++ b/src/printer/calibration_catalog_inputs.cpp
-@@ -72,6 +72,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
- #endif
-     in.z_offset_reapplied_per_head = profile.z_offset_reapplied_per_head();
+@@ -74,6 +74,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
+         profile.z_offset_reapplied_per_head() && !profile.head_offset_reported();
+     in.tool_change_sets_z_offset = profile.head_offset_reported();
      in.z_strategy = profile.z_offset_calibration_strategy();
 +#if defined(HELIX_KILN_CREATOR5)
 +    in.z_offset_per_tool = state.get_discovery().has_macro("KILN_NOZZLE_BOWL");
@@ -873,6 +874,33 @@ index 64f067d..3a0e012 100644
               complete_then([]() { helix::ui::get_calibration_run_overlay().open(); });
           }},
      });
+diff --git a/tests/unit/test_calibration_catalog.cpp b/tests/unit/test_calibration_catalog.cpp
+index 74e568b..e038ece 100644
+--- a/tests/unit/test_calibration_catalog.cpp
++++ b/tests/unit/test_calibration_catalog.cpp
+@@ -6,6 +6,7 @@
+ #include "printer_profile_state.h"
+ #include "probe_sensor_types.h"
+ 
++#include <algorithm>
+ #include <fstream>
+ #include <sstream>
+ #include <string>
+@@ -490,6 +491,14 @@ TEST_CASE("the Calibration screen lists its tiles in the catalog's run order",
+         const size_t open = step + 7;
+         tiles.push_back(xml.substr(open, xml.find('"', open) - open));
+     }
++#if defined(HELIX_KILN_CREATOR5)
++    // Kiln's own runs have a tile and no catalog step.
++    tiles.erase(std::remove_if(tiles.begin(), tiles.end(),
++                               [](const std::string& id) {
++                                   return id == "nozzle_xy" || id == "motor_ripple";
++                               }),
++                tiles.end());
++#endif
+     const auto& ids = all_step_ids();
+     CHECK(tiles == std::vector<std::string>(ids.begin(), ids.end()));
+ }
 diff --git a/tests/unit/test_kiln_run_temperatures.cpp b/tests/unit/test_kiln_run_temperatures.cpp
 new file mode 100644
 index 0000000..a8fdd21

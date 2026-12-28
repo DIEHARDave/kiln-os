@@ -108,6 +108,7 @@ class Printer:
 
     def __init__(self, on=-1, contacts_fail=0):
         self.pos, self.homed = [100., 100., 20., 0.], 'xyz'
+        self.origin_z = 0.
         self.on, self.contacts_fail = on, contacts_fail
         self.in_dock = [n != on for n in range(4)]
         self.connected = on >= 0
@@ -173,7 +174,8 @@ class Printer:
 
     # toolhead
     def get_status(self, t):
-        return {'homed_axes': self.homed, 'axis_maximum': (271., 335., 275.)}
+        return {'homed_axes': self.homed, 'axis_maximum': (271., 335., 275.),
+                'homing_origin': (0., 0., self.origin_z, 0.)}
 
     def get_position(self):
         return list(self.pos)
@@ -268,6 +270,16 @@ for first in (-1, 0, 2):
               and p.pos[:3] == [100., 100., 20.]
               and p.ran[-1] == "SET_GCODE_OFFSET X=0.1000 Y=-0.2000 Z=0.3000"
               " MOVE=0")
+        view = p.objects['toolchanger']
+        p.origin_z = .3
+        check("T%d: the screens are told its height" % to,
+              view.get_status(0.)['head_z_offset'] == .3)
+        p.origin_z = .25
+        check("T%d: a babystep leaves it" % to,
+              view.get_status(0.)['head_z_offset'] == .3)
+        p.origin_z = 0.
+        check("T%d: an offset cleared (a print start) has no height in it"
+              % to, view.get_status(0.)['head_z_offset'] == 0.)
 check("its own extruder, no shared motor", any(
     r == "ACTIVATE_EXTRUDER EXTRUDER=extruder3" for r in p.ran)
     and not any("SYNC_EXTRUDER" in r for r in p.ran))

@@ -332,11 +332,12 @@ class Creator5NozzleFloor:
             return None
         return tuple(off)
 
-    def set_tool_offset(self, number, x=None, y=None, z=None, what=None):
+    def set_tool_offset(self, number, x=None, y=None, z=None, what=None,
+                        live=True):
         """Save tool `number`'s offset with the parts given (the others as
         they are), the one value every calibration writes; the live G-code
-        offset follows when that tool is on the carriage. Returns the old
-        and new [x, y, z]."""
+        offset follows when that tool is on the carriage (live=False: it
+        holds the new value already). Returns the old and new [x, y, z]."""
         what = what or "creator5_nozzle_floor"
         if self.printer.lookup_object('save_variables', None) is None:
             raise self.printer.command_error("%s: needs [save_variables]"
@@ -363,11 +364,16 @@ class Creator5NozzleFloor:
             % ((self.offset_name(number),) + tuple(new)))
         self.load_offsets()
         if self.tools_on() == [number] and old[2] is not None:
+            change = self.printer.lookup_object('creator5_toolchange', None)
+            applied = change is not None and change.head_z_offset()
             d = [b - a for a, b in zip(old, new)]
-            if any(abs(v) > 1e-9 for v in d):
+            if live and any(abs(v) > 1e-9 for v in d):
                 gcode.run_script_from_command(
                     "SET_GCODE_OFFSET X_ADJUST=%.4f Y_ADJUST=%.4f"
                     " Z_ADJUST=%.4f MOVE=0" % tuple(d))
+            if applied:
+                # What the screens subtract to show the babystep alone
+                change.applied_z = new[2]
         return old, new
 
     # The floor now
@@ -538,7 +544,7 @@ class Creator5NozzleFloor:
                 'homing_origin'][2]
             # The live offset is the saved height applied at the pick-up
             # plus any babystep since: saved as the height, nothing to apply
-            self.set_tool_offset(number, z=live, what=name)
+            self.set_tool_offset(number, z=live, what=name, live=False)
             gcmd.respond_info("%s: T%d nozzle height Z %.3f saved (the live"
                               " Z offset)" % (name, number, live))
             return

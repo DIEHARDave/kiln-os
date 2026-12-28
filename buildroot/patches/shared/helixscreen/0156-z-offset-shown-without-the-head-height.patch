@@ -1,0 +1,503 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] zoffset: show the adjustment without the mounted head's height
+
+On a printer whose tool change sets each head's height as the G-code offset,
+the live offset of a head nobody adjusted reads "2.902 mm". Kiln's tool change
+reports that height (`toolchanger.head_z_offset`), and the screen shows the
+live offset less it: 0.000 after a pickup, what was adjusted after that, from
+the screen or the console.
+
+There an adjustment always goes out relative (Z_ADJUST=), so a base that a
+tool change has just replaced cannot send another head's height; the hint says
+that a tool change resets it instead of "auto-saved by firmware"; and the
+first-layer coach is not offered, since it ends in an absolute offset without
+the head's height. Kiln's own paper test stays. A printer that does not report
+the height is unchanged.
+
+Upstream-Status: Pending
+---
+ include/calibration_catalog.h              |  5 +++
+ include/printer_motion_state.h             |  9 +++++
+ include/printer_profile_state.h            | 21 +++++++++--
+ include/z_offset_utils.h                   |  7 ++++
+ src/api/moonraker_discovery_sequence.cpp   |  2 +-
+ src/printer/calibration_catalog.cpp        |  3 +-
+ src/printer/calibration_catalog_inputs.cpp |  4 ++-
+ src/printer/printer_motion_state.cpp       | 18 ++++++++++
+ src/printer/printer_profile_state.cpp      | 25 +++++++++++--
+ src/printer/printer_state.cpp              |  3 ++
+ src/ui/calibration/z_offset_utils.cpp      |  8 +++++
+ src/ui/controls/ui_panel_controls.cpp      |  6 ++--
+ src/ui/panel_widgets/z_offset_widget.cpp   | 12 ++++---
+ tests/unit/test_calibration_catalog.cpp    |  4 +++
+ tests/unit/test_printer_profile_state.cpp  | 12 +++++++
+ tests/unit/test_z_offset_adjust.cpp        | 56 ++++++++++++++++++++++++++++++
+ 16 files changed, 180 insertions(+), 15 deletions(-)
+
+diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
+index e1a17d9..5d768f8 100644
+--- a/include/calibration_catalog.h
++++ b/include/calibration_catalog.h
+@@ -115,6 +115,11 @@ struct CatalogInputs {
+     /// offset step only with the firmware_managed strategy, whose result is an
+     /// absolute SET_GCODE_OFFSET (PrinterProfileState::z_offset_cal_refused()).
+     bool z_offset_reapplied_per_head = false;
++    /// The tool change sets the whole Z offset at every pickup and the screen
++    /// saves none (PrinterProfileState::head_offset_reported()): the first-layer
++    /// coach's result would be gone with the next tool, and its file ends in an
++    /// absolute offset without the head's height.
++    bool tool_change_sets_z_offset = false;
+     /// The tool offset calibration also sets the reference tool's Z.
+     bool hide_manual_z_calibration = false;
+     /// Value-initialized: PROBE_CALIBRATE.
+diff --git a/include/printer_motion_state.h b/include/printer_motion_state.h
+index daaa1ac..2499c92 100644
+--- a/include/printer_motion_state.h
++++ b/include/printer_motion_state.h
+@@ -181,6 +181,13 @@ class PrinterMotionState {
+     lv_subject_t* get_gcode_z_offset_subject() {
+         return &gcode_z_offset_;
+     }
++    /// The tool change reports the mounted head's own height inside the live
++    /// offset (`toolchanger.head_z_offset`). The pending delta is then the live
++    /// offset less that height, whoever made the adjustment, and is gone with
++    /// the next tool as it is on the printer.
++    [[nodiscard]] bool head_z_offset_reported() const {
++        return head_z_offset_reported_;
++    }
+     lv_subject_t* get_pending_z_offset_delta_subject() {
+         return &pending_z_offset_delta_;
+     }
+@@ -277,6 +284,8 @@ class PrinterMotionState {
+     double homing_origin_y_ = 0.0;
+     double homing_origin_z_ = 0.0;
+     bool z_offset_reported_ = false;
++    bool head_z_offset_reported_ = false;
++    int head_z_offset_microns_ = 0;
+ };
+ 
+ } // namespace helix
+diff --git a/include/printer_profile_state.h b/include/printer_profile_state.h
+index 66b4197..00c4a30 100644
+--- a/include/printer_profile_state.h
++++ b/include/printer_profile_state.h
+@@ -137,6 +137,7 @@ class PrinterProfileState {
+         z_offset_save_enabled_ = true;
+         db_z_offset_persists_ = true;
+         db_tool_change_resets_z_offset_ = false;
++        head_offset_reported_ = false;
+         z_position_endstop_numeric_ = false;
+         kinematics_.clear();
+         db_enclosed_ = false;
+@@ -203,6 +204,19 @@ class PrinterProfileState {
+      */
+     bool set_z_offset_per_head(bool per_head);
+ 
++    /**
++     * @brief Record that the tool change reports the height it applies
++     *
++     * (`toolchanger.head_z_offset`, PrinterMotionState::head_z_offset_reported()):
++     * every pickup sets the offset anew, so an adjustment goes relative and
++     * lasts until the next one. Re-resolves the tune hint.
++     * @return true when the flag changed
++     */
++    bool set_head_offset_reported(bool reported);
++    [[nodiscard]] bool head_offset_reported() const {
++        return head_offset_reported_;
++    }
++
+     /**
+      * @brief Whether the firmware applies each head's own Z offset at pickup
+      *
+@@ -215,7 +229,7 @@ class PrinterProfileState {
+      * `z_offset_reapplied_per_head`.
+      */
+     bool z_offset_reapplied_per_head() const {
+-        return z_offset_per_head_ || db_tool_change_resets_z_offset_;
++        return z_offset_per_head_ || db_tool_change_resets_z_offset_ || head_offset_reported_;
+     }
+ 
+     /**
+@@ -228,10 +242,12 @@ class PrinterProfileState {
+      * WonderMaker ZR, whose per-tool offsets are measured against T0's probe;
+      * the panel's mounted-tool question covers which head the probe belongs to,
+      * tool_offsets::probe_reference_tool()).
++     * Nor where the tool change reports the height it applies
++     * (set_head_offset_reported()): that firmware saves a height per head itself.
+      * Published as `z_offset_cal_refused`.
+      */
+     bool z_offset_cal_refused() const {
+-        return z_offset_reapplied_per_head() &&
++        return (z_offset_per_head_ || db_tool_change_resets_z_offset_) &&
+                z_offset_calibration_strategy_ == ZOffsetCalibrationStrategy::FIRMWARE_MANAGED;
+     }
+ 
+@@ -344,6 +360,7 @@ class PrinterProfileState {
+     bool z_position_endstop_numeric_ = false;
+     std::string kinematics_;
+     bool z_offset_per_head_ = false;
++    bool head_offset_reported_ = false;
+ 
+     void publish_z_offset_reapplied_per_head();
+     ZOffsetTuneHint z_offset_tune_hint_value_ = ZOffsetTuneHint::SAVE_ON_CONTROLS;
+diff --git a/include/z_offset_utils.h b/include/z_offset_utils.h
+index 4a61375..abf5a5e 100644
+--- a/include/z_offset_utils.h
++++ b/include/z_offset_utils.h
+@@ -63,6 +63,13 @@ int displayed_z_offset_microns(int live_microns, std::optional<int> persisted_mi
+ /// at UI call sites so the selection rule lives in exactly one place.
+ int displayed_z_offset_microns(helix::PrinterState& state);
+ 
++/// The number to SHOW as the Z offset. Where the tool change reports the mounted
++/// head's height (`toolchanger.head_z_offset`), the live offset less that height:
++/// what somebody adjusted, 0 on a head nobody touched, not "2.902 mm".
++/// displayed_z_offset_microns() elsewhere. Never a base for adjust(), which
++/// needs the live offset.
++int shown_z_offset_microns(helix::PrinterState& state);
++
+ /// Build the SET_GCODE_OFFSET command for a baby-step of @p delta_microns taken
+ /// from the offset we showed the user (@p base_microns).
+ ///
+diff --git a/src/api/moonraker_discovery_sequence.cpp b/src/api/moonraker_discovery_sequence.cpp
+index 4b1fb33..c63c231 100644
+--- a/src/api/moonraker_discovery_sequence.cpp
++++ b/src/api/moonraker_discovery_sequence.cpp
+@@ -1885,7 +1885,7 @@ json MoonrakerDiscoverySequence::build_subscription_objects(const PrinterDiscove
+     // detect_state + gcode_*_offset + extruder + fan.
+     if (hw.has_tool_changer()) {
+         subscription_objects["toolchanger"] =
+-            json::array({"status", "tool_number", "tool_numbers", "tool_names"});
++            json::array({"status", "tool_number", "tool_numbers", "tool_names", "head_z_offset"});
+         static const json tool_fields =
+             json::array({"active", "mounted", "detect_state", "gcode_x_offset", "gcode_y_offset",
+                          "gcode_z_offset", "extruder", "fan"});
+diff --git a/src/printer/calibration_catalog.cpp b/src/printer/calibration_catalog.cpp
+index 85cca7c..9aa852c 100644
+--- a/src/printer/calibration_catalog.cpp
++++ b/src/printer/calibration_catalog.cpp
+@@ -100,8 +100,9 @@ bool applies(const StepRow& row, const CatalogInputs& in) {
+                !(in.has_tool_offset_cal && in.hide_manual_z_calibration);
+     case StepKind::Heaters:
+     case StepKind::PressureAdvanceTuning:
+-    case StepKind::FirstLayerCoach:
+         return true;
++    case StepKind::FirstLayerCoach:
++        return !in.tool_change_sets_z_offset;
+     case StepKind::BedMesh:
+         return in.has_bed_mesh;
+     case StepKind::InputShaper:
+diff --git a/src/printer/calibration_catalog_inputs.cpp b/src/printer/calibration_catalog_inputs.cpp
+index 43695a1..5192f67 100644
+--- a/src/printer/calibration_catalog_inputs.cpp
++++ b/src/printer/calibration_catalog_inputs.cpp
+@@ -70,7 +70,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
+         in.has_tip_forming_tuning = ams->as<ITipForming>() != nullptr;
+     }
+ #endif
+-    in.z_offset_reapplied_per_head = profile.z_offset_reapplied_per_head();
++    in.z_offset_reapplied_per_head =
++        profile.z_offset_reapplied_per_head() && !profile.head_offset_reported();
++    in.tool_change_sets_z_offset = profile.head_offset_reported();
+     in.z_strategy = profile.z_offset_calibration_strategy();
+     in.scanning_probe = z_probe_scans();
+     if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
+diff --git a/src/printer/printer_motion_state.cpp b/src/printer/printer_motion_state.cpp
+index 55c3e1b..7e80e42 100644
+--- a/src/printer/printer_motion_state.cpp
++++ b/src/printer/printer_motion_state.cpp
+@@ -81,9 +81,20 @@ void PrinterMotionState::deinit_subjects() {
+     motion_y_max_.reset();
+     homing_origin_x_ = homing_origin_y_ = homing_origin_z_ = 0.0;
+     z_offset_reported_ = false;
++    head_z_offset_reported_ = false;
++    head_z_offset_microns_ = 0;
+ }
+ 
+ void PrinterMotionState::update_from_status(const nlohmann::json& status) {
++    const bool offset_frame = json_util::find_member(status, "toolchanger") ||
++                              json_util::find_member(status, "gcode_move");
++    if (const auto* changer = json_util::find_member(status, "toolchanger")) {
++        if (const auto head = json_util::read_field<double>(*changer, "head_z_offset")) {
++            head_z_offset_reported_ = true;
++            head_z_offset_microns_ = static_cast<int>(std::lround(*head * 1000.0));
++        }
++    }
++
+     if (const auto* toolhead_obj = json_util::find_member(status, "toolhead")) {
+         const auto& toolhead = *toolhead_obj;
+ 
+@@ -206,6 +217,13 @@ void PrinterMotionState::update_from_status(const nlohmann::json& status) {
+             }
+         }
+     }
++    // Both parts read: they move together at a tool change, in one frame.
++    if (head_z_offset_reported_ && offset_frame) {
++        const int adjusted = lv_subject_get_int(&reported_z_offset_) - head_z_offset_microns_;
++        if (lv_subject_get_int(&pending_z_offset_delta_) != adjusted) {
++            lv_subject_set_int(&pending_z_offset_delta_, adjusted);
++        }
++    }
+     // Firmware-persisted z-offset. Only assign when this frame actually carries
+     // one: the carrying status object is delta-only, so the very next gcode_move
+     // frame omits it and must not blank what we already know.
+diff --git a/src/printer/printer_profile_state.cpp b/src/printer/printer_profile_state.cpp
+index eac79ae..3914a3d 100644
+--- a/src/printer/printer_profile_state.cpp
++++ b/src/printer/printer_profile_state.cpp
+@@ -141,7 +141,8 @@ bool PrinterProfileState::set_printer_type(const std::string& type, bool has_pro
+     const ZOffsetCalibrationStrategy new_save_strategy = resolve_z_offset_save_strategy(
+         new_strategy, PrinterDetector::z_offset_save(type), external_persistence_);
+     const ZOffsetTuneHint new_hint = resolve_z_offset_tune_hint(
+-        new_save_strategy, external_persistence_, db_persists, db_tool_change_resets,
++        new_save_strategy, external_persistence_, db_persists && !head_offset_reported_,
++        db_tool_change_resets || head_offset_reported_,
+         z_offset_save_enabled_, z_offset_per_head_);
+ 
+     if (type == printer_type_ && new_strategy == z_offset_calibration_strategy_ &&
+@@ -193,8 +194,9 @@ bool PrinterProfileState::set_z_offset_save_enabled(bool enabled) {
+     }
+     z_offset_save_enabled_ = enabled;
+     const ZOffsetTuneHint new_hint = resolve_z_offset_tune_hint(
+-        z_offset_save_strategy_, external_persistence_, db_z_offset_persists_,
+-        db_tool_change_resets_z_offset_, enabled, z_offset_per_head_);
++        z_offset_save_strategy_, external_persistence_,
++        db_z_offset_persists_ && !head_offset_reported_,
++        db_tool_change_resets_z_offset_ || head_offset_reported_, enabled, z_offset_per_head_);
+     if (new_hint == z_offset_tune_hint_value_) {
+         return false;
+     }
+@@ -222,6 +224,23 @@ bool PrinterProfileState::set_z_offset_per_head(bool per_head) {
+     return true;
+ }
+ 
++bool PrinterProfileState::set_head_offset_reported(bool reported) {
++    if (head_offset_reported_ == reported) {
++        return false;
++    }
++    head_offset_reported_ = reported;
++    z_offset_tune_hint_value_ = resolve_z_offset_tune_hint(
++        z_offset_save_strategy_, external_persistence_,
++        db_z_offset_persists_ && !head_offset_reported_,
++        db_tool_change_resets_z_offset_ || head_offset_reported_, z_offset_save_enabled_,
++        z_offset_per_head_);
++    if (subjects_initialized_) {
++        lv_subject_set_int(&z_offset_tune_hint_, static_cast<int>(z_offset_tune_hint_value_));
++    }
++    publish_z_offset_reapplied_per_head();
++    return true;
++}
++
+ void PrinterProfileState::publish_z_offset_reapplied_per_head() {
+     if (subjects_initialized_) {
+         lv_subject_set_int(&z_offset_reapplied_per_head_, z_offset_reapplied_per_head() ? 1 : 0);
+diff --git a/src/printer/printer_state.cpp b/src/printer/printer_state.cpp
+index 5e5ed44..504f50b 100644
+--- a/src/printer/printer_state.cpp
++++ b/src/printer/printer_state.cpp
+@@ -439,6 +439,9 @@ void PrinterState::update_from_status(const json& state, double eventtime,
+ 
+     // Delegate motion updates to motion state component
+     motion_state().update_from_status(state);
++    if (motion_state().head_z_offset_reported()) {
++        profile_state().set_head_offset_reported(true);
++    }
+     refresh_bed_drying_capability();
+ 
+     // Discovery latches external z-offset persistence the moment a provider
+diff --git a/src/ui/calibration/z_offset_utils.cpp b/src/ui/calibration/z_offset_utils.cpp
+index 6f037ea..7226677 100644
+--- a/src/ui/calibration/z_offset_utils.cpp
++++ b/src/ui/calibration/z_offset_utils.cpp
+@@ -85,6 +85,14 @@ int displayed_z_offset_microns(helix::PrinterState& state) {
+         state.profile_state().z_offset_reapplied_per_head());
+ }
+ 
++int shown_z_offset_microns(helix::PrinterState& state) {
++    auto& motion = state.motion_state();
++    if (motion.head_z_offset_reported()) {
++        return motion.get_pending_z_offset_delta();
++    }
++    return displayed_z_offset_microns(state);
++}
++
+ std::string build_z_adjust_gcode(int base_microns, int live_microns, int delta_microns,
+                                  bool all_homed, bool per_head) {
+     // MOVE=1 makes the toolhead take up the new offset immediately, which is what
+diff --git a/src/ui/controls/ui_panel_controls.cpp b/src/ui/controls/ui_panel_controls.cpp
+index e144c68..2311780 100644
+--- a/src/ui/controls/ui_panel_controls.cpp
++++ b/src/ui/controls/ui_panel_controls.cpp
+@@ -513,8 +513,10 @@ void ControlsPanel::register_observers() {
+     pending_z_offset_observer_ = observe<int>(
+         printer_state_.motion_state().get_pending_z_offset_delta_subject(), this,
+         [](ControlsPanel* self, int delta_microns) {
+-            if (self->active_)
++            if (self->active_) {
+                 self->update_z_offset_delta_display(delta_microns);
++                self->update_controls_z_offset_display();
++            }
+         },
+         printer_state_.get_subjects_lifetime());
+ 
+@@ -748,7 +750,7 @@ void ControlsPanel::update_controls_z_offset_display() {
+     // ZMOD's END_PRINT/CANCEL_PRINT zero gcode_move's offset and START_PRINT
+     // re-applies the stored one, so while idle the live reading is 0.000 and the
+     // persisted value is what the next print will actually use.
+-    const int offset_microns = helix::zoffset::displayed_z_offset_microns(printer_state_);
++    const int offset_microns = helix::zoffset::shown_z_offset_microns(printer_state_);
+ 
+     auto* bp_subj = theme_manager_get_breakpoint_subject();
+     auto bp = bp_subj ? as_breakpoint(lv_subject_get_int(bp_subj)) : UiBreakpoint::Medium;
+diff --git a/src/ui/panel_widgets/z_offset_widget.cpp b/src/ui/panel_widgets/z_offset_widget.cpp
+index 2240cfc..f1b3d25 100644
+--- a/src/ui/panel_widgets/z_offset_widget.cpp
++++ b/src/ui/panel_widgets/z_offset_widget.cpp
+@@ -43,13 +43,14 @@ struct Readings {
+     std::optional<int> microns; ///< nullopt: a tool changer's tool has reported nothing
+     int pending_delta_microns = 0;
+     bool tool_changer = false;
++    bool value_is_delta = false; ///< microns is the adjustment itself
+ };
+ 
+ /// The caption under the value: the unit, or the unsaved session delta. A tool
+ /// changer's value is a tool's own offset, which the machine-wide delta says nothing
+-/// about, so it keeps the unit.
++/// about, so it keeps the unit, as a value that is the adjustment itself does.
+ std::string compose_caption(const Readings& r) {
+-    if (r.tool_changer || r.pending_delta_microns == 0)
++    if (r.tool_changer || r.value_is_delta || r.pending_delta_microns == 0)
+         return lv_tr("mm Z-offset");
+     char delta[24];
+     std::snprintf(delta, sizeof(delta), "%+.3f", r.pending_delta_microns / 1000.0);
+@@ -184,7 +185,8 @@ ZOffsetWidget::LiveState ZOffsetWidget::read_live() const {
+         }
+         s.tool_label = ui::active_head_name_label_for_tool(s.tool_index);
+     } else {
+-        s.readings.microns = zoffset::displayed_z_offset_microns(printer_state_);
++        s.readings.microns = zoffset::shown_z_offset_microns(printer_state_);
++        s.readings.value_is_delta = printer_state_.motion_state().head_z_offset_reported();
+     }
+     s.readings.pending_delta_microns = printer_state_.motion_state().get_pending_z_offset_delta();
+     s.save_available = zoffset::save_available();
+@@ -258,7 +260,7 @@ void ZOffsetWidget::attach(lv_obj_t* widget_obj, lv_obj_t* parent_screen) {
+ 
+     // A run of baby steps is bounded from where the tile began, as the Tune overlay's is
+     // from the offset it opened on.
+-    session_base_mm_ = read_live().readings.microns.value_or(0) / 1000.0;
++    session_base_mm_ = zoffset::displayed_z_offset_microns(printer_state_) / 1000.0;
+     indicator_microns_.reset();
+ 
+     // Instances are recycled across rebuilds: the verdict is republished here too.
+@@ -354,7 +356,7 @@ void ZOffsetWidget::step(int direction) {
+     if (live.readings.tool_changer) {
+         moved = zoffset::adjust_tool_offset(api, &printer_state_, live.tool_index, delta);
+     } else {
+-        const double current_mm = live.readings.microns.value_or(0) / 1000.0;
++        const double current_mm = zoffset::displayed_z_offset_microns(printer_state_) / 1000.0;
+         // Travel is bounded from where a run of steps began: with nothing pending the
+         // next step begins a new run.
+         if (live.readings.pending_delta_microns == 0)
+diff --git a/tests/unit/test_calibration_catalog.cpp b/tests/unit/test_calibration_catalog.cpp
+index ffbb0ad..74e568b 100644
+--- a/tests/unit/test_calibration_catalog.cpp
++++ b/tests/unit/test_calibration_catalog.cpp
+@@ -60,6 +60,10 @@ TEST_CASE("a printer with no calibration hardware still offers its heaters and p
+           "[calibration_catalog]") {
+     CHECK(ids(applicable_steps(CatalogInputs{})) ==
+           std::vector<std::string>{"heaters", "pa_tuning", "first_layer_coach"});
++    // Every pickup sets the offset anew there: the coach's result would be lost.
++    CatalogInputs changer;
++    changer.tool_change_sets_z_offset = true;
++    CHECK(ids(applicable_steps(changer)) == std::vector<std::string>{"heaters", "pa_tuning"});
+ }
+ 
+ TEST_CASE("the Z offset step is offered for a probe or an endstop strategy, not firmware-managed",
+diff --git a/tests/unit/test_printer_profile_state.cpp b/tests/unit/test_printer_profile_state.cpp
+index 0396517..3ed5964 100644
+--- a/tests/unit/test_printer_profile_state.cpp
++++ b/tests/unit/test_printer_profile_state.cpp
+@@ -273,6 +273,18 @@ TEST_CASE("PrinterProfileState publishes whether each head's own offset is re-ap
+     CHECK(profile.set_z_offset_per_head(false));
+     CHECK(reapplied() == 0);
+ 
++    // Kiln's tool change reports the height it applies: every pickup sets the
++    // offset anew and saves nothing by itself, and its own paper test stays.
++    CHECK(profile.set_head_offset_reported(true));
++    CHECK_FALSE(profile.set_head_offset_reported(true));
++    CHECK(reapplied() == 1);
++    CHECK(hint() == ZOffsetTuneHint::TEMPORARY_TOOL_CHANGE);
++    CHECK_FALSE(profile.z_offset_cal_refused());
++    CHECK(profile.set_printer_type("FlashForge Creator 5", true, false, false));
++    CHECK(hint() == ZOffsetTuneHint::TEMPORARY_TOOL_CHANGE);
++    CHECK(profile.set_head_offset_reported(false));
++    CHECK(hint() == ZOffsetTuneHint::AUTO_SAVED);
++
+     // The U1 re-applies the mounted head's stored offset at every tool change, so
+     // an adjustment lasts until the next pickup unless a Save folds it into the
+     // offset every head shares.
+diff --git a/tests/unit/test_z_offset_adjust.cpp b/tests/unit/test_z_offset_adjust.cpp
+index 9344025..136a497 100644
+--- a/tests/unit/test_z_offset_adjust.cpp
++++ b/tests/unit/test_z_offset_adjust.cpp
+@@ -446,3 +446,59 @@ TEST_CASE_METHOD(ReforgeSaveFixture,
+     }
+     CHECK(error.empty());
+ }
++
++TEST_CASE_METHOD(ZOffsetFixture,
++                 "Z offset: a tool change that reports its head's height shows the adjustment alone",
++                 "[z_offset][adjust][mock][head_z_offset]") {
++    using nlohmann::json;
++    set_homed("xyz");
++    auto frame = [&](json changer, double origin_z) {
++        json s = {{"gcode_move", {{"homing_origin", {0.0, 0.0, origin_z, 0.0}}}}};
++        if (!changer.is_null()) {
++            s["toolchanger"] = std::move(changer);
++        }
++        state.update_from_status(s, 0.0, false, std::nullopt, false);
++    };
++    auto shown = [&] { return helix::zoffset::shown_z_offset_microns(state); };
++
++    // Without the report: the live offset, as ever.
++    frame({{"tool_number", 0}}, 0.12);
++    CHECK_FALSE(state.motion_state().head_z_offset_reported());
++    CHECK(shown() == 120);
++    // A null from a printer without the field is not a report.
++    frame({{"head_z_offset", nullptr}}, 0.12);
++    CHECK_FALSE(state.motion_state().head_z_offset_reported());
++
++    // T0 picked up: its 2.902 mm is the head's, nothing is adjusted.
++    frame({{"head_z_offset", 2.902}}, 2.902);
++    REQUIRE(state.profile_state().z_offset_reapplied_per_head());
++    CHECK(shown() == 0);
++    // The base an adjustment starts from stays the live offset.
++    CHECK(helix::zoffset::displayed_z_offset_microns(state) == 2902);
++
++    // A step: relative, shown at once, and unchanged by the printer's answer.
++    helix::zoffset::adjust(api.get(), &state, 2.902, 2.902, -0.05);
++    CHECK(last_sent().find("SET_GCODE_OFFSET Z_ADJUST=-0.050") != std::string::npos);
++    CHECK(shown() == -50);
++    frame(nullptr, 2.852);
++    CHECK(shown() == -50);
++    // Even from a base the printer has moved on from, never absolute.
++    helix::zoffset::adjust(api.get(), &state, 2.902, 2.902, 0.01);
++    CHECK(last_sent().find("SET_GCODE_OFFSET Z_ADJUST=0.010") != std::string::npos);
++
++    // Adjusted from the console: shown as well.
++    frame(nullptr, 2.952);
++    CHECK(shown() == 50);
++    // T2 picked up: the adjustment is gone, as on the printer.
++    frame({{"head_z_offset", 3.216}}, 3.216);
++    CHECK(shown() == 0);
++    // Saved as the height: the live offset stays, nothing is adjusted.
++    frame(nullptr, 3.266);
++    CHECK(shown() == 50);
++    state.update_from_status({{"toolchanger", {{"head_z_offset", 3.266}}}}, 0.0, false,
++                             std::nullopt, false);
++    CHECK(shown() == 0);
++    // Docked.
++    frame({{"head_z_offset", 0.0}}, 0.0);
++    CHECK(shown() == 0);
++}

@@ -103,7 +103,11 @@ class ToolchangerView:
         o = self.owner
         status = {'status': o.status, 'tool_number': o.tool_number(),
                   'tool_numbers': list(range(o.tools)),
-                  'tool_names': ["T%d" % (n,) for n in range(o.tools)]}
+                  'tool_names': ["T%d" % (n,) for n in range(o.tools)],
+                  # The mounted head's height inside the live Z offset
+                  # (gcode_move.homing_origin): the rest of it is what
+                  # somebody adjusted. A screen shows that part
+                  'head_z_offset': o.head_z_offset()}
         status.update(o.carriage_status())
         return status
 
@@ -118,6 +122,7 @@ class MultiheadChange:
       ('check', n, state)        head n's switches must read DOCKED,
                                  CARRIAGE or IN_DOCK, else the change stops
       ('gcode', line)            any G-code (a grip motor, a pin)
+      ('offset', line, z)        the head's G-code offset, z its height
       ('phase', name, n)         what the status shows
       ('sensor_note', n), ('sensor_reset', n)   by sensor_off/sensor_on
       ('carriage', c)            carriage c must be the active one (added
@@ -284,6 +289,10 @@ class MultiheadChange:
         self.target_tool = -1
         self.last_error = ''
         self.last_plan = []
+        # The Z a change last set as the head's G-code offset. Whoever saves
+        # a new height for the mounted head and moves the live offset with it
+        # keeps this in step
+        self.applied_z = 0.
         if self.tools > 1:
             self.printer.add_object('toolchanger', ToolchangerView(self))
             for n in range(self.tools):
@@ -612,13 +621,23 @@ class MultiheadChange:
 
     def _offset_step(self, target):
         off = self.tool_offset(target) if target >= 0 else None
-        return ('gcode', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
-                % (off or (0., 0., 0.)))
+        off = off or (0., 0., 0.)
+        return ('offset', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
+                % tuple(off), off[2])
+
+    def head_z_offset(self):
+        """The part of the live Z offset that is the head's height: 0 after
+        something cleared the whole offset (a print start), until the next
+        change"""
+        gm = self.printer.lookup_object('gcode_move', None)
+        if gm is None or not gm.get_status(None)['homing_origin'][2]:
+            return 0.
+        return self.applied_z
 
     @staticmethod
     def describe(step):
         kind = step[0]
-        if kind == 'gcode':
+        if kind in ('gcode', 'offset'):
             return step[1]
         if kind == 'move':
             axes = " ".join("%s=%.3f" % (a, v)
@@ -747,6 +766,8 @@ class MultiheadChange:
                 self._reset_sensor(step[1])
             else:
                 self.gcode.run_script_from_command(step[1])
+                if kind == 'offset':
+                    self.applied_z = step[2]
 
     def _change(self, gcmd, what, target, recovering=False, back=True,
                 put=None):

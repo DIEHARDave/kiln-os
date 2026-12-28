@@ -224,6 +224,9 @@ class GCodeMove:
     def reset_last_position(self):
         self.resets += 1
 
+    def get_status(self, eventtime=None):
+        return {'homing_origin': [0., 0., 0., 0.]}
+
 
 class Button:
     def __init__(self, pressed=False):

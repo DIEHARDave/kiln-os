@@ -99,7 +99,7 @@ the touch. Checked on our unit (2026-12-14): upright, touch lands where clicked.
 Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
 [klipper.md](klipper.md#tool-change)), loaded by `creator5.cfg` with tool changes off (it
 offers `TOOL_RECOVER` on the screen); `toolchanger.cfg` adds `T0`-`T3`. It
-publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`) and
+publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`, `head_z_offset`) and
 `tool T0`..`tool T3` (`active`, `mounted`, `detect_state`, `extruder`, `fan`), the fields
 upstream's tool changer backend reads, so HelixScreen shows the tool switcher, a slot per tool
 and the mounted tool. The tool number comes from the dock and grip switches. Mainsail and

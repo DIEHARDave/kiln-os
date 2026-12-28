@@ -415,6 +415,15 @@ class P(GCmd):
         return CommandError(msg)
 
 
+class Changer:
+    """creator5_toolchange's part: the height it applied (0: cleared)"""
+    def __init__(self, z=0.):
+        self.applied_z = z
+
+    def head_z_offset(self):
+        return self.applied_z
+
+
 class GMove:
     def __init__(self):
         self.origin = [0., 0., 0.]
@@ -474,16 +483,31 @@ check("X/Y beyond 3 mm refused (%s)" % err, err is not None
       and round(mod.tool_offset(1)[0], 4) == 0.145)
 p.grip(2)
 p.gcode.ran.clear()
+changer = p.objects['creator5_toolchange'] = Changer(2.984)
 err = cmd(p, 'KILN_Z_OFFSET', SET=3.2)
 check("T2 on the carriage (2.984 from unit.cfg): saved, the live offset"
       " moved by the change (%s)" % (p.gcode.ran,), err is None
       and p.gcode.ran[-1] == "SET_GCODE_OFFSET X_ADJUST=0.0000"
       " Y_ADJUST=0.0000 Z_ADJUST=0.2160 MOVE=0")
 p.objects['gcode_move'].origin = [0., 0., 3.31]
+before = len(p.gcode.ran)
 err = cmd(p, 'KILN_Z_OFFSET', SAVE=1)
 check("SAVE=1: the live Z offset (with a babystep) saved as the height",
       err is None and round(mod.tool_offset(2)[2], 4) == 3.31)
+check("SAVE=1: the live offset holds the babystep already, not moved again"
+      " (%s)" % (p.gcode.ran[before:],),
+      not any("SET_GCODE_OFFSET" in r for r in p.gcode.ran[before:]))
+check("SET and SAVE tell the tool change the height now applied (%s)"
+      % (changer.applied_z,), changer.applied_z == 3.31)
+changer.applied_z = 0.
+err = cmd(p, 'KILN_Z_OFFSET', SET=3.2)
+check("the offset cleared (a restart): still not applied",
+      err is None and changer.applied_z == 0.)
+changer.applied_z = 3.31
 p.grip(2, False)
+err = cmd(p, 'KILN_Z_OFFSET', T=1, SET=3.05)
+check("a docked tool's height: nothing applied yet",
+      err is None and changer.applied_z == 3.31)
 
 p, mod = make_one({}, unit={})
 err = cmd(p, 'KILN_Z_OFFSET', T=0, ADJUST=0.1)
@@ -497,7 +521,6 @@ check("SET with no height yet: the first height (%s)" % err,
       err is None and mod.tool_offset(0) == (0., 0., 3.0))
 
 # --- The paper test ----------------------------------------------------
-import types  # noqa: E402
 helpers = []
 mp = types.ModuleType('manual_probe')
 mp.ManualProbeHelper = lambda printer, gcmd, cb: helpers.append(cb)
@@ -546,7 +569,7 @@ def paper(variables, tool):
     th.kin = p.toolhead.kin
     p.toolhead = th
     p.objects.update({'toolhead': th, 'configfile': Cfg(), 'probe': Probe(),
-                      'creator5_toolchange': object()})
+                      'creator5_toolchange': Changer()})
     p.get_reactor = Reactor
     ran = p.gcode.run_script_from_command
 
