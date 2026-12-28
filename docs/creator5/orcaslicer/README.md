@@ -23,9 +23,9 @@ Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up wi
 |---|---|---|---|
 | `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 30,000 mm/s² (Kiln limits each motor, so diagonals run slower than the slicer estimates). Tool change time 45 s (measured with the docked tools at their idle temperature). |
 | `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Prime tower off. Everything else, accelerations included (up to 10,000 mm/s²), is Flashforge's. |
-| `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C (Flashforge's: 235 C), the bed at 85 C for the first layer and 75 C after, pressure advance 0.095 (Flashforge's: 0.0325). |
+| `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C (Flashforge's: 235 C), the bed at 85 C for the first layer and 75 C after, pressure advance 0.055 (Flashforge's: 0.0325). |
 | `process/` | `0.20mm PETG Slow @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | As Kiln's Standard, and slow: walls 40/60 mm/s, first layer 20, accelerations 500-2,000 mm/s², a 5 mm brim, travel kept inside the part where it can be. |
-| `filament/` | `Flashforge HS PETG Slow @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | As Kiln's PETG, with 230 C (240 C first layer), at most 6 mm³/s, layers of at least 15 s and 0.8 mm retraction. For the slow process: too cold for the fast ones. |
+| `filament/` | `Flashforge HS PETG Slow @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | As Kiln's PETG, with 230 C (240 C first layer), pressure advance 0.095, at most 6 mm³/s, layers of at least 15 s and 0.8 mm retraction. For the slow process: too cold for the fast ones. |
 
 Flashforge's other processes work too, with their labels off: the mesh then covers the
 whole plate and the prime line runs along its edge.
@@ -37,8 +37,10 @@ Use the two **PETG Slow** presets together when a part has to succeed. They took
 filament (Flashforge HS PETG, dried), textured plate, about 7 hours of printing.
 
 - **230 C** strung less than 235-245 C.
-- **Pressure advance 0.095** came from towers at 40/60 mm/s and 230-235 C. It is high for a direct
-  extruder; why isn't known. At the Standard process's speeds, and on other tools, it is untested.
+- **Pressure advance 0.095** (the Slow filament) came from towers at 40/60 mm/s and 230-235 C, on T1.
+- **Pressure advance 0.055** (the regular filament) came from towers at the Standard process's
+  speeds: outer walls 200 mm/s, inner about 226, 245 C (2026-12-27, T2, red). Corners were good at
+  0.050 and sharp at 0.065, and ragged from 0.080 up. The other tools are untested at these speeds.
 - **0.8 mm retraction** strung least; longer didn't help.
 - The values go with Kiln's extruder driver setup and `rotation_distance` 18.2
   ([../klipper.md](../klipper.md)).
