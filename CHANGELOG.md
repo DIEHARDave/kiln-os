@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Creator 5 (experimental): **the board fan can go down to 40 %** (`SET_BOARD_FAN`, and Settings, Printing on the screen; it was 50). It cools the motor drivers. The default stays 100 %.
+
 - Creator 5 (experimental): **cleaner corners in PETG at normal speed.** The `Flashforge HS PETG` profile for OrcaSlicer has pressure advance 0.055 instead of 0.095, which was tuned for slow walls and left ragged corners at 200 mm/s. The Slow profile keeps 0.095. Import the profile again to get it.
 
 - For people porting Kiln OS: **printers that swap whole heads share one tool change and one nozzle measurement** (`docs/multihead/`), moved out of the Creator 5's modules. A new printer gives its docks, how a head locks, and its touch sensor. It works for any number of carriages, from one with a single fixed head (an ordinary printer) to a fixed head beside one that changes. A starting point for the Snapmaker U1 is there, not tried on one. The Creator 5's commands and moves are the same.

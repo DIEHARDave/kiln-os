@@ -907,11 +907,13 @@ used: the default instead):
   `printer.kiln_travel.feedrate` (mm/min). `PRINT_START`'s and `_KILN_TOOL_CHANGE`'s
   `leave_speed` and `_PRIME_LINE`'s `travel_speed` are 0 (the travel speed) unless set. A G-code
   file's own moves keep the slicer's speeds. Save variable `travel_speed`.
-- **Board fan** (`[kiln_board_fan]`): `SET_BOARD_FAN SPEED=<%>`, 50 to 100, default 100
+- **Board fan** (`[kiln_board_fan]`): `SET_BOARD_FAN SPEED=<%>`, 40 to 100, default 100
   (stock's; `RESET=1`, `SAVE=0` as above). Klipper's `[controller_fan board_fan]` still decides
   when the fan runs (X/Y/Z enabled or T0 with a target, then 5 s); this only sets how fast, by
   setting the controller_fan's `fan_speed` and `idle_speed`, which its once-a-second check
-  applies. Why at least 50 %: Kiln has no main board temperature to slow the fan by. Stock runs
+  applies. At least 40 %, as OpenCreator, but Kiln has no main board temperature to speed it up
+  by on a hot board. It cools the motor drivers; the power supply's fan is `heater_board_fan`,
+  always at 100 % while it runs. Stock runs
   it at 100 % or off; OpenCreator keeps it at 40 % or more while the motors are powered and
   otherwise by the MCU's temperature (30 % from 54.5 C to 100 % at 65 C). Save variable
   `board_fan_speed`. `SET_BOARD_FAN TEST=<s>` (1-60; HelixScreen's Test board fan, 10 s) runs

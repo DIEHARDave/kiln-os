@@ -426,10 +426,10 @@ check("creator5.cfg: [kiln_travel] speed 600 (max_velocity), min 100",
       and float(cfg.get('kiln_travel', 'speed')) == 600.
       and float(cfg.get('kiln_travel', 'min_speed')) == 100.
       and float(cfg.get('printer', 'max_velocity')) == 600.)
-check("creator5.cfg: [kiln_board_fan] on the board fan, at least 50 %",
+check("creator5.cfg: [kiln_board_fan] on the board fan, at least 40 %",
       cfg.has_section('kiln_board_fan')
       and cfg.get('kiln_board_fan', 'fan') == 'board_fan'
-      and float(cfg.get('kiln_board_fan', 'min_speed')) == 50.
+      and float(cfg.get('kiln_board_fan', 'min_speed')) == 40.
       and cfg.has_section('controller_fan board_fan')
       and not cfg.has_option('controller_fan board_fan', 'fan_speed'))
 check("no travel speed of their own left in the modules' sections",
