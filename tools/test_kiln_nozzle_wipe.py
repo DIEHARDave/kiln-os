@@ -746,7 +746,14 @@ check("pad: TRACE=1 at 10 mm/s all the way", all(
 p, mod = pad_make(saved=PAD, options=dict(OPEN, travel_gcode="WAY X={x} Y={y}"))
 p.pos = [100., 100., 5.]
 run(p)
-check("pad: from elsewhere by the printer's safe way first",
+moves = [ln for ln in p.ran if ln.startswith(("WAY", "G1"))]
+check("pad: from elsewhere at travel_z, by the printer's safe way (%s)"
+      % (moves[:2],), moves[0].startswith("G1 Z10.000")
+      and moves[1] == "WAY X=274.0 Y=255.0")
+p, mod = pad_make(saved=PAD, options=dict(OPEN, travel_gcode="WAY X={x} Y={y}"))
+p.pos = [100., 100., 30.]
+run(p)
+check("pad: from elsewhere above travel_z: no Z move",
       [ln for ln in p.ran if ln.startswith(("WAY", "G1"))][0]
       == "WAY X=274.0 Y=255.0")
 p, mod = pad_make(saved=dict(PAD, x=272.), options=OPEN)

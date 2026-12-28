@@ -427,10 +427,14 @@ class KilnNozzleWipe:
         pos, o = gm['gcode_position'], gm['homing_origin']
         tx, ty = self._spot()
         spot = (tx - o.x, ty - o.y)
+        away = abs(pos.x - spot[0]) > .01 or abs(pos.y - spot[1]) > .01
+        # From elsewhere the way crosses the bed: travel_z, as the other
+        # kinds; at the purge spot pad_z is enough
+        z = max(self.travel_z, self.pad_z) if away else self.pad_z
         lines = ["G90"]
-        if pos.z < self.pad_z:
-            lines.append("G1 Z%.3f F%.0f" % (self.pad_z, self.z_speed * 60.))
-        if abs(pos.x - spot[0]) > .01 or abs(pos.y - spot[1]) > .01:
+        if pos.z < z:
+            lines.append("G1 Z%.3f F%.0f" % (z, self.z_speed * 60.))
+        if away:
             lines += self._go_to(spot, self._travel())
         for x, y, stroke in self._pad_path(w, (tx, ty)):
             speed = (TRACE_SPEED if trace else self.pad_speed if stroke
