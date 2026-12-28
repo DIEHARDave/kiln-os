@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
-Date: Mon, 28 Dec 2026 00:40:00 -0700
+Date: Mon, 28 Dec 2026 03:15:00 -0700
 Subject: [PATCH] creator5: the first setup measures the nozzles on the bowl
 
 The setup's calibration, and Calibration > Guided calibration, start with
@@ -15,7 +15,8 @@ A guided run comes through a Klipper restart, asks again for a question it
 missed, and what it saved shows as done on the Calibration page. The load
 prompt names the hole to push the filament into. A pressure advance result
 says to enter it in OrcaSlicer's filament: the printer has one value for four
-toolheads.
+toolheads. The tools are T0 to T3 on every page, as in Kiln's messages and
+the slicer.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
@@ -29,15 +30,16 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/printer/ams_backend_toolchanger.cpp           |  14 +++
  src/printer/calibration_catalog.cpp               |   4 +
  src/printer/calibration_catalog_inputs.cpp        |   3 +
+ src/printer/toolchanger_addon.cpp                 |   4 +-
  src/ui/calibration/ui_calibration_hub_overlay.cpp |  35 ++++++-
  src/ui/calibration/ui_calibration_run_overlay.cpp |   5 +
  src/ui/calibration/ui_kiln_run_overlay.cpp        | 112 +++++++++++++++++++++-
- src/ui/calibration/ui_overlay_pa_tuning.cpp       |   9 ++
+ src/ui/calibration/ui_overlay_pa_tuning.cpp       |   5 +
  src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++++-
  ui_xml/calibration_run_overlay.xml                |   6 ++
  ui_xml/kiln_run_overlay.xml                       |   2 +-
  ui_xml/pa_tuning_overlay.xml                      |  18 +++-
- 18 files changed, 296 insertions(+), 14 deletions(-)
+ 19 files changed, 295 insertions(+), 15 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
@@ -273,6 +275,21 @@ index 43695a1..f5cef5e 100644
      in.scanning_probe = z_probe_scans();
      if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
          in.mesh_points = mesh_points_of(api->advanced().get_active_bed_mesh());
+diff --git a/src/printer/toolchanger_addon.cpp b/src/printer/toolchanger_addon.cpp
+index 7adcc0c..4da814a 100644
+--- a/src/printer/toolchanger_addon.cpp
++++ b/src/printer/toolchanger_addon.cpp
+@@ -633,7 +633,9 @@ bool tools_named_by_gcode(const std::vector<std::string>& tool_names) {
+ }
+ 
+ helix::ui::ToolNumberStyle tool_number_style(const PrinterDiscovery& hw) {
+-    if (hw.has_tool_changer() && !present(hw) && tools_named_by_gcode(hw.tool_names())) {
++    // Kiln's tools are T0 to T3 on its docks, in its messages and in the slicer
++    if (hw.has_tool_changer() && (!present(hw) || kiln_c5_detect(hw)) &&
++        tools_named_by_gcode(hw.tool_names())) {
+         return helix::ui::ToolNumberStyle::Gcode;
+     }
+     return helix::ui::ToolNumberStyle::Physical;
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 index 4e5b1b2..ed3fb2a 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
@@ -578,7 +595,7 @@ index b7d9611..c70a5d6 100644
      register_xml_callbacks({
          {"on_kiln_run_button",
 diff --git a/src/ui/calibration/ui_overlay_pa_tuning.cpp b/src/ui/calibration/ui_overlay_pa_tuning.cpp
-index 71eff7b..9b71471 100644
+index 71eff7b..62b950b 100644
 --- a/src/ui/calibration/ui_overlay_pa_tuning.cpp
 +++ b/src/ui/calibration/ui_overlay_pa_tuning.cpp
 @@ -222,6 +222,7 @@ void PaTuningOverlay::init_subjects() {
@@ -600,17 +617,6 @@ index 71eff7b..9b71471 100644
      if (stage_ == SETUP) {
          // Direct drive or Bowden is a fact of the printer: only an unknown one is asked for it
          const std::string drive =
-@@ -1532,6 +1537,10 @@ void PaTuningOverlay::fetch_result_spool(int spool_id) {
- }
- 
- std::string PaTuningOverlay::extruder_label() const {
-+    // Kiln's tools go by their G-code name, as in the slicer and on the docks
-+    if (lv_subject_get_int(const_cast<lv_subject_t*>(&kiln_tools_)) && tuned_tool_ >= 0) {
-+        return helix::ui::tool_label(tuned_tool_);
-+    }
-     const std::string label = helix::ToolState::instance().display_label_for_extruder(extruder_);
-     return label.empty() ? std::string(lv_tr("the extruder")) : label;
- }
 diff --git a/src/ui/wizard/ui_wizard_calibration.cpp b/src/ui/wizard/ui_wizard_calibration.cpp
 index 64f067d..3a0e012 100644
 --- a/src/ui/wizard/ui_wizard_calibration.cpp
