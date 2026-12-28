@@ -1,0 +1,808 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] coach: the bed's height for every head, where each has its own
+
+With several toolheads a first layer that is off everywhere means the bed is
+not where Z homing says; one toolhead that is off means that one's nozzle
+height. The first-layer coach now sets the first: any toolhead prints the
+strips, on top of its own height, and Save moves all of them by the same step
+(KILN_Z_OFFSET ALL=1 ADJUST=), so what one has over another stays. No strip
+goes lower than a quarter of its layer above the plate; a bed further off takes
+a second run, which saves the first result before it.
+
+It used to start from the empty carriage's 0 and to end in an absolute offset,
+both without the head's height. A start macro that takes TOOL= is told which
+toolhead the test prints with, for this test and the pressure advance tower.
+
+Print Tune says whose offset it changes ("only T2").
+
+Upstream-Status: Inappropriate [Kiln's command]
+---
+ include/printer_motion_state.h                     |   7 +
+ include/tuning_test_print.h                        |   6 +-
+ include/ui_overlay_first_layer_coach.h             |  20 +++
+ include/ui_print_tune_overlay.h                    |   2 +
+ include/z_offset_utils.h                           |   5 +
+ src/printer/printer_motion_state.cpp               |   7 +-
+ src/printer/tuning_test_print.cpp                  |  10 +-
+ .../calibration/ui_overlay_first_layer_coach.cpp   | 154 +++++++++++++++++++--
+ src/ui/calibration/z_offset_utils.cpp              |   4 +
+ src/ui/print/ui_print_tune_overlay.cpp             |   8 ++
+ src/ui/tour/beginner_guide.cpp                     |   5 +
+ tests/unit/test_first_layer_coach.cpp              |  12 ++
+ tests/unit/test_first_layer_coach_overlay.cpp      |  58 ++++++++
+ tests/unit/test_print_tune_zoffset_adjust.cpp      |  17 +++
+ ui_xml/components/tune_z_offset.xml                |   4 +-
+ ui_xml/first_layer_coach_overlay.xml               |  31 ++++-
+ 16 files changed, 327 insertions(+), 23 deletions(-)
+
+diff --git a/include/printer_motion_state.h b/include/printer_motion_state.h
+index 2499c92..960bfd7 100644
+--- a/include/printer_motion_state.h
++++ b/include/printer_motion_state.h
+@@ -177,6 +177,12 @@ class PrinterMotionState {
+         return &reported_z_offset_;
+     }
+ 
++    /// reported_z_offset without the mounted head's own height, where the tool
++    /// change reports that; the same value elsewhere. Written with it.
++    lv_subject_t* get_reported_z_adjustment_subject() {
++        return &reported_z_adjustment_;
++    }
++
+     // Z-offset accessors (microns)
+     lv_subject_t* get_gcode_z_offset_subject() {
+         return &gcode_z_offset_;
+@@ -267,6 +273,7 @@ class PrinterMotionState {
+     // Z-offset subjects
+     helix::Subject gcode_z_offset_{};
+     helix::Subject reported_z_offset_{};
++    helix::Subject reported_z_adjustment_{};
+     helix::Subject pending_z_offset_delta_{};
+     // Firmware-persisted z-offset (ZMOD save_variables.gcode_offsets.z). Valid
+     // flag is separate because 0 is a legitimate stored offset, so it cannot
+diff --git a/include/tuning_test_print.h b/include/tuning_test_print.h
+index e7f120c..eca1e03 100644
+--- a/include/tuning_test_print.h
++++ b/include/tuning_test_print.h
+@@ -44,6 +44,8 @@ struct MachineMacros {
+     /// The chamber target parameter the start macro reads with no default; the
+     /// call passes 0 under it. Empty when it reads none, or gives it a default.
+     std::string start_chamber_param;
++    /// The parameter the start macro takes the first tool from; empty when none.
++    std::string start_tool_param;
+ };
+ 
+ /// The parameters a macro takes (upper-case names, with any |default), or
+@@ -61,8 +63,10 @@ MachineMacros pick_machine_macros(const std::vector<std::string>& start_candidat
+ /// "PRINT_START BED_TEMP=60 EXTRUDER_TEMP=210 MATERIAL=PLA". Empty without a
+ /// start macro. The material is left out when it is empty or holds a character
+ /// a gcode parameter value cannot carry.
++/// @p tool goes along where the macro takes the first tool: it then prepares the
++/// head the test prints with, not the one that happens to be mounted.
+ std::string start_macro_call(const MachineMacros& m, int bed_temp, int nozzle_temp,
+-                             std::string_view material = {});
++                             std::string_view material = {}, int tool = -1);
+ 
+ /// Where on the bed the test print and its prime line may go, gcode space.
+ struct PrintArea {
+diff --git a/include/ui_overlay_first_layer_coach.h b/include/ui_overlay_first_layer_coach.h
+index 1d4b732..fe635d6 100644
+--- a/include/ui_overlay_first_layer_coach.h
++++ b/include/ui_overlay_first_layer_coach.h
+@@ -11,6 +11,7 @@
+ #include "i_moonraker_api.h"
+ #include "overlay_base.h"
+ #include "subject_managed_panel.h"
++#include "ui_head_picker.h"
+ 
+ #include <functional>
+ #include <lvgl.h>
+@@ -124,6 +125,9 @@ class FirstLayerCoachOverlay : public OverlayBase {
+     helix::coach::Session& session_for_test() {
+         return session_;
+     }
++    void save_for_test() {
++        save();
++    }
+     void select_answer_for_test(int answer) {
+         select_answer(answer);
+     }
+@@ -177,6 +181,15 @@ class FirstLayerCoachOverlay : public OverlayBase {
+   private:
+     // setup
+     void select_answer(int answer);
++    /// The tool the test prints with, on a printer with several (-1: the one).
++    void select_head(int head);
++    int run_tool() const;
++    /// The tool change sets each head's height as the offset: the run works in
++    /// adjustments on top of it, and its result is the bed's height, saved for
++    /// every head at once.
++    static bool sets_bed_height();
++    /// Save the picked result for every head, then @p then.
++    void save_bed_height(std::function<void()> then);
+     void refresh_setup();
+     /// Why a run cannot start now, from the printer's state.
+     helix::coach::Refusal current_refusal() const;
+@@ -250,6 +263,13 @@ class FirstLayerCoachOverlay : public OverlayBase {
+     std::string gcode_handler_;
+ 
+     SubjectManager subjects_;
++    HeadPicker heads_;
++    /// The bed height result went out to the printer, and must not go twice.
++    bool bed_height_sent_ = false;
++
++    helix::Subject bed_height_{};
++    helix::Subject value_label_{};
++    char value_label_buf_[64] = {};
+ 
+     helix::Subject stage_subject_{};
+     helix::Subject answer_subject_{};
+diff --git a/include/ui_print_tune_overlay.h b/include/ui_print_tune_overlay.h
+index ff73e81..1feab6a 100644
+--- a/include/ui_print_tune_overlay.h
++++ b/include/ui_print_tune_overlay.h
+@@ -258,6 +258,8 @@ class PrintTuneOverlay : public OverlayBase {
+     /// Label for the tool button ("T1"). Not tool_badge_text: that one is
+     /// deliberately index-only, sized for a disc overlaid on the nozzle glyph.
+     helix::Subject tune_z_tool_label_subject_{};
++    helix::Subject tune_z_scope_subject_{};
++    char tune_z_scope_buf_[64] = "";
+ 
+     /// The active extruder's reported K ("0.0420"), and whether a tuning
+     /// print is running that the tuner could be reopened for.
+diff --git a/include/z_offset_utils.h b/include/z_offset_utils.h
+index abf5a5e..10e4670 100644
+--- a/include/z_offset_utils.h
++++ b/include/z_offset_utils.h
+@@ -70,6 +70,11 @@ int displayed_z_offset_microns(helix::PrinterState& state);
+ /// needs the live offset.
+ int shown_z_offset_microns(helix::PrinterState& state);
+ 
++/// The command that raises (+) or lowers every head's saved height by the same
++/// step, for a bed that is not where Z homing says: Kiln's, on a printer whose
++/// tool change reports the head's height. The heads keep their differences.
++std::string bed_height_gcode(int microns);
++
+ /// Build the SET_GCODE_OFFSET command for a baby-step of @p delta_microns taken
+ /// from the offset we showed the user (@p base_microns).
+ ///
+diff --git a/src/printer/printer_motion_state.cpp b/src/printer/printer_motion_state.cpp
+index 7e80e42..31716fa 100644
+--- a/src/printer/printer_motion_state.cpp
++++ b/src/printer/printer_motion_state.cpp
+@@ -58,6 +58,7 @@ void PrinterMotionState::init_subjects(bool register_xml) {
+                      register_xml); // Z-offset in microns from homing_origin[2]
+     // C++ only: what the printer last reported, which no optimistic write touches.
+     INIT_SUBJECT_INT(reported_z_offset, 0, subjects_, false);
++    INIT_SUBJECT_INT(reported_z_adjustment, 0, subjects_, false);
+     INIT_SUBJECT_INT(pending_z_offset_delta, 0, subjects_,
+                      register_xml); // Accumulated adjustment during print
+     INIT_SUBJECT_INT(persisted_z_offset, 0, subjects_,
+@@ -218,8 +219,12 @@ void PrinterMotionState::update_from_status(const nlohmann::json& status) {
+         }
+     }
+     // Both parts read: they move together at a tool change, in one frame.
++    const int adjusted = lv_subject_get_int(&reported_z_offset_) - head_z_offset_microns_;
++    if (z_offset_reported_ && offset_frame) {
++        // A repeat included, as reported_z_offset_
++        lv_subject_set_int(&reported_z_adjustment_, adjusted);
++    }
+     if (head_z_offset_reported_ && offset_frame) {
+-        const int adjusted = lv_subject_get_int(&reported_z_offset_) - head_z_offset_microns_;
+         if (lv_subject_get_int(&pending_z_offset_delta_) != adjusted) {
+             lv_subject_set_int(&pending_z_offset_delta_, adjusted);
+         }
+diff --git a/src/printer/tuning_test_print.cpp b/src/printer/tuning_test_print.cpp
+index 61696cb..aeb5aa1 100644
+--- a/src/printer/tuning_test_print.cpp
++++ b/src/printer/tuning_test_print.cpp
+@@ -28,6 +28,8 @@ constexpr const char* kMaterialParams[] = {"MATERIAL", "FILAMENT_TYPE"};
+ /// Spellings a start macro reads the chamber target under. A test print heats
+ /// no chamber, but a macro that reads one with no default fails without it;
+ /// one with a default keeps its own heat soak.
++/// Spellings a start macro takes the print's first tool under.
++constexpr const char* kToolParams[] = {"TOOL", "INITIAL_TOOL"};
+ constexpr const char* kChamberParams[] = {"CHAMBER_TEMP", "CHAMBER", "CHAMBER_TEMPERATURE"};
+ 
+ /// Whether @p material can travel as a gcode parameter value: Klipper splits
+@@ -75,6 +77,7 @@ MachineMacros pick_machine_macros(const std::vector<std::string>& start_candidat
+             m.start_bed_param = first_known(*params, kBedParams);
+             m.start_nozzle_param = first_known(*params, kNozzleParams);
+             m.start_material_param = first_known(*params, kMaterialParams);
++            m.start_tool_param = first_known(*params, kToolParams);
+             m.start_chamber_param =
+                 first_known(*params, kChamberParams, /*only_without_default=*/true);
+             break;
+@@ -90,7 +93,7 @@ MachineMacros pick_machine_macros(const std::vector<std::string>& start_candidat
+ }
+ 
+ std::string start_macro_call(const MachineMacros& m, int bed_temp, int nozzle_temp,
+-                             std::string_view material) {
++                             std::string_view material, int tool) {
+     if (m.start.empty()) {
+         return {};
+     }
+@@ -107,6 +110,9 @@ std::string start_macro_call(const MachineMacros& m, int bed_temp, int nozzle_te
+     if (!m.start_material_param.empty() && material_is_param_safe(material)) {
+         call += fmt::format(" {}={}", m.start_material_param, material);
+     }
++    if (!m.start_tool_param.empty() && tool >= 0) {
++        call += fmt::format(" {}={}", m.start_tool_param, tool);
++    }
+     return call;
+ }
+ 
+@@ -139,7 +145,7 @@ std::optional<PrintArea> printable_area(const AreaSources& src) {
+ std::vector<std::string> machine_ready_lines(const MachineSetup& m) {
+     std::vector<std::string> out;
+     const std::string start_call =
+-        start_macro_call(m.macros, m.bed_temp, m.nozzle_temp, m.material);
++        start_macro_call(m.macros, m.bed_temp, m.nozzle_temp, m.material, m.tool);
+     const bool macro_heats =
+         !m.macros.start_bed_param.empty() && !m.macros.start_nozzle_param.empty();
+     // The test's extruder is heated by name: a T parameter on M104/M109 is
+diff --git a/src/ui/calibration/ui_overlay_first_layer_coach.cpp b/src/ui/calibration/ui_overlay_first_layer_coach.cpp
+index ccb7cbd..6642bd3 100644
+--- a/src/ui/calibration/ui_overlay_first_layer_coach.cpp
++++ b/src/ui/calibration/ui_overlay_first_layer_coach.cpp
+@@ -33,7 +33,9 @@
+ #include "printer_print_state.h"
+ #include "printer_state.h"
+ #include "printer_temperature_state.h"
++#include "system/notify_tr.h"
+ #include "system/usage_actions.h"
++#include "tool_state.h"
+ #include "z_offset_utils.h"
+ 
+ #include <spdlog/fmt/fmt.h>
+@@ -75,8 +77,8 @@ struct RunMaterial {
+     int nozzle = 210;
+     int bed = 60;
+ };
+-RunMaterial run_material() {
+-    if (const auto active = helix::get_material_for_tool(-1);
++RunMaterial run_material(int tool) {
++    if (const auto active = helix::get_material_for_tool(tool);
+         active && !active->material_name.empty() &&
+         active->material_info.nozzle_recommended() > 0) {
+         return {active->material_name, active->material_info.nozzle_recommended(),
+@@ -116,6 +118,9 @@ void FirstLayerCoachOverlay::init_subjects() {
+     init_subjects_guarded([this]() {
+         UI_MANAGED_SUBJECT_INT(stage_subject_, SETUP, "flc_stage", subjects_);
+         UI_MANAGED_SUBJECT_INT(answer_subject_, 0, "flc_answer", subjects_);
++        UI_MANAGED_SUBJECT_INT(bed_height_, 0, "flc_bed_height", subjects_);
++        UI_MANAGED_SUBJECT_STRING(value_label_, value_label_buf_, "", "flc_value_label", subjects_);
++        heads_.init_subjects("flc", subjects_);
+         UI_MANAGED_SUBJECT_STRING(offset_text_, offset_text_buf_, "", "flc_offset_text", subjects_);
+         UI_MANAGED_SUBJECT_STRING(material_text_, material_text_buf_, "", "flc_material_text",
+                                   subjects_);
+@@ -167,6 +172,8 @@ void FirstLayerCoachOverlay::register_callbacks() {
+     register_xml_callbacks({
+         {"on_flc_answer",
+          [](lv_event_t* e) { get_global_first_layer_coach_overlay().select_answer(user_int(e)); }},
++        {"on_flc_tool",
++         [](lv_event_t* e) { get_global_first_layer_coach_overlay().select_head(user_int(e)); }},
+         {"on_flc_start",
+          [](lv_event_t*) { get_global_first_layer_coach_overlay().confirm_and_start(); }},
+         {"on_flc_back_up",
+@@ -190,6 +197,7 @@ void FirstLayerCoachOverlay::register_callbacks() {
+ void FirstLayerCoachOverlay::on_activate() {
+     OverlayBase::on_activate();
+     if (stage_ == SETUP) {
++        heads_.select_active();
+         refresh_setup();
+     } else {
+         refresh_running();
+@@ -257,6 +265,27 @@ std::string FirstLayerCoachOverlay::refusal_text(Refusal r) {
+     return {};
+ }
+ 
++bool FirstLayerCoachOverlay::sets_bed_height() {
++    return get_printer_state().motion_state().head_z_offset_reported();
++}
++
++int FirstLayerCoachOverlay::run_tool() const {
++    auto& tools = helix::ToolState::instance();
++    if (!sets_bed_height() || !tools.has_multiple_extruders()) {
++        return -1; // whatever is mounted, as ever
++    }
++    const auto head = heads_.selected_head();
++    return head ? head->representative_tool(tools.active_tool_index()) : -1;
++}
++
++void FirstLayerCoachOverlay::select_head(int head) {
++    if (stage_ != SETUP) {
++        return;
++    }
++    heads_.select(head);
++    refresh_setup();
++}
++
+ void FirstLayerCoachOverlay::select_answer(int answer) {
+     if (stage_ != SETUP && stage_ != RESULT) {
+         return;
+@@ -274,7 +303,7 @@ Refusal FirstLayerCoachOverlay::current_refusal() const {
+     auto& state = get_printer_state();
+     std::optional<int> offset;
+     if (state.motion_state().z_offset_reported()) {
+-        offset = helix::zoffset::displayed_z_offset_microns(state);
++        offset = helix::zoffset::shown_z_offset_microns(state);
+     }
+     // Unknown until the configuration arrives: that never blocks a run.
+     const bool respond = state.get_discovery().has_respond().value_or(true);
+@@ -284,12 +313,24 @@ Refusal FirstLayerCoachOverlay::current_refusal() const {
+ 
+ helix::coach::PrintParams FirstLayerCoachOverlay::build_params() const {
+     helix::coach::PrintParams p;
+-    const RunMaterial m = run_material();
++    const int tool_to_mount = run_tool();
++    const RunMaterial m = run_material(tool_to_mount);
+     p.material = m.name;
+     p.nozzle_temp = m.nozzle;
+     p.bed_temp = m.bed;
+     auto& state = get_printer_state();
+     p.heater = state.temperature_state().active_extruder_name();
++    p.tool = tool_to_mount;
++    if (tool_to_mount >= 0) {
++        if (const auto head = heads_.selected_head(); head && head->extruder_name) {
++            p.heater = *head->extruder_name;
++        }
++        const AmsBackend* backend = AmsState::instance().get_backend();
++        // HEAD_LABEL_OK: with no AMS backend a tool is a head
++        p.select_head_gcode =
++            backend ? backend->head_select_gcode(tool_to_mount)
++                    : "T" + std::to_string(tool_to_mount); // DISPLAY_NUMBERING_OK: gcode
++    }
+     if (p.heater.empty()) {
+         p.heater = "extruder";
+     }
+@@ -311,6 +352,15 @@ helix::coach::PrintParams FirstLayerCoachOverlay::build_params() const {
+ 
+ helix::coach::OffsetLimits
+ FirstLayerCoachOverlay::current_limits(const helix::coach::PrintParams& p) const {
++    if (sets_bed_height()) {
++        // The nozzle floor refuses a move under the head's height, so the
++        // lowest strip keeps a quarter of its layer above that. A bed further
++        // off takes a second run.
++        helix::coach::OffsetLimits limits;
++        limits.min_microns =
++            -static_cast<int>(std::lround(750.0 * helix::coach::layer_height_mm(p)));
++        return limits;
++    }
+     // Klipper bounds the toolhead's machine position: the gcode Z plus the offset.
+     const AxisBounds machine = get_printer_state().motion_state().get_axis_bounds();
+     if (!machine.has_z) {
+@@ -324,9 +374,12 @@ void FirstLayerCoachOverlay::refresh_setup() {
+         return;
+     }
+     auto& state = get_printer_state();
++    lv_subject_set_int(&bed_height_, sets_bed_height() ? 1 : 0);
++    lv_subject_set_string(&value_label_,
++                          sets_bed_height() ? lv_tr("Bed height, all toolheads") : lv_tr("Z offset"));
+     lv_subject_set_string(
+         &offset_text_, state.motion_state().z_offset_reported()
+-                           ? offset_text(helix::zoffset::displayed_z_offset_microns(state)).c_str()
++                           ? offset_text(helix::zoffset::shown_z_offset_microns(state)).c_str()
+                            : "--");
+     const auto p = build_params();
+     lv_subject_set_string(&material_text_,
+@@ -354,7 +407,7 @@ void FirstLayerCoachOverlay::confirm_and_start() {
+     if (stage_ != SETUP && stage_ != RESULT) {
+         return;
+     }
+-    if (refuse_empty_toolhead(-1, object_lifetime_.token())) {
++    if (refuse_empty_toolhead(run_tool(), object_lifetime_.token())) {
+         return;
+     }
+     confirm_calibration_start(
+@@ -396,7 +449,11 @@ void FirstLayerCoachOverlay::begin_upload() {
+     }
+     auto params = build_params();
+     run_layer_mm_ = helix::coach::layer_height_mm(params);
+-    const int start = helix::zoffset::displayed_z_offset_microns(get_printer_state());
++    // The start macro clears an adjustment there, and the pickup sets the
++    // head's height: the run starts from that.
++    const bool bed_height = sets_bed_height();
++    const int start =
++        bed_height ? 0 : helix::zoffset::displayed_z_offset_microns(get_printer_state());
+     const auto limits = current_limits(params);
+     run_pass_ = helix::coach::clamp_pass(
+         next_pass_.value_or(helix::coach::pass_for(answer_, run_layer_mm_)), start, limits);
+@@ -406,7 +463,10 @@ void FirstLayerCoachOverlay::begin_upload() {
+         return;
+     }
+     params.strips = static_cast<int>(run_pass_.relative_microns.size());
+-    params.restore_offset_microns = start;
++    if (!bed_height) {
++        params.restore_offset_microns = start; // absolute: no head's height in it
++    }
++    bed_height_sent_ = false;
+     const auto layout = helix::coach::fit_strips(params);
+     if (!layout || !session_.start(run_pass_, start, limits)) {
+         fail_start(refusal_text(Refusal::NoRoom));
+@@ -468,8 +528,9 @@ void FirstLayerCoachOverlay::start_uploaded_print() {
+     auto* select_panel = get_print_select_panel(get_printer_state(), api_);
+     if (auto* controller = select_panel ? select_panel->get_print_start_controller() : nullptr) {
+         auto tok = object_lifetime_.token();
++        const int tool = std::max(0, run_tool());
+         controller->initiate_reprint_with_routing(
+-            file, std::set<int>{0}, std::map<int, int>{{0, 0}}, []() {},
++            file, std::set<int>{tool}, std::map<int, int>{{tool, tool}}, []() {},
+             [tok, on_failed]() {
+                 tok.defer("FirstLayerCoachOverlay::start_failed", [on_failed]() { on_failed({}); });
+             });
+@@ -502,7 +563,7 @@ void FirstLayerCoachOverlay::begin_observing() {
+     // What the printer reported, never the value zoffset::adjust() publishes
+     // ahead of it: a send the printer never applied must not count as printed.
+     offset_observer_ = helix::ui::observe<int>(
+-        state.motion_state().get_reported_z_offset_subject(), this,
++        state.motion_state().get_reported_z_adjustment_subject(), this,
+         [](FirstLayerCoachOverlay* self, int microns) { self->on_offset_reported(microns); },
+         lifetime);
+     // RAW_PRINT_STATE_OK: the run follows the printer's own job for the uploaded
+@@ -643,6 +704,16 @@ void FirstLayerCoachOverlay::send_adjustment(const Session::Adjustment& a) {
+     // print the target goes through the Z-offset tools' route from what the
+     // printer shows, which knows the firmwares that clear the offset at the end.
+     const bool printing = stage_ == STARTING || stage_ == RUNNING;
++    if (sets_bed_height()) {
++        // After the print the head is in its dock and the offset with it: the
++        // result goes into the saved heights (save_bed_height()).
++        if (printing && a.delta_microns != 0) {
++            const double live = helix::zoffset::displayed_z_offset_microns(state) / 1000.0;
++            spdlog::info("[{}] Bed height step {} um", get_name(), a.delta_microns);
++            helix::zoffset::adjust(api_, &state, live, live, a.delta_microns / 1000.0);
++        }
++        return;
++    }
+     const int base = printing ? a.target_microns - a.delta_microns
+                               : helix::zoffset::displayed_z_offset_microns(state);
+     const int delta = a.target_microns - base;
+@@ -869,9 +940,12 @@ void FirstLayerCoachOverlay::show_result() {
+     const auto result = session_.result_microns();
+     lv_subject_set_string(&result_offset_, result ? offset_text(*result).c_str() : "--");
+     lv_subject_set_string(&before_offset_, offset_text(session_.start_microns()).c_str());
+-    lv_subject_set_string(&result_note_,
+-                          lv_tr("Applied: the next print uses it. Save it to keep it after a "
+-                                "restart."));
++    const bool bed_height = sets_bed_height();
++    lv_subject_set_string(
++        &result_note_,
++        bed_height ? lv_tr("Save moves all toolheads by this much. It is not used before that.")
++                   : lv_tr("Applied: the next print uses it. Save it to keep it after a "
++                           "restart."));
+     std::string refine_text;
+     if (refinement_) {
+         switch (refinement_->kind) {
+@@ -891,6 +965,15 @@ void FirstLayerCoachOverlay::show_result() {
+     lv_subject_set_string(&refine_text_, refine_text.c_str());
+     lv_subject_set_int(&can_refine_, refine_text.empty() ? 0 : 1);
+ 
++    if (bed_height) {
++        const bool change = result.value_or(0) != 0;
++        lv_subject_set_int(&can_save_, change ? 1 : 0);
++        lv_subject_set_string(&save_note_,
++                              !change ? lv_tr("The bed height is right: nothing to save.")
++                              : refine_text.empty() ? ""
++                                                    : lv_tr("Another test saves this one first."));
++        return;
++    }
+     const auto timing =
+         helix::zoffset::save_timing(helix::zoffset::current_save_route(), job_holds_machine_now());
+     lv_subject_set_int(&can_save_, timing == helix::zoffset::SaveTiming::Nothing ? 0 : 1);
+@@ -905,15 +988,60 @@ void FirstLayerCoachOverlay::refine() {
+         return;
+     }
+     // The next run starts from the offset just applied, which the pass is relative to.
++    if (sets_bed_height()) {
++        save_bed_height([this]() {
++            next_pass_ = refinement_ ? std::optional(refinement_->pass) : std::nullopt;
++            confirm_and_start();
++        });
++        return;
++    }
+     next_pass_ = refinement_->pass;
+     confirm_and_start();
+ }
+ 
++void FirstLayerCoachOverlay::save_bed_height(std::function<void()> then) {
++    const int microns = session_.result_microns().value_or(0);
++    if (microns == 0 || bed_height_sent_) {
++        if (then) {
++            then();
++        }
++        return;
++    }
++    if (!api_ || job_holds_machine_now()) {
++        NOTIFY_WARNING("{}", lv_tr("The printer is busy. Save once it is idle."));
++        return;
++    }
++    // Once, however often Save is tapped: the command adds to the heights.
++    bed_height_sent_ = true;
++    lv_subject_set_int(&can_save_, 0);
++    api_->execute_gcode(
++        helix::zoffset::bed_height_gcode(microns),
++        object_lifetime_.bg_cb("FirstLayerCoachOverlay::bed_height_saved",
++                               [this, then]() {
++                                   lv_subject_set_string(
++                                       &result_note_, lv_tr("Saved for all toolheads."));
++                                   lv_subject_set_string(&save_note_, "");
++                                   if (then && stage_ == RESULT) {
++                                       then();
++                                   }
++                               }),
++        object_lifetime_.bg_cb("FirstLayerCoachOverlay::bed_height_failed",
++                               [this](const MoonrakerError& err) {
++                                   bed_height_sent_ = false;
++                                   lv_subject_set_int(&can_save_, 1);
++                                   helix::notify_error_tr(TR_NOOP("Bed height not saved: {}"), err);
++                               }));
++}
++
+ void FirstLayerCoachOverlay::save() {
+     if (stage_ != RESULT) {
+         return;
+     }
+     helix::usage::count(helix::usage::Action::CoachResultSaved);
++    if (sets_bed_height()) {
++        save_bed_height({});
++        return;
++    }
+     const auto timing =
+         helix::zoffset::save_timing(helix::zoffset::current_save_route(), job_holds_machine_now());
+     if (timing == helix::zoffset::SaveTiming::Now) {
+diff --git a/src/ui/calibration/z_offset_utils.cpp b/src/ui/calibration/z_offset_utils.cpp
+index 7226677..5ce8bfd 100644
+--- a/src/ui/calibration/z_offset_utils.cpp
++++ b/src/ui/calibration/z_offset_utils.cpp
+@@ -93,6 +93,10 @@ int shown_z_offset_microns(helix::PrinterState& state) {
+     return displayed_z_offset_microns(state);
+ }
+ 
++std::string bed_height_gcode(int microns) {
++    return fmt::format("KILN_Z_OFFSET ALL=1 ADJUST={:.3f}", microns / 1000.0);
++}
++
+ std::string build_z_adjust_gcode(int base_microns, int live_microns, int delta_microns,
+                                  bool all_homed, bool per_head) {
+     // MOVE=1 makes the toolhead take up the new offset immediately, which is what
+diff --git a/src/ui/print/ui_print_tune_overlay.cpp b/src/ui/print/ui_print_tune_overlay.cpp
+index 2ac0d60..e4b5af6 100644
+--- a/src/ui/print/ui_print_tune_overlay.cpp
++++ b/src/ui/print/ui_print_tune_overlay.cpp
+@@ -128,6 +128,8 @@ void PrintTuneOverlay::init_subjects() {
+                            subjects_);
+     UI_MANAGED_SUBJECT_STRING(tune_z_tool_label_subject_, tune_z_tool_label_buf_, "T0",
+                               "tune_z_tool_label", subjects_);
++    UI_MANAGED_SUBJECT_STRING(tune_z_scope_subject_, tune_z_scope_buf_, "", "tune_z_offset_scope",
++                              subjects_);
+ }
+ 
+ void PrintTuneOverlay::register_callbacks() {
+@@ -545,6 +547,12 @@ void PrintTuneOverlay::update_tool_z_displays() {
+     std::snprintf(tune_z_tool_label_buf_, sizeof(tune_z_tool_label_buf_), "%s",
+                   tool_display_label.c_str());
+     lv_subject_set_string(&tune_z_tool_label_subject_, tune_z_tool_label_buf_);
++    std::string scope;
++    if (!per_tool && printer_state_ && printer_state_->motion_state().head_z_offset_reported()) {
++        scope = tool_index >= 0 ? fmt::format(fmt::runtime(lv_tr("only {}")), tool_display_label)
++                                : std::string(lv_tr("no toolhead on the carriage"));
++    }
++    lv_subject_set_string(&tune_z_scope_subject_, scope.c_str());
+ 
+     const int live_microns = static_cast<int>(std::lround(current_z_offset_ * 1000.0));
+     const int headline_microns = helix::zoffset::headline_offset_microns(live_microns);
+diff --git a/src/ui/tour/beginner_guide.cpp b/src/ui/tour/beginner_guide.cpp
+index 92eb61f..92ccf53 100644
+--- a/src/ui/tour/beginner_guide.cpp
++++ b/src/ui/tour/beginner_guide.cpp
+@@ -126,6 +126,11 @@ const std::vector<Topic>& topics() {
+          TR_NOOP("How far the nozzle is from the plate for the first layer. Too far: the lines "
+                  "don't stick. Too close: they are pressed thin, and the nozzle can scrape the "
+                  "plate. Go in small steps.")},
++        {"bed_height", "first_layer_coach_overlay", TR_NOOP("Bed height or nozzle height?"),
++         TR_NOOP("This test assumes that the toolheads match each other and only the bed is too "
++                 "high or too low, so its result moves all of them. If one toolhead prints "
++                 "differently from the others, run the alignment bowl again instead."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.docks; }},
+         {"bed_mesh", "bed_mesh_panel", TR_NOOP("Bed mesh"),
+          TR_NOOP("No plate is perfectly flat. The printer measures its height in many places and "
+                  "follows that shape while it prints the first layers. A few tenths of a "
+diff --git a/tests/unit/test_first_layer_coach.cpp b/tests/unit/test_first_layer_coach.cpp
+index c5c3493..5210d77 100644
+--- a/tests/unit/test_first_layer_coach.cpp
++++ b/tests/unit/test_first_layer_coach.cpp
+@@ -442,3 +442,15 @@ TEST_CASE("the file's restore reported ahead of the done marker is not the last
+     REQUIRE(rig.session.state() == Session::State::Picking);
+     CHECK(*rig.session.strips()[5].printed_microns == -400);
+ }
++
++TEST_CASE("a start macro that takes the first tool is told the test's", "[first_layer_coach]") {
++    helix::tuning::MachineMacros m;
++    m.start = "PRINT_START";
++    m.start_bed_param = "BED";
++    m.start_nozzle_param = "EXTRUDER";
++    CHECK(helix::tuning::start_macro_call(m, 60, 210, {}, 2) == "PRINT_START BED=60 EXTRUDER=210");
++    m.start_tool_param = "TOOL";
++    CHECK(helix::tuning::start_macro_call(m, 60, 210, {}, 2) ==
++          "PRINT_START BED=60 EXTRUDER=210 TOOL=2");
++    CHECK(helix::tuning::start_macro_call(m, 60, 210) == "PRINT_START BED=60 EXTRUDER=210");
++}
+diff --git a/tests/unit/test_first_layer_coach_overlay.cpp b/tests/unit/test_first_layer_coach_overlay.cpp
+index 3289be9..cfe1c7b 100644
+--- a/tests/unit/test_first_layer_coach_overlay.cpp
++++ b/tests/unit/test_first_layer_coach_overlay.cpp
+@@ -369,3 +369,61 @@ TEST_CASE_METHOD(
+     REQUIRE(samples != nullptr);
+     CHECK(lv_obj_get_child_count(samples) == 3);
+ }
++
++TEST_CASE_METHOD(CoachFixture,
++                 "where the tool change sets each head's height, the coach sets the bed height for all",
++                 "[first_layer_coach][flc_overlay][bed_height]") {
++    // Pickup: the head's 2.902 mm is in the live offset, nothing is adjusted.
++    auto report = [&](double head, double live) {
++        status({{"toolchanger", {{"head_z_offset", head}}},
++                {"gcode_move", {{"homing_origin", {0.0, 0.0, live, 0.0}}}}});
++    };
++    auto strip_at = [&](int n) {
++        marker(n);
++        report(2.902, 2.902 + overlay.session_for_test().asked_microns() / 1000.0);
++        starts(n);
++    };
++    report(0.0, 0.0); // the tool in its dock
++    overlay.refresh_setup_for_test();
++    CHECK(shown_int("flc_bed_height") == 1);
++    CHECK(shown("flc_value_label") == "Bed height, all toolheads");
++
++    overlay.start_run_for_test(helix::coach::pass_for(helix::coach::Answer::AboutRight, 0.2f), 0);
++    printing();
++    report(2.902, 2.902);
++    CHECK(overlay.session_for_test().start_microns() == 0); // the pickup is no adjustment
++    // The first strip is 0.05 up: relative, never without the head's height.
++    marker(1);
++    CHECK(client.last_send_script().rfind("SET_GCODE_OFFSET Z_ADJUST=0.050", 0) == 0);
++    report(2.902, 2.952);
++    starts(1);
++    strip_at(2);
++    CHECK(client.last_send_script().rfind("SET_GCODE_OFFSET Z_ADJUST=-0.025", 0) == 0);
++    CHECK(shown("flc_now_offset") == "+0.025mm");
++    for (int n = 3; n <= 6; ++n) {
++        strip_at(n);
++    }
++    CHECK(shown("flc_now_offset") == "-0.075mm");
++    const std::string last = client.last_send_script();
++
++    // Docked and done: nothing goes to the empty carriage.
++    overlay.on_gcode_line_for_test("echo: helix_coach:done");
++    report(0.0, 0.0);
++    status({{"print_stats", {{"state", "complete"}}}});
++    REQUIRE(overlay.stage() == FirstLayerCoachOverlay::JUDGE);
++    CHECK(client.last_send_script() == last);
++
++    // Strip 5, 0.05 down: picked, and only Save sends it, for every head, once.
++    for (int i = 0; i < 4; ++i) {
++        overlay.judge_step_for_test(1);
++    }
++    overlay.pick_for_test();
++    REQUIRE(overlay.stage() == FirstLayerCoachOverlay::RESULT);
++    CHECK(shown("flc_result_offset") == "-0.050mm");
++    CHECK(client.last_send_script() == last);
++    CHECK(shown_int("flc_can_save") == 1);
++    overlay.save_for_test();
++    CHECK(client.last_send_script() == "KILN_Z_OFFSET ALL=1 ADJUST=-0.050");
++    helix::ui::UpdateQueue::instance().drain();
++    CHECK(shown_int("flc_can_save") == 0);
++}
+diff --git a/tests/unit/test_print_tune_zoffset_adjust.cpp b/tests/unit/test_print_tune_zoffset_adjust.cpp
+index d4ccf80..b1c340d 100644
+--- a/tests/unit/test_print_tune_zoffset_adjust.cpp
++++ b/tests/unit/test_print_tune_zoffset_adjust.cpp
+@@ -888,6 +888,23 @@ TEST_CASE_METHOD(PrintTuneZOffsetFixture,
+     state().set_printer_type_sync("");
+ }
+ 
++TEST_CASE_METHOD(PrintTuneZOffsetFixture,
++                 "PrintTune: where the tool change sets each head's height, it says whose offset it is",
++                 "[ui_integration][print_tune][tune_inline][head_z_offset]") {
++    lv_obj_t* section = build_inline_tune(capture_api.get(), state());
++    lv_obj_t* scope = lv_obj_find_by_name(section, "z_offset_scope");
++    REQUIRE(scope != nullptr);
++    CHECK(std::string(lv_label_get_text(scope)).empty());
++    state().update_from_status({{"toolchanger", {{"head_z_offset", 2.902}}},
++                                {"gcode_move", {{"homing_origin", {0.0, 0.0, 2.902, 0.0}}}}});
++    get_print_tune_overlay().update_z_offset_display(2902);
++    helix::ui::UpdateQueue::instance().drain();
++    CHECK_FALSE(std::string(lv_label_get_text(scope)).empty());
++    CHECK(std::string(lv_label_get_text(lv_obj_find_by_name(section, "z_offset_display"))) ==
++          "0.000 mm");
++    lv_obj_delete(section);
++}
++
+ TEST_CASE_METHOD(PrintTuneZOffsetFixture,
+                  "PrintTune: where the head moves on Z, the pair raises and lowers the nozzle",
+                  "[ui_integration][print_tune][tune_inline]") {
+diff --git a/ui_xml/components/tune_z_offset.xml b/ui_xml/components/tune_z_offset.xml
+index cb803e3..35e6ed5 100644
+--- a/ui_xml/components/tune_z_offset.xml
++++ b/ui_xml/components/tune_z_offset.xml
+@@ -36,7 +36,9 @@
+     <lv_obj width="100%"
+             height="content" style_pad_all="0" scrollable="false" flex_flow="row" style_flex_main_place="space_between"
+             style_flex_cross_place="center" style_pad_column="#space_sm">
+-      <text_body text="Z-Offset" flex_grow="1"/>
++      <text_body text="Z-Offset"/>
++      <!-- Whose offset it is, on a printer whose tool change sets each toolhead's own -->
++      <text_small name="z_offset_scope" flex_grow="1" bind_text="tune_z_offset_scope" style_text_color="#text_muted"/>
+       <!-- The offset in the printer config and what a save turns it into:
+            context for the adjustment, which stays the big number. -->
+       <text_small name="z_offset_saved_line" bind_text="tune_z_offset_saved_text" style_text_color="#text_muted">
+diff --git a/ui_xml/first_layer_coach_overlay.xml b/ui_xml/first_layer_coach_overlay.xml
+index 3c2f28f..13e0fdc 100644
+--- a/ui_xml/first_layer_coach_overlay.xml
++++ b/ui_xml/first_layer_coach_overlay.xml
+@@ -32,15 +32,34 @@
+       <!-- SETUP                                                        -->
+       <!-- ============================================================ -->
+       <calibration_intro name="flc_setup"
+-                         left_label="Z offset now" right_label="Your first layer today" status_subject="flc_time_line"
++                         left_label="" right_label="Your first layer today" status_subject="flc_time_line"
+                          status_sub_subject="flc_time_sub" primary_name="flc_btn_start" primary_text="Start"
+                          primary_callback="on_flc_start" primary_disabled_cond="flc_can_start eq 0"
+                          primary_moves_machine="true">
+         <bind_flag_if_not_eq subject="flc_stage" flag="hidden" ref_value="0"/>
+         <lv_obj flex_flow="column" style_pad_gap="#space_sm" scrollable="false">
+           <style name="plain_row"/>
++          <text_small name="flc_scope" bind_text="flc_value_label" style_text_color="#text_muted"/>
+           <lv_label name="flc_offset_now"
+-                    bind_text="flc_offset_text" style_text_font="#font_display" style_text_color="#text"/>
++                    bind_text="flc_offset_text" style_text_font="#font_display" style_text_color="#text">
++            <bind_flag_if_eq subject="flc_bed_height" flag="hidden" ref_value="1"/>
++          </lv_label>
++          <!-- Several toolheads with their own heights: this test sets what they
++               share, and any of them can print it. -->
++          <text_small name="flc_scope_text"
++                      width="100%" long_mode="wrap"
++                      text="Moves all toolheads up or down together. Pick any one to print the test. If only one toolhead prints too high or too low, measure its nozzle height instead: Calibration, Z offset.">
++            <bind_flag_if_eq subject="flc_bed_height" flag="hidden" ref_value="0"/>
++          </text_small>
++          <lv_obj name="flc_tool_row" flex_flow="row" style_pad_gap="#space_xs" scrollable="false">
++            <style name="plain_row"/>
++            <bind_flag_if cond="flc_bed_height eq 0 or flc_multi_tool eq 0" flag="hidden"/>
++            <repeat count="flc_tool_count">
++              <cal_intro_chip name="flc_tool_${i}"
++                              bind_label="flc_tool_label_${i}" no_detail="true" label_align="center"
++                              choice="flc_tool_selected_${i}" value="1" index="$i" callback="on_flc_tool"/>
++            </repeat>
++          </lv_obj>
+           <text_small name="flc_material"
+                       width="100%" bind_text="flc_material_text" style_text_color="#text_muted" long_mode="dots"/>
+           <text_small width="100%"
+@@ -108,7 +127,7 @@
+           <lv_obj name="flc_live" flex_flow="column" style_pad_gap="#space_xs" scrollable="false" hidden="true">
+             <style name="plain_row"/>
+             <bind_flag_if_not_eq subject="flc_stage" flag="hidden" ref_value="2"/>
+-            <text_small text="Z offset" style_text_color="#text_muted">
++            <text_small bind_text="flc_value_label" style_text_color="#text_muted">
+               <bind_flag_if_eq subject="ui_breakpoint" flag="hidden" ref_value="0"/>
+             </text_small>
+             <lv_label name="flc_now_offset"
+@@ -216,13 +235,15 @@
+                   style_bg_opa="255" style_border_width="1" style_border_color="#border" style_radius="#border_radius"
+                   style_pad_all="#space_md" flex_flow="column" style_pad_gap="#space_xxs"
+                   style_flex_cross_place="center" scrollable="false">
+-            <text_small text="Z offset" style_text_color="#text_muted"/>
++            <text_small name="flc_result_scope" bind_text="flc_value_label" style_text_color="#text_muted"/>
+             <lv_label name="flc_result_offset"
+                       bind_text="flc_result_offset" style_text_font="#font_display" style_text_color="#text"/>
+             <text_small name="flc_result_note"
+                         width="100%" bind_text="flc_result_note" long_mode="wrap" style_text_align="center"
+                         style_text_color="#success"/>
+-            <pa_value_row label="Before" bind_value="flc_before_offset"/>
++            <pa_value_row label="Before" bind_value="flc_before_offset">
++              <bind_flag_if_eq subject="flc_bed_height" flag="hidden" ref_value="1"/>
++            </pa_value_row>
+             <text_small name="flc_save_note"
+                         width="100%" bind_text="flc_save_note" long_mode="wrap" style_text_align="center"
+                         style_text_color="#text_muted"/>

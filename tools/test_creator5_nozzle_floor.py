@@ -509,6 +509,74 @@ err = cmd(p, 'KILN_Z_OFFSET', T=1, SET=3.05)
 check("a docked tool's height: nothing applied yet",
       err is None and changer.applied_z == 3.31)
 
+# The bed's height off for every nozzle: all heights by the same step
+allv = {'tool_offset_t%d' % n: [n * .1, 0., 2.9 + n * .1] for n in range(4)}
+p, mod = make_one(allv)
+p.grip(1)
+changer = p.objects['creator5_toolchange'] = Changer(3.0)
+p.gcode.ran.clear()
+err = cmd(p, 'KILN_Z_OFFSET', ALL=1, ADJUST=-0.05)
+check("ALL=1 ADJUST: every height by the same, X/Y kept (%s, %s)"
+      % (err, mod.offsets), err is None
+      and [round(o[2], 4) for o in mod.offsets] == [2.85, 2.95, 3.05, 3.15]
+      and [round(o[0], 4) for o in mod.offsets] == [0., .1, .2, .3])
+check("ALL=1: the live offset moves once, by the tool on the carriage (%s)"
+      % (p.gcode.ran,), [r for r in p.gcode.ran if "GCODE_OFFSET" in r]
+      == ["SET_GCODE_OFFSET X_ADJUST=0.0000 Y_ADJUST=0.0000"
+          " Z_ADJUST=-0.0500 MOVE=0"] and changer.applied_z == 2.95)
+p.gcode.ran.clear()
+err = cmd(p, 'KILN_Z_OFFSET', ALL=1, ADJUST=-0.6)
+check("ALL=1: more than 0.5 mm refused, nothing saved (%s)" % err,
+      err is not None and not p.gcode.ran)
+p, mod = make_one(dict(allv, tool_offset_t3=[0., 0., 2.02]))
+p.gcode.ran.clear()
+err = cmd(p, 'KILN_Z_OFFSET', ALL=1, ADJUST=-0.05)
+check("ALL=1: one tool out of range, none saved (%s)" % err,
+      err is not None and "T3" in err and not p.gcode.ran)
+p, mod = make_one({k: v for k, v in allv.items() if k != 'tool_offset_t2'},
+                  unit={})
+err = cmd(p, 'KILN_Z_OFFSET', ALL=1, ADJUST=0.05)
+check("ALL=1: a tool with no height stays without (%s, %s)"
+      % (err, p.gcode.said[-1]), err is None and mod.offsets[2][2] is None
+      and round(mod.offsets[0][2], 4) == 2.95)
+for bad in ({'ALL': 1}, {'ALL': 1, 'SET': 3.}, {'ALL': 1, 'SAVE': 1},
+            {'ALL': 1, 'ADJUST': .1, 'T': 1}):
+    err = cmd(p, 'KILN_Z_OFFSET', **bad)
+    check("ALL=1 takes ADJUST= only: %s refused (%s)" % (bad, err),
+          err is not None and "ALL=1" in err)
+
+# The floor follows the plate where the mesh found it lower
+class ZMesh:
+    def calc_z(self, x, y):
+        return -.3 if x > 200. else (.2 if x < 50. else (-2. if y > 300.
+                                                         else 0.))
+p, mod = make_one(allv)
+p.grip(0)
+mesh = p.objects['bed_mesh'] = types.SimpleNamespace(z_mesh=None)
+
+
+def low(x, y, z):
+    m = types.SimpleNamespace(
+        start_pos=(x, y, 10., 0.), end_pos=(x, y, z, 0.),
+        move_error=lambda msg: CommandError(msg))
+    try:
+        mod._check_move(m)
+    except CommandError:
+        return True
+    return False
+
+
+check("no mesh: the tool's height is the floor",
+      low(250., 100., 2.85) and not low(250., 100., 2.91))
+mesh.z_mesh = ZMesh()
+check("a dip in the plate: down to the plate there, no further",
+      not low(250., 100., 2.65) and low(250., 100., 2.59))
+check("beside the dip: the floor as before", low(100., 100., 2.85))
+check("a high spot: the floor as before", not low(20., 100., 2.91))
+check("a mesh can't open more than 0.5 mm",
+      low(100., 310., 2.35) and not low(100., 310., 2.45))
+p.grip(0, False)
+
 p, mod = make_one({}, unit={})
 err = cmd(p, 'KILN_Z_OFFSET', T=0, ADJUST=0.1)
 check("ADJUST with no height yet: refused (%s)" % err, err is not None

@@ -53,6 +53,10 @@
 #                                      offset (its height plus a babystep,
 #                                      the screen's Z adjust) saved as its
 #                                      height
+#   KILN_Z_OFFSET ALL=1 ADJUST=<mm>    the bed's height, for every nozzle:
+#                                      all known heights by the same step
+#                                      (at most 0.5), all or none; what
+#                                      one nozzle has over another stays
 #   KILN_XY_OFFSET                     each tool's X/Y offset
 #   KILN_XY_OFFSET [T=n] [X=|Y=]       set or adjust tool n's (+ moves its
 #   KILN_XY_OFFSET [T=n] [ADJUST_X=|ADJUST_Y=]   printed lines toward +X/+Y)
@@ -97,6 +101,11 @@
 # zone's radius of the bowl's center skip the floor and may go down to its
 # min_z; every other move keeps the floor and the configured Z minimum.
 #
+# With a bed mesh in use the floor follows the plate where the mesh found it
+# lower (_dip): the mesh takes a first layer down there, and it is the same
+# distance over the plate. Never higher: a G-code Z at or over 0 already
+# clears a high spot.
+#
 # Klipper has no hook for an extra move check; this wraps the kinematics'
 # check_move (one more comparison per move).
 #
@@ -110,6 +119,10 @@ TOOLS = 4
 
 
 
+# How much one KILN_Z_OFFSET ALL=1 may move every height (mm), and how far
+# below a tool's height a dip in the bed mesh may let it down
+ALL_MAX = 0.5
+MESH_MAX = 0.5
 # Widest gap between two tools' cylinders KILN_ALIGN_RESULT accepts (mm)
 WIDTH_MATCH = 0.5
 def _here(toolhead, z):
@@ -436,6 +449,16 @@ class Creator5NozzleFloor:
         cx, cy, radius, low = self.zone
         return math.hypot(pos[0] - cx, pos[1] - cy) <= radius
 
+    def _dip(self, pos):
+        """How far the plate lies below Z homing's spot at pos, by the bed
+        mesh in use (0: none in use, or no lower): the nozzle meets it that
+        much later"""
+        mesh = self.printer.lookup_object('bed_mesh', None)
+        z_mesh = getattr(mesh, 'z_mesh', None)
+        if z_mesh is None:
+            return 0.
+        return min(max(-z_mesh.calc_z(pos[0], pos[1]), 0.), MESH_MAX)
+
     def _check_move(self, move):
         if self.z_homed():
             inside = False
@@ -448,7 +471,9 @@ class Creator5NozzleFloor:
                         "Move out of range: Z %.3f is below Z %.3f away from"
                         " the bowl" % (move.end_pos[2], low))
             floor = None if inside else self.floor()
-            if floor is not None and move.end_pos[2] < floor - 0.000001:
+            if (floor is not None and move.end_pos[2] < floor - 0.000001
+                    and move.end_pos[2] < floor - 0.000001
+                    - self._dip(move.end_pos)):
                 raise move.move_error(
                     "Move out of range: Z %.3f is below the floor %.3f with a"
                     " tool on the carriage (its nozzle sits that far below"
@@ -516,6 +541,9 @@ class Creator5NozzleFloor:
         save = gcmd.get_int('SAVE', 0, minval=0, maxval=1)
         if (set_v is not None) + (adjust is not None) + save > 1:
             raise gcmd.error("%s: one of SET=, ADJUST= or SAVE=1" % (name,))
+        if gcmd.get_int('ALL', 0, minval=0, maxval=1):
+            self._adjust_all(gcmd, name, adjust, set_v is not None or save)
+            return
         if set_v is None and adjust is None and not save:
             if gcmd.get('T', None) is not None:
                 raise gcmd.error("%s: T= with SET=, ADJUST= or SAVE=1"
@@ -558,6 +586,32 @@ class Creator5NozzleFloor:
         gcmd.respond_info("%s: T%d nozzle height Z %.3f saved%s" % (
             name, number, value, " (was %.3f)" % (old,)
             if old is not None else ""))
+
+    def _adjust_all(self, gcmd, name, adjust, other):
+        """The bed is higher or lower than Z homing says: every nozzle's
+        height by the same step. All checked before the first is saved"""
+        if adjust is None or other or gcmd.get('T', None) is not None:
+            raise gcmd.error("%s: ALL=1 takes ADJUST=<mm> alone (the bed's"
+                             " height, the same for every tool)" % (name,))
+        if abs(adjust) > ALL_MAX + 1e-9:
+            raise gcmd.error("%s: ALL=1 ADJUST=%.3f is more than %.1f mm,"
+                             " nothing saved: calibrate the nozzle heights"
+                             " again" % (name, adjust, ALL_MAX))
+        new = {n: o[2] + adjust for n, o in enumerate(self.offsets)
+               if o[2] is not None}
+        if not new:
+            raise gcmd.error("%s: no tool has a nozzle height yet" % (name,))
+        for n, z in new.items():
+            if not self.drop_ok(z):
+                raise gcmd.error("%s: T%d height Z %.3f outside %.1f..%.1f"
+                                 " mm, nothing saved" % (
+                                     name, n, z, self.min_drop,
+                                     self.max_drop))
+        for n, z in sorted(new.items()):
+            self.set_tool_offset(n, z=z, what=name)
+        gcmd.respond_info("%s: bed height, all tools by %+.3f mm: %s saved" % (
+            name, adjust, ", ".join("T%d %.3f" % v
+                                    for v in sorted(new.items()))))
 
     cmd_KILN_XY_OFFSET_help = ("Report, set or adjust each tool's X/Y offset"
                                " from T0")

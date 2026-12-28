@@ -23,36 +23,38 @@ run that heats each nozzle to wipe it; it was only on the Z offset page.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
- include/calibration_catalog.h                     |   6 +
- include/printer_discovery.h                       |   6 +
- include/ui_calibration_run_overlay.h              |   1 +
- include/ui_kiln_run_overlay.h                     |  22 ++++
- include/ui_overlay_pa_tuning.h                    |   2 +
- include/ui_panel_filament.h                       |   1 +
- include/ui_wizard_calibration.h                   |   2 +-
- src/calibration/calibration_run.cpp               |   2 +-
- src/printer/ams_backend_toolchanger.cpp           |  14 +++
- src/printer/calibration_catalog.cpp               |   4 +
- src/printer/calibration_catalog_inputs.cpp        |   3 +
- src/printer/printer_discovery_parse.cpp           |   4 +
- src/printer/toolchanger_addon.cpp                 |   4 +-
- src/ui/calibration/ui_calibration_hub_overlay.cpp |  47 ++++++-
- src/ui/calibration/ui_calibration_run_overlay.cpp |   5 +
- src/ui/calibration/ui_kiln_run_overlay.cpp        | 144 +++++++++++++++++++++-
- src/ui/calibration/ui_overlay_pa_tuning.cpp       |   5 +
- src/ui/controls/ui_panel_advanced.cpp             |   6 +
- src/ui/filament/ui_panel_filament.cpp             |  12 +-
- src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++-
- tests/unit/test_calibration_catalog.cpp           |   9 ++
- tests/unit/test_kiln_run_temperatures.cpp         |  24 ++++
- ui_xml/advanced_panel.xml                         |   6 +
- ui_xml/calibration_run_overlay.xml                |   6 +
- ui_xml/kiln_run_overlay.xml                       |   2 +-
- ui_xml/pa_tuning_overlay.xml                      |  18 ++-
- 26 files changed, 391 insertions(+), 19 deletions(-)
+ include/calibration_catalog.h                      |   6 +
+ include/printer_discovery.h                        |   6 +
+ include/ui_calibration_run_overlay.h               |   1 +
+ include/ui_kiln_run_overlay.h                      |  22 ++++
+ include/ui_overlay_pa_tuning.h                     |   2 +
+ include/ui_panel_filament.h                        |   1 +
+ include/ui_wizard_calibration.h                    |   2 +-
+ src/calibration/calibration_run.cpp                |   2 +-
+ src/printer/ams_backend_toolchanger.cpp            |  14 ++
+ src/printer/calibration_catalog.cpp                |   4 +
+ src/printer/calibration_catalog_inputs.cpp         |   3 +
+ src/printer/printer_discovery_parse.cpp            |   4 +
+ src/printer/toolchanger_addon.cpp                  |   4 +-
+ src/ui/calibration/ui_calibration_hub_overlay.cpp  |  47 ++++++-
+ src/ui/calibration/ui_calibration_run_overlay.cpp  |   5 +
+ src/ui/calibration/ui_kiln_run_overlay.cpp         | 144 ++++++++++++++++++++-
+ src/ui/calibration/ui_overlay_pa_tuning.cpp        |   5 +
+ .../calibration/ui_panel_calibration_zoffset.cpp   |   9 +-
+ src/ui/controls/ui_panel_advanced.cpp              |   6 +
+ src/ui/filament/ui_panel_filament.cpp              |  12 +-
+ src/ui/wizard/ui_wizard_calibration.cpp            |  55 +++++++-
+ tests/unit/test_calibration_catalog.cpp            |   9 ++
+ tests/unit/test_kiln_run_temperatures.cpp          |  24 ++++
+ ui_xml/advanced_panel.xml                          |   6 +
+ ui_xml/calibration_run_overlay.xml                 |   6 +
+ ui_xml/calibration_zoffset_panel.xml               |  19 ++-
+ ui_xml/kiln_run_overlay.xml                        |   2 +-
+ ui_xml/pa_tuning_overlay.xml                       |  18 ++-
+ 28 files changed, 413 insertions(+), 25 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
-index 5d768f8..dd47b67 100644
+index e1a17d9..eed68cf 100644
 --- a/include/calibration_catalog.h
 +++ b/include/calibration_catalog.h
 @@ -82,6 +82,8 @@ struct StepInfo {
@@ -64,8 +66,8 @@ index 5d768f8..dd47b67 100644
      PrereqSet prereqs = kPrereqNone;
      /// Position in the fixed run order; lower runs first.
      int order = 0;
-@@ -122,6 +124,10 @@ struct CatalogInputs {
-     bool tool_change_sets_z_offset = false;
+@@ -117,6 +119,10 @@ struct CatalogInputs {
+     bool z_offset_reapplied_per_head = false;
      /// The tool offset calibration also sets the reference tool's Z.
      bool hide_manual_z_calibration = false;
 +    /// Kiln's Creator 5: the paper test is by hand, one toolhead at a time, and
@@ -263,10 +265,10 @@ index 868ff46..59d48c1 100644
          req.prompt_text =
              docked.size() == 1
 diff --git a/src/printer/calibration_catalog.cpp b/src/printer/calibration_catalog.cpp
-index 9aa852c..1a1f7d3 100644
+index 85cca7c..b09d769 100644
 --- a/src/printer/calibration_catalog.cpp
 +++ b/src/printer/calibration_catalog.cpp
-@@ -241,6 +241,10 @@ std::vector<StepInfo> applicable_steps(const CatalogInputs& in) {
+@@ -240,6 +240,10 @@ std::vector<StepInfo> applicable_steps(const CatalogInputs& in) {
                  s.tier = tier;
              }
          }
@@ -278,12 +280,12 @@ index 9aa852c..1a1f7d3 100644
              // Tuning that works needs no new run; only a heater with none does.
              if (heaters_all_tuned(in)) {
 diff --git a/src/printer/calibration_catalog_inputs.cpp b/src/printer/calibration_catalog_inputs.cpp
-index 5192f67..04832f1 100644
+index 8008583..80137c4 100644
 --- a/src/printer/calibration_catalog_inputs.cpp
 +++ b/src/printer/calibration_catalog_inputs.cpp
-@@ -74,6 +74,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
+@@ -73,6 +73,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
+     in.z_offset_reapplied_per_head =
          profile.z_offset_reapplied_per_head() && !profile.head_offset_reported();
-     in.tool_change_sets_z_offset = profile.head_offset_reported();
      in.z_strategy = profile.z_offset_calibration_strategy();
 +#if defined(HELIX_KILN_CREATOR5)
 +    in.z_offset_per_tool = state.get_discovery().has_macro("KILN_NOZZLE_BOWL");
@@ -724,6 +726,33 @@ index 71eff7b..62b950b 100644
      if (stage_ == SETUP) {
          // Direct drive or Bowden is a fact of the printer: only an unknown one is asked for it
          const std::string drive =
+diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+index 905dec7..02e0759 100644
+--- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+@@ -1569,8 +1569,9 @@ void ZOffsetCalibrationPanel::refresh_kiln_tool(bool reset) {
+     set_readout(kiln_next_text_subject_, next.c_str());
+     const auto heights = kiln_heights_ ? kiln_heights_->of(kiln_tool_number()) : std::nullopt;
+     const std::string saved =
+-        heights ? fmt::format(fmt::runtime(lv_tr("Saved offset: {:+.3f} mm")), heights->second)
+-                : std::string(lv_tr("Saved offset: reading…"));
++        heights ? fmt::format(fmt::runtime(lv_tr("Nozzle height, only {}: {:.3f} mm")),
++                              label(kiln_tool_index_), heights->first + heights->second)
++                : std::string(lv_tr("Nozzle height: reading…"));
+     set_readout(kiln_saved_text_subject_, saved.c_str());
+     lv_subject_set_int(&kiln_tools_subject_, count);
+ }
+@@ -1720,8 +1721,8 @@ void ZOffsetCalibrationPanel::on_calibration_result(bool success, const std::str
+         const auto heights =
+             kiln_paper() && kiln_heights_ ? kiln_heights_->of(kiln_run_tool_) : std::nullopt;
+         const std::string accepted =
+-            heights ? fmt::format(fmt::runtime(lv_tr("Saved offset for T{}: {:+.3f} mm")),
+-                                  kiln_run_tool_, final_offset_ - heights->first)
++            heights ? fmt::format(fmt::runtime(lv_tr("Nozzle height saved, only T{}: {:.3f} mm")),
++                                  kiln_run_tool_, final_offset_)
+                     : fmt::format(lv_tr("Accepted Z Position: {:.3f}"), final_offset_);
+         set_readout(final_text_subject_, accepted.c_str());
+         if (heights) {
 diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
 index 571b086..413a36d 100644
 --- a/src/ui/controls/ui_panel_advanced.cpp
@@ -875,7 +904,7 @@ index 64f067d..3a0e012 100644
           }},
      });
 diff --git a/tests/unit/test_calibration_catalog.cpp b/tests/unit/test_calibration_catalog.cpp
-index 74e568b..e038ece 100644
+index ffbb0ad..87e8665 100644
 --- a/tests/unit/test_calibration_catalog.cpp
 +++ b/tests/unit/test_calibration_catalog.cpp
 @@ -6,6 +6,7 @@
@@ -886,7 +915,7 @@ index 74e568b..e038ece 100644
  #include <fstream>
  #include <sstream>
  #include <string>
-@@ -490,6 +491,14 @@ TEST_CASE("the Calibration screen lists its tiles in the catalog's run order",
+@@ -486,6 +487,14 @@ TEST_CASE("the Calibration screen lists its tiles in the catalog's run order",
          const size_t open = step + 7;
          tiles.push_back(xml.substr(open, xml.find('"', open) - open));
      }
@@ -965,6 +994,49 @@ index 9a4c912..43380b4 100644
          <text_small name="cal_run_error_text"
                      width="100%" bind_text="cal_run_error" long_mode="wrap" style_text_font="#cal_font_detail"
                      style_text_color="#danger">
+diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_panel.xml
+index 87fae32..506fdf0 100644
+--- a/ui_xml/calibration_zoffset_panel.xml
++++ b/ui_xml/calibration_zoffset_panel.xml
+@@ -189,7 +189,7 @@
+                   style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
+             <text_body width="100%" text="Option 1: Paper test"/>
+             <text_small width="100%" long_mode="wrap"
+-                        text="One nozzle at a time, over the plate, until a sheet of paper drags lightly."
++                        text="Nozzle height of one toolhead; the others stay as they are. Until a sheet of paper drags lightly."
+                         style_text_color="#text_muted"/>
+           </lv_obj>
+           <ui_button name="btn_kiln_paper" width="150" text="Start">
+@@ -204,13 +204,28 @@
+                   style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
+             <text_body width="100%" text="Option 2: Alignment bowl"/>
+             <text_small width="100%" long_mode="wrap"
+-                        text="All the nozzles by themselves, on the sensor under the build plate. The plate comes off."
++                        text="Nozzle height of every toolhead, measured one by one on the sensor under the build plate. The plate comes off."
+                         style_text_color="#text_muted"/>
+           </lv_obj>
+           <ui_button name="btn_kiln_bowl" width="150" text="Start">
+             <event_cb trigger="clicked" callback="on_zoffset_kiln_bowl"/>
+           </ui_button>
+         </lv_obj>
++        <lv_obj name="zo_kiln_bed_height"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xxs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Every toolhead too high or too low?"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="Then the bed height is off. A test print finds it and moves all toolheads together."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_bed_height" width="150" text="Test print" variant="secondary">
++            <event_cb trigger="clicked" callback="on_first_layer_coach_clicked"/>
++          </ui_button>
++        </lv_obj>
+       </lv_obj>
+       <!-- ================================================================== -->
+       <!-- STATE: PROBING (1) - Waiting for probe to complete -->
 diff --git a/ui_xml/kiln_run_overlay.xml b/ui_xml/kiln_run_overlay.xml
 index f4f84f9..716a382 100644
 --- a/ui_xml/kiln_run_overlay.xml

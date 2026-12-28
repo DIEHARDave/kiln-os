@@ -3068,12 +3068,13 @@ class AD5XSetup:
     def heat_and_wait(self, targets, progress=(0., 1.)):
         """Heaters {name: temp} on, wait within 1 C (abortable)"""
         self._heat_and_wait(dict(targets), tuple(progress))
-    def ask(self, title, text, buttons, prompt=None):
+    def ask(self, title, text, buttons, prompt=None, until=None):
         """Wait for one of buttons [(label, key[, style])]; returns the
         key. The status prompt is prompt (default: the step's name); the
         answer comes with ACTION=answer ANSWER=<key> (endpoint: answer),
         or ACTION=accept for a key "accept". No answer in user_timeout: a
-        command error."""
+        command error. until: called while waiting; what it returns, when
+        that is something, is the answer (the printer saw it itself)."""
         if isinstance(text, str):
             text = [text]
         keys, shown = [], []
@@ -3104,6 +3105,9 @@ class AD5XSetup:
                     raise self.printer.command_error(
                         "No answer for %.0f min: stopped" % (
                             self.user_timeout / 60.,))
+                seen = until() if until is not None else None
+                if seen:
+                    return seen
                 self._pause(.1)
             return self.answer
         finally:

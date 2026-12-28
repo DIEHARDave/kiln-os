@@ -1430,11 +1430,18 @@ the cylinders' X/Y correction (`tool_xy_offset_t<n>`) on top; the next save writ
 | `KILN_Z_OFFSET` | Each tool's nozzle height and where it came from |
 | `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's height (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
 | `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step (+ raises the nozzle off the plate) |
+| `KILN_Z_OFFSET ALL=1 ADJUST=<mm>` | The bed's height, for every tool: all known heights by the same step (at most 0.5 mm), all of them or none. What one nozzle has over another stays. The screen's first-layer coach saves its result this way; a new bowl measurement replaces it |
 | `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset (its height plus a babystep made during a print, the screen's Z adjust) as its height, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself. The live offset stays as it is |
 | `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
 | `KILN_XY_OFFSET` | Each tool's X/Y offset |
 | `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's X/Y (either axis alone keeps the other) |
 | `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
+
+**Bed height or nozzle height.** Every tool off by the same amount: the bed isn't where Z homing
+says, `ALL=1`. One tool off: that nozzle's height, the paper test for it or the bowl for all.
+
+The floor follows the plate down where the bed mesh in use found it lower, by at most 0.5 mm: the
+mesh takes the first layer down there too. It never rises above the tool's height.
 
 The live Z offset (`gcode_move.homing_origin`) holds the mounted tool's height, about 3 mm, plus
 whatever was adjusted. `printer.toolchanger.head_z_offset` is the height alone, so the

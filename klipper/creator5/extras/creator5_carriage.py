@@ -608,18 +608,37 @@ class Creator5Carriage:
             if key == "skip":
                 continue
             while self._tool_state(n) != "away":
-                if s.ask("T%d still reads docked" % (n,), [
-                        "The switch in T%d's dock says the tool is in it."
-                        " Nothing heats until it is out." % (n,)],
+                if s.ask("T%d is still in its dock" % (n,), [
+                        "The switch in the dock says so. Pull T%d straight"
+                        " toward you. Nothing heats until it is out."
+                        % (n,)],
                         [("It is out now", "again", "primary"),
                          ("Skip T%d" % (n,), "skip")]) == "skip":
                     self._mark(n, 'skip')
                     break
             else:
-                self._clean_in_hand(n)
-                self._mark(n, 'done')
-                cleaned.append(n)
+                if self._clean_in_hand(n):
+                    self._mark(n, 'done')
+                    cleaned.append(n)
+                else:
+                    self._mark(n, 'skip')
         return cleaned
+
+    def _back_in_dock(self, n):
+        """For ask's until: "docked" once tool n's dock has seen it for a
+        second (a hand can brush the switch)"""
+        tc = self.printer.lookup_object('creator5_toolchange')
+        reactor = self.printer.get_reactor()
+        since = []
+
+        def seen():
+            if tc.tool_state(n) != "docked":
+                del since[:]
+                return None
+            now = reactor.monotonic()
+            since.append(now)
+            return "docked" if now - since[0] >= 1. else None
+        return seen
 
     def _tool_state(self, n):
         # The switch may need a moment
@@ -632,13 +651,42 @@ class Creator5Carriage:
         return (mats.temp(n) if mats is not None else None) or self.clean_temp
 
     def _clean_in_hand(self, n):
+        """Tool n heated and wiped in the hand; False when it was given up.
+        Back in its dock while hot, its heater goes off at once"""
+        while True:
+            got = self._heat_and_wipe(n)
+            if got != "docked":
+                break
+            key = self.setup.ask("T%d is back in its dock" % (n,), [
+                "Its heater is off. Did you get the nozzle clean?"],
+                [("Yes, it is clean", "ok", "primary"),
+                 ("No, heat it again", "again"),
+                 ("Skip T%d" % (n,), "skip")])
+            if key != "again":
+                return key == "ok"
+            while self._tool_state(n) != "away":
+                if self.setup.ask("Take T%d off its dock" % (n,), [
+                        "Straight toward you. Nothing heats until it is"
+                        " out."],
+                        [("T%d is in my hand: heat it" % (n,), "again",
+                          "primary"),
+                         ("Skip T%d" % (n,), "skip")]) == "skip":
+                    return False
+        self._put_back(n)
+        return True
+
+    def _heat_and_wipe(self, n):
+        """"ok", or "docked" when the tool went back while it was hot"""
         s = self.setup
         temp = self._clean_at(n)
         heater = self.printer.lookup_object(self._hotends()[n])
         reactor = self.printer.get_reactor()
+        back = self._back_in_dock(n)
         try:
             s.run_gcode("KILN_TOOL_TEMP T=%d S=%.0f" % (n, temp))
             while True:
+                if back():
+                    return "docked"
                 now = heater.get_status(reactor.monotonic())['temperature']
                 if now >= temp - 5.:
                     break
@@ -646,18 +694,24 @@ class Creator5Carriage:
                          progress=max(0., min(1., (now - 20.) / (temp - 20.))),
                          action="heating")
                 s.pause(1.)
-            s.ask("Wipe T%d's nozzle now" % (n,), [
+            return s.ask("Wipe T%d's nozzle now" % (n,), [
                 "The nozzle is HOT (%.0f C). Wipe the tip and its sides with"
                 " the folded paper towel or cloth, or a brass brush, until the"
                 " metal shows clean all around. Keep your fingers off it." % (temp,)],
-                [("T%d is clean, heater off" % (n,), "ok", "primary")])
+                [("T%d is clean, heater off" % (n,), "ok", "primary")],
+                until=back)
         finally:
             self.printer.lookup_object('gcode').run_script(
                 "KILN_TOOL_TEMP T=%d S=0" % (n,))
+
+    def _put_back(self, n):
+        s = self.setup
         while s.ask("Put T%d back" % (n,), [
                 "Its heater is off, but the nozzle is still hot. Push T%d"
-                " straight back onto its dock until it sits flush." % (n,)],
-                [("T%d is in its dock" % (n,), "ok", "primary")]) \
+                " straight back onto its dock until it sits flush. This page"
+                " goes on when the dock feels it." % (n,)],
+                [("T%d is in its dock" % (n,), "ok", "primary")],
+                until=self._back_in_dock(n)) \
                 and self._tool_state(n) != "docked":
             s.status("T%d's dock doesn't see it yet" % (n,))
 

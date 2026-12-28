@@ -46,7 +46,7 @@ class World:
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
                  mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
-                 stuck=False, homed="", xy=None):
+                 stuck=False, homed="", xy=None, back_in=()):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
         w = self
@@ -59,6 +59,7 @@ class World:
                       tool_state=self.tool_state,
                       get_status=lambda e: {'enabled': True})
         self.stuck, self.hot = stuck, None
+        self.back_in, self.docked_now, self.now = list(back_in), False, 0.
         kin = Obj(clear_homing_state=lambda a: setattr(w, 'cleared', a))
 
         self.temps = [180., 180., 20., 20.]
@@ -97,6 +98,8 @@ class World:
             self.objects[name] = cooling
 
     def tool_state(self, n):
+        if self.docked_now:
+            return "docked"
         # out of its dock from the first question about it to "Put it back"
         asked = [x for x in self.log if "T%d" % n in x and x[0] == "?"]
         out = asked and "Put" not in asked[-1] and "any" not in asked[-1]
@@ -106,7 +109,7 @@ class World:
         return self.objects.get(name, default)
 
     def get_reactor(self):
-        return Obj(monotonic=lambda: 0.)
+        return Obj(monotonic=lambda: self.now)
 
     def register_event_handler(self, event, cb):
         self.connect = cb
@@ -132,8 +135,18 @@ class World:
         if self.fail and self.fail in script:
             raise CommandError("failed: " + script)
 
-    def ask(self, title, text, buttons):
+    def ask(self, title, text, buttons, until=None):
         self.log.append("? " + title)
+        if until is not None and self.back_in and self.back_in[0] in title:
+            self.back_in.pop(0)
+            self.docked_now = True      # the hand put it back
+            for i in range(40):
+                self.now += .1
+                got = until()
+                if got:
+                    self.docked_now = False
+                    return got
+            raise AssertionError("the dock was not noticed")
         for key, answer in self.answers.items():
             if key in title:
                 if isinstance(answer, list):
@@ -427,10 +440,31 @@ check("cleaning: T0 and T1 heated in the hand and turned off, nothing moves",
 check("the heater goes off before the tool goes back",
       at(w, "T=0 S=0") < at(w, "Put T0 back"))
 w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end",
-                        "still reads docked": "skip"}, stuck=True, **CLEAN)
+                        "still in its dock": "skip"}, stuck=True, **CLEAN)
 check("a tool still in its dock is not heated", err is None
-      and at(w, "still reads docked") < 99
+      and at(w, "still in its dock") < 99
       and not any("TOOL_TEMP" in x for x in w.log))
+w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end",
+                        "back in its dock": "ok"},
+               back_in=["Wipe T0"], **CLEAN)
+check("put back while hot: the heater goes off before the question (%s)"
+      % (w.done,), err is None and "T0 cleaned" in w.done and not w.hot
+      and at(w, "T=0 S=0") < at(w, "? T0 is back in its dock")
+      and at(w, "? Put T0 back") == 10 ** 6)
+w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end",
+                        "back in its dock": "skip"},
+               back_in=["Wipe T0"], **CLEAN)
+check("... and not clean: not counted (%s)" % (w.done,),
+      err is None and "no nozzle cleaned" in w.done and not w.hot)
+w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end",
+                        "back in its dock": "again"},
+               back_in=["Wipe T0"], **CLEAN)
+check("... heated again", err is None and "T0 cleaned" in w.done
+      and sum("T=0 S=250" in x for x in w.log) == 2 and not w.hot)
+w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end"},
+               back_in=["Put T0 back"], **CLEAN)
+check("back in its dock: the page goes on by itself", err is None
+      and "T0 cleaned" in w.done)
 w, m, err = go(answers={"Wipe T0": "abort"}, **CLEAN)
 check("aborted with a hot nozzle: its heater is turned off",
       err and w.log[-1] == "KILN_TOOL_TEMP T=0 S=0")

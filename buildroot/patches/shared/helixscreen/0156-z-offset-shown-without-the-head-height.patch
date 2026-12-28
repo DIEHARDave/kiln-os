@@ -10,48 +10,28 @@ live offset less it: 0.000 after a pickup, what was adjusted after that, from
 the screen or the console.
 
 There an adjustment always goes out relative (Z_ADJUST=), so a base that a
-tool change has just replaced cannot send another head's height; the hint says
-that a tool change resets it instead of "auto-saved by firmware"; and the
-first-layer coach is not offered, since it ends in an absolute offset without
-the head's height. Kiln's own paper test stays. A printer that does not report
-the height is unchanged.
+tool change has just replaced cannot send another head's height, and the
+hint says that a tool change resets it instead of "auto-saved by firmware".
+Kiln's own paper test stays. A printer that does not report the height is
+unchanged.
 
 Upstream-Status: Pending
 ---
- include/calibration_catalog.h              |  5 +++
  include/printer_motion_state.h             |  9 +++++
  include/printer_profile_state.h            | 21 +++++++++--
  include/z_offset_utils.h                   |  7 ++++
  src/api/moonraker_discovery_sequence.cpp   |  2 +-
- src/printer/calibration_catalog.cpp        |  3 +-
- src/printer/calibration_catalog_inputs.cpp |  4 ++-
+ src/printer/calibration_catalog_inputs.cpp |  3 +-
  src/printer/printer_motion_state.cpp       | 18 ++++++++++
  src/printer/printer_profile_state.cpp      | 25 +++++++++++--
  src/printer/printer_state.cpp              |  3 ++
  src/ui/calibration/z_offset_utils.cpp      |  8 +++++
  src/ui/controls/ui_panel_controls.cpp      |  6 ++--
  src/ui/panel_widgets/z_offset_widget.cpp   | 12 ++++---
- tests/unit/test_calibration_catalog.cpp    |  4 +++
  tests/unit/test_printer_profile_state.cpp  | 12 +++++++
  tests/unit/test_z_offset_adjust.cpp        | 56 ++++++++++++++++++++++++++++++
- 16 files changed, 180 insertions(+), 15 deletions(-)
+ 13 files changed, 168 insertions(+), 14 deletions(-)
 
-diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
-index e1a17d9..5d768f8 100644
---- a/include/calibration_catalog.h
-+++ b/include/calibration_catalog.h
-@@ -115,6 +115,11 @@ struct CatalogInputs {
-     /// offset step only with the firmware_managed strategy, whose result is an
-     /// absolute SET_GCODE_OFFSET (PrinterProfileState::z_offset_cal_refused()).
-     bool z_offset_reapplied_per_head = false;
-+    /// The tool change sets the whole Z offset at every pickup and the screen
-+    /// saves none (PrinterProfileState::head_offset_reported()): the first-layer
-+    /// coach's result would be gone with the next tool, and its file ends in an
-+    /// absolute offset without the head's height.
-+    bool tool_change_sets_z_offset = false;
-     /// The tool offset calibration also sets the reference tool's Z.
-     bool hide_manual_z_calibration = false;
-     /// Value-initialized: PROBE_CALIBRATE.
 diff --git a/include/printer_motion_state.h b/include/printer_motion_state.h
 index daaa1ac..2499c92 100644
 --- a/include/printer_motion_state.h
@@ -173,33 +153,17 @@ index 4b1fb33..c63c231 100644
          static const json tool_fields =
              json::array({"active", "mounted", "detect_state", "gcode_x_offset", "gcode_y_offset",
                           "gcode_z_offset", "extruder", "fan"});
-diff --git a/src/printer/calibration_catalog.cpp b/src/printer/calibration_catalog.cpp
-index 85cca7c..9aa852c 100644
---- a/src/printer/calibration_catalog.cpp
-+++ b/src/printer/calibration_catalog.cpp
-@@ -100,8 +100,9 @@ bool applies(const StepRow& row, const CatalogInputs& in) {
-                !(in.has_tool_offset_cal && in.hide_manual_z_calibration);
-     case StepKind::Heaters:
-     case StepKind::PressureAdvanceTuning:
--    case StepKind::FirstLayerCoach:
-         return true;
-+    case StepKind::FirstLayerCoach:
-+        return !in.tool_change_sets_z_offset;
-     case StepKind::BedMesh:
-         return in.has_bed_mesh;
-     case StepKind::InputShaper:
 diff --git a/src/printer/calibration_catalog_inputs.cpp b/src/printer/calibration_catalog_inputs.cpp
-index 43695a1..5192f67 100644
+index 43695a1..8008583 100644
 --- a/src/printer/calibration_catalog_inputs.cpp
 +++ b/src/printer/calibration_catalog_inputs.cpp
-@@ -70,7 +70,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
+@@ -70,7 +70,8 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
          in.has_tip_forming_tuning = ams->as<ITipForming>() != nullptr;
      }
  #endif
 -    in.z_offset_reapplied_per_head = profile.z_offset_reapplied_per_head();
 +    in.z_offset_reapplied_per_head =
 +        profile.z_offset_reapplied_per_head() && !profile.head_offset_reported();
-+    in.tool_change_sets_z_offset = profile.head_offset_reported();
      in.z_strategy = profile.z_offset_calibration_strategy();
      in.scanning_probe = z_probe_scans();
      if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
@@ -399,21 +363,6 @@ index 2240cfc..f1b3d25 100644
          // Travel is bounded from where a run of steps began: with nothing pending the
          // next step begins a new run.
          if (live.readings.pending_delta_microns == 0)
-diff --git a/tests/unit/test_calibration_catalog.cpp b/tests/unit/test_calibration_catalog.cpp
-index ffbb0ad..74e568b 100644
---- a/tests/unit/test_calibration_catalog.cpp
-+++ b/tests/unit/test_calibration_catalog.cpp
-@@ -60,6 +60,10 @@ TEST_CASE("a printer with no calibration hardware still offers its heaters and p
-           "[calibration_catalog]") {
-     CHECK(ids(applicable_steps(CatalogInputs{})) ==
-           std::vector<std::string>{"heaters", "pa_tuning", "first_layer_coach"});
-+    // Every pickup sets the offset anew there: the coach's result would be lost.
-+    CatalogInputs changer;
-+    changer.tool_change_sets_z_offset = true;
-+    CHECK(ids(applicable_steps(changer)) == std::vector<std::string>{"heaters", "pa_tuning"});
- }
- 
- TEST_CASE("the Z offset step is offered for a probe or an endstop strategy, not firmware-managed",
 diff --git a/tests/unit/test_printer_profile_state.cpp b/tests/unit/test_printer_profile_state.cpp
 index 0396517..3ed5964 100644
 --- a/tests/unit/test_printer_profile_state.cpp
