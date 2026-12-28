@@ -442,6 +442,56 @@ run(p, 'SET_PSU_FAN', TEST=5)
 check("SET_PSU_FAN TEST=5: runs at the saved 40 % with nothing on",
       go(2) == 40)
 
+# --- The board's fan: faster on a hot board ----------------------------------
+def warm(saved=None, sensor=True, **opts):
+    fan, chip = ControllerFan(idle_timeout=5), {'temperature': 40.}
+    objects = {'controller_fan board_fan': fan}
+    if sensor:
+        objects['temperature_sensor mainboard'] = types.SimpleNamespace(
+            get_status=lambda et: dict(chip))
+    p = Printer(saved, objects)
+    o = {'min_speed': 40., 'default_speed': 40.,
+         'temperature_sensor': 'mainboard'}
+    o.update(opts)
+    f = kiln_board_fan.KilnBoardFan(Config(p, o))
+    p.connect()
+    p.handlers['klippy:ready']()
+
+    def go(temp, on=True, seconds=3):
+        chip['temperature'], fan.active = temp, on
+        p.reactor.advance(seconds, [fan])
+        return round(fan.speed * 100.)
+    return p, f, go
+
+
+p, f, go = warm()
+got = [go(t) for t in (0., 40., 54.4, 54.5, 56., 58., 60., 64.9, 65., 90.)]
+check("board fan by temperature: the setting, then the ramp to 100 %% at 65 C"
+      " (%s)" % (got,), got == [40, 40, 40, 40, 40, 53, 67, 99, 100, 100])
+check("  ... and back down as it cools", go(50.) == 40)
+check("  ... status has the temperature and the speed now (%s)"
+      % (f.get_status(0),), f.get_status(0)['temperature'] == 50.
+      and f.get_status(0)['running'] == 40.
+      and 'watts' not in f.get_status(0))
+check("  ... the setting itself doesn't move", go(65.) == 100
+      and f.speed == 40. and not p.saves)
+check("  ... motors off on a hot board: the ramp's speed, then off",
+      go(65., on=False, seconds=3) == 100
+      and go(65., on=False, seconds=8) == 0)
+run(p, 'SET_BOARD_FAN', SPEED=80)
+check("  ... a higher setting stays the least", go(60.) == 80
+      and go(65.) == 100)
+try:
+    warm(sensor=False)
+    check("  ... a missing sensor is a config error", False)
+except ConfigError as e:
+    check("  ... a missing sensor is a config error (%s)" % (e,), True)
+try:
+    warm(full_temp=50.)
+    check("  ... full_temp below ramp_temp refused", False)
+except ConfigError:
+    check("  ... full_temp below ramp_temp refused", True)
+
 
 # --- The modules that travel --------------------------------------------------
 extras = types.ModuleType("extras")

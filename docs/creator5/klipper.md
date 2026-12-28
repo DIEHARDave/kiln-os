@@ -136,12 +136,12 @@ an ordinary shutdown. While the main board runs stock firmware the config theref
 - Stock's raw ADC readings dressed as thermistors (`extruder_servo_value`,
   `adc_current_value`, `motor_value`) are left out on every board: they are not
   temperatures and would shut Klipper down out of range.
-- **No MCU die temperatures yet.** The stock toolhead firmware's `ADC_TEMPERATURE` reads full
+- **MCU die temperatures: the main board's only.** The stock toolhead firmware's `ADC_TEMPERATURE` reads full
   scale and the stock heater board firmware rejects the pin (bench, 2026-12-10), so neither
   can report one. The main board's GD32H7 sensor works with host patch 0012
   (`temperature_mcu`, factory calibration words; it read 39 C idle with the board fan on on
-  Kiln's main board firmware). Its range check is the out-of-range case that hangs the stock
-  main board, so it goes in with Kiln's own main board firmware, not here.
+  Kiln's main board firmware) and is `[temperature_sensor mainboard]` in `creator5.cfg`. On the
+  stock main board firmware leave it out: an out-of-range reading hangs that board.
 
 These limits go away only with main board firmware that shuts down on a bad reading, runs a
 watchdog and switches the motor drive off on shutdown and on a fault (Kiln's own GD32 build,
@@ -916,9 +916,9 @@ used: the default instead):
   | `heater_board_fan` (PE14) | the power supply | any motor is powered or any heater has a target, then 60 s | `SET_PSU_FAN SPEED=<%>`, 30 to 100 | 30 | `psu_fan_speed` |
 
   The defaults, which are also the least, are OpenCreator's; stock runs both at 100 % or off.
-  The board fan's speed is fixed: Kiln has no main board temperature, by which OpenCreator speeds
-  it up on a hot board (30 % from 54.5 C to 100 % at 65 C). The power supply fan speeds up by
-  itself with the 24 V load, the setting its least: about 45 W a hotend at full power and 30 W for
+  The board fan speeds up by itself with the main board chip's temperature, the setting its
+  least: 30 % from 54.5 C to 100 % at 65 C, OpenCreator's. That chip sits beside the motor
+  drivers and reads lower than they are. The power supply fan speeds up by itself with the 24 V load, the setting its least: about 45 W a hotend at full power and 30 W for
   the motors, 100 % at 120 W, and at least 50 % while a hotend has a target. After the load it runs
   on at the speed it had, 80 % at most. The bed's heater is on mains and doesn't count.
   Klipper's `controller_fan`s still decide when the fans run; the module sets their `fan_speed` and
