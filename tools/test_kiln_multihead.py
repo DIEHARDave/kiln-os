@@ -2,8 +2,9 @@
 """kiln_multihead_change, _align and _offsets (klipper/common/extras) with a
 printer that is not the Creator 5: the U1 starting points in docs/multihead
 on a simulated U1-like machine (docks along X, heads latched by a slide, an
-extruder and a contact per head). The Creator 5's own tests cover the shared
-code with its docks and grip motor.
+extruder and a contact per head), and with printers that have one to four
+carriages. The Creator 5's own tests cover the shared code with its docks and
+grip motor.
 
 usage: python3 tools/test_kiln_multihead.py
 """
@@ -11,6 +12,7 @@ import importlib
 import logging
 import math
 import os
+import random
 import sys
 import types
 
@@ -22,12 +24,14 @@ sys.modules["extras"] = extras
 tc = importlib.import_module("extras.u1_toolchange")
 ta = importlib.import_module("extras.u1_tool_align")
 mo = importlib.import_module("extras.kiln_multihead_offsets")
+mc = importlib.import_module("extras.kiln_multihead_change")
 logging.disable(logging.CRITICAL)
 fails = 0
 DOCK_X = [35., 102.7, 170.2, 237.7]
 SLIDE = [1, -1, -1, -1]
 CHANGE = {'enable': True, 'dry_run': False,
-          'dock_x': "35, 102.7, 170.2, 237.7", 'dock_y': 332.2, 'slide': "1, -1, -1, -1",
+          'dock_x': "35, 102.7, 170.2, 237.7", 'dock_y': 332.2,
+          'slide': "1, -1, -1, -1",
           'seated_buttons': "seated_t0, seated_t1, seated_t2, seated_t3"}
 
 
@@ -100,6 +104,7 @@ class Touch:
 class Printer:
     """Printer, G-code, toolhead and the machine in one"""
     error = command_error = Err
+    NEVER = 9e9
 
     def __init__(self, on=-1, contacts_fail=0):
         self.pos, self.homed = [100., 100., 20., 0.], 'xyz'
@@ -307,6 +312,240 @@ p, mod = changer({'change_retries': 2}, contacts_fail=1)
 p.in_dock[3] = False
 err = run(p, "SELECT_TOOL", T="1")
 check("another head missing: no retry", err and p.contacts_fail == 0)
+
+# --- Several carriages
+class Carriages(Printer):
+    """Any number of carriages on one gantry: each parks past the end of X
+    while another works, heads dock at Y 300, a lock holds them"""
+    def __init__(self, layout, fixed=()):
+        Printer.__init__(self)
+        self.layout, self.fixed, self.working = layout, fixed, 0
+        self.hold = [c[0] if set(c) & set(fixed) else -1 for c in layout]
+        count = sum(len(c) for c in layout)
+        self.docked = [n not in fixed for n in range(count)]
+        self.xs = [self.park(c) for c in range(len(layout))]
+        self.xs[0], self.pos = 100., [100., 100., 20., 0.]
+        self.sensors, self.stuck = {}, False
+        for n in range(count):
+            self.objects['extruder%s' % (n or '',)] = self
+            self.sensors[n] = types.SimpleNamespace(
+                runout_helper=types.SimpleNamespace(sensor_enabled=True))
+            self.objects['filament_motion_sensor m%d' % n] = self.sensors[n]
+            for kind in ('dock', 'grip'):
+                self.objects['gcode_button %s_t%d' % (kind, n)] = (
+                    types.SimpleNamespace(get_status=lambda t, k=kind, n=n: {
+                        'state': 'PRESSED' if (
+                            self.docked[n] if k == 'dock' else n in self.hold)
+                        else 'RELEASED'}))
+
+    @staticmethod
+    def park(c):
+        return -20. - 5. * c
+
+    def manual_move(self, coord, speed):
+        old = list(self.pos)
+        self.pos = [o if v is None else v for o, v in zip(old, coord)] \
+            + old[len(coord):]
+        self.moves.append((tuple(self.pos[:3]), speed))
+        self.xs[self.working] = self.pos[0]
+        for c, x in enumerate(self.xs):
+            if c != self.working and x != self.park(c):
+                self.hit.append("carriage %d isn't parked" % (c,))
+        if max(old[1], self.pos[1]) > 250. and old[0] != self.pos[0]:
+            self.hit.append("sideways between the docks")
+        if old[1] < 300. <= self.pos[1]:
+            n = round((self.pos[0] - 40.) / 30.)
+            if (self.hold[self.working] == -1) != self.docked[n]:
+                self.hit.append("T%d's dock is %s" % (
+                    n, "taken" if self.docked[n] else "empty"))
+
+    def run_script_from_command(self, script):
+        self.ran.append(script)
+        words = dict(w.split('=') for w in script.split() if '=' in w)
+        if script.startswith("SAVE_GCODE_STATE"):
+            self.saved = list(self.pos)
+        elif script.startswith("RESTORE_GCODE") and words['MOVE'] == '1':
+            self.manual_move(self.saved[:3], 10.)
+        elif script.startswith("SET_DUAL_CARRIAGE"):
+            if not self.stuck:
+                self.working = int(words['CARRIAGE'])
+                self.pos[0] = self.xs[self.working]
+        elif script.startswith("LOCK") and self.pos[1] >= 300.:
+            n, on = round((self.pos[0] - 40.) / 30.), words['ON'] == '1'
+            if on and self.docked[n]:
+                if n not in self.layout[self.working]:
+                    self.hit.append("T%d isn't this carriage's" % (n,))
+                self.hold[self.working], self.docked[n] = n, False
+            elif not on and self.hold[self.working] == n:
+                self.hold[self.working], self.docked[n] = -1, True
+        elif script.startswith("SET_FILAMENT_SENSOR"):
+            self.sensors[int(words['SENSOR'][1:])].runout_helper \
+                .sensor_enabled = words['ENABLE'] == '1'
+
+
+def machine(layout, fixed=(), **options):
+    p = Carriages(layout, fixed)
+
+    class Change(mc.MultiheadChange):
+        NAME = "test_change"
+        TOOLS = sum(len(c) for c in layout)
+        CARRIAGES, FIXED = layout, fixed
+
+        def docks(self):
+            return [40. + 30. * n for n in range(self.tools)]
+
+        def in_lane(self, pos):
+            return pos[1] <= 250.
+
+        def lane_return(self, pos):
+            return pos[0], min(pos[1], 250.)
+
+        def active_carriage(self):
+            return p.working
+
+        def lane(self, there):
+            return [] if there else [('move', None, 250., None, 100.)]
+
+        def at_dock(self, x, on):
+            return [('move', x, 250., None, 100.),
+                    ('move', None, 300., None, 20.),
+                    ('gcode', "LOCK ON=" + on),
+                    ('move', None, 250., None, 20.)]
+
+        def drop_steps(self, docks, n, lane=False):
+            return (self.sensor_off(n) + self.lane(lane)
+                    + self.at_dock(docks[n], '0') + [('check', n, mc.DOCKED)])
+
+        def pick_steps(self, docks, n, released=False, lane=False):
+            return (self.lane(lane) + self.at_dock(docks[n], '1')
+                    + [('check', n, mc.CARRIAGE)] + self.activate_steps(n)
+                    + self.sensor_on(n))
+
+        def switch_steps(self, docks, old, new, lane=False):
+            return self.lane(lane) + [
+                ('move', p.park(old), None, None, 100.),
+                ('gcode', "SET_DUAL_CARRIAGE CARRIAGE=%d" % (new,))]
+
+    opts = {'enable': True, 'dry_run': False, 'motion_sensors': ", ".join(
+        "m%d" % n for n in range(Change.TOOLS))}
+    opts.update(options)
+    mod = Change(Config(p, opts))
+    for cb in p.handlers["klippy:connect"]:
+        cb()
+    mod.follow_carriage()
+    return p, mod
+
+
+M1D = ((0,), (1, 2, 3, 4, 5, 6))
+rng = random.Random(7)
+for name, layout, fixed in (
+        ("a fixed head and a changer (as the Sovol M1D)", M1D, (0,)),
+        ("three carriages with two heads each",
+         ((0, 1), (2, 3), (4, 5)), ()),
+        ("four carriages, no docks", ((0,), (1,), (2,), (3,)), (0, 1, 2, 3)),
+        ("changers and a fixed head, heads not in order",
+         ((5, 1, 3), (0,), (2, 4, 6, 7)), (0,)),
+        ("one carriage, given", ((0, 1, 2, 3),), ())):
+    p, mod = machine(layout, fixed)
+    count, bad = mod.tools, []
+    for i in range(400):
+        held, was = list(p.hold), p.working
+        use, y = held[was], rng.choice([40., 180., 250., 280.])
+        p.pos[:3] = [rng.uniform(0., 200.), y, rng.uniform(.2, 40.)]
+        p.xs[was], start, p.ran, p.moves = p.pos[0], list(p.pos), [], []
+        n, put = rng.randrange(count), rng.random() < .3
+        err = run(p, "UNSELECT_TOOL" if put else "SELECT_TOOL", T=str(n))
+        c = mod.carriage_of(n)
+        want = list(held)
+        if not put:
+            want[c], use, was = n, n, c
+        elif len(layout) == 1:
+            want[0] = use = -1      # T= is ignored: the head in use
+        elif n not in fixed and held[c] == n:
+            want[c] = -1
+            use = -1 if c == was else use
+        ok = (err is None and not p.hit and p.hold == want and p.working == was
+              and mod.tool_number() == mod.mounted() == use
+              and p.docked == [k not in want for k in range(count)]
+              and all(p.sensors[k].runout_helper.sensor_enabled == (k == use)
+                      for k in range(count)))
+        if p.moves:
+            # back where it was, or in the lane beside it
+            ok = ok and p.pos[:3] == [start[0], min(start[1], 250.), start[2]]
+        else:
+            ok = ok and p.hold == held
+        views = [p.objects['tool T%d' % k].get_status(0.)
+                 for k in range(count)]
+        ok = ok and [v['mounted'] for v in views] == [
+            k in want for k in range(count)] and [
+                v['active'] for v in views] == [k == use
+                                                for k in range(count)]
+        if not ok:
+            bad.append((i, n, put, err, list(p.hit), p.hold, want))
+            break
+    check("%s: 400 changes, nothing lost or in the way %s" % (name, bad),
+          not bad)
+
+p, mod = machine(M1D, (0,))
+run(p, "SELECT_TOOL", T="3")
+p.moves, p.ran = [], []
+err = run(p, "SELECT_TOOL", T="0")
+check("T3 to T0: only the carriages switch, T3 stays on (%s)" % (err,),
+      err is None and p.hold == [0, 3]
+      and max(m[0][1] for m in p.moves) <= 250.
+      and "ACTIVATE_EXTRUDER EXTRUDER=extruder" in p.ran
+      and not any(r.startswith("LOCK") for r in p.ran))
+run(p, "SELECT_TOOL", T="3")
+check("and back to T3 without its dock", p.hold == [0, 3]
+      and not any(r.startswith("LOCK") for r in p.ran))
+st = p.objects['toolchanger'].get_status(0.)
+check("the status names the carriages (%s, %s)" % (
+    st.get('carriage'), st.get('carriages')),
+      (st['carriage'], st['carriages']) == (1, [0, 3]))
+p.said = []
+run(p, "TOOLCHANGE_INFO")
+check("TOOLCHANGE_INFO too", "carriage 1 (active): T3" in p.said[-1])
+run(p, "SELECT_TOOL", T="0")
+p.moves = []
+err = run(p, "UNSELECT_TOOL")
+check("a fixed head isn't put back (%s)" % (err,),
+      err is None and not p.moves and "no dock" in p.said[-1])
+p.stuck = True
+err = run(p, "SELECT_TOOL", T="4")
+check("the carriage that didn't switch: stops, heaters off (%s)" % (err,),
+      err and "carriage 0 is active" in err and "TURN_OFF_HEATERS" in p.ran
+      and p.hold == [0, 3])
+p, mod = machine(M1D, (0,))
+p.hold[1], p.docked[2] = -1, False
+p.moves = []
+err = run(p, "SELECT_TOOL", T="2")
+check("a head that is nowhere: refused, nothing moves (%s)" % (err,),
+      err and not p.moves and mod.mounted() == -2)
+for what, layout, fixed in (("a head twice", ((0, 1), (1, 2)), ()),
+                            ("one missing", ((0,), (2,)), ()),
+                            ("a fixed head with others", ((0, 1), (2,)),
+                             (0,))):
+    try:
+        machine(layout, fixed)
+        ok = False
+    except Err:
+        ok = True
+    check("CARRIAGES with %s: refused" % (what,), ok)
+
+# Measuring reads the head in use, on whichever carriage it is
+p, mod = machine(M1D, (0,))
+align = object.__new__(ta.U1ToolAlign)
+align.printer = align.gcode = p
+for n in (0, 4, 0):
+    run(p, "SELECT_TOOL", T=str(n))
+    align.check_carriage("T%d" % n)
+try:
+    align.check_carriage("T4")
+    ok = False
+except Err:
+    ok = True
+check("TOOL_ALIGN_MEASURE T4 needs T4 in use, not only held", ok
+      and p.hold == [0, 4])
 
 # --- Measuring
 p = Printer()

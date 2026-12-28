@@ -1,6 +1,7 @@
 # Printers with several heads (tool changers)
 
-Some printers swap whole print heads: the Flashforge Creator 5, the Snapmaker U1. Kiln OS has
+Some printers swap whole print heads: the Flashforge Creator 5, the Snapmaker U1. Some have more
+than one carriage: the Sovol M1D has a fixed head and a second carriage that changes. Kiln OS has
 one copy of what they share, and a small module per printer for what they don't. This page is for
 someone adding such a printer. A starting point for the U1 is in this folder.
 
@@ -17,7 +18,7 @@ yet. The U1 files have never run on a U1.
 | [`kiln_multihead_align.py`](../../klipper/common/extras/kiln_multihead_align.py) | Measuring where each nozzle is: touch down, touch around a circle, fit it, check it, work out the offsets from T0, save them (`TOOL_ALIGN_*`) |
 | [`kiln_multihead_offsets.py`](../../klipper/common/extras/kiln_multihead_offsets.py) | Keeps each head's X, Y, Z (`tool_offset_t<n>` in `[save_variables]`) |
 | [`kiln_tools.py`](../../klipper/common/extras/kiln_tools.py) | Heating several hotends (`KILN_TOOL_TEMP`, idle temperatures, the limit on heating at once). It asks the change module which head is on |
-| [`test_kiln_multihead.py`](../../tools/test_kiln_multihead.py) | The shared code on a simulated U1-like machine |
+| [`test_kiln_multihead.py`](../../tools/test_kiln_multihead.py) | The shared code on a simulated U1-like machine, and on machines with one to four carriages |
 
 What a printer brings:
 
@@ -92,6 +93,45 @@ behind.
 
 A failed change stops where it is and turns the heaters off. Retrying is off until the owner sets
 `change_retries`, and only happens when `retry_steps` returns steps.
+
+## Several carriages
+
+A printer may have any number of carriages, each with its own heads. Say which:
+
+```python
+class M1dToolchange(MultiheadChange):
+    TOOLS = 7
+    CARRIAGES = ((0,), (1, 2, 3, 4, 5, 6))   # T0 alone, T1 to T6 on the changer
+    FIXED = (0,)                             # T0 has no dock
+```
+
+Without `CARRIAGES` all heads share one. A `FIXED` head is alone on its carriage and never leaves
+it: it needs no switches (`-` in `dock_buttons` and `grip_buttons`, the default).
+
+One carriage is **active**. Its head is the one **in use**: temperatures, the offset, the motion
+sensor and `mounted()` follow it. The other carriages keep the heads they hold, parked.
+
+`SELECT_TOOL T=<n>` then does only what is needed:
+
+1. If head n belongs to another carriage: `switch_steps`, and a check that the switch happened.
+2. If that carriage holds another head: put it back, pick n up. If it holds n already, nothing
+   goes to the docks.
+
+`UNSELECT_TOOL` puts back the head in use. `UNSELECT_TOOL T=<n>` puts back one that another carriage
+holds, and the head in use stays in use.
+
+A printer with several carriages also gives:
+
+| Method | Says |
+|---|---|
+| `active_carriage()` | Which carriage works now, as Klipper has it (its `dual_carriage` status) |
+| `switch_steps(docks, old, new, lane)` | Park carriage `old` with what it holds, make `new` the active one, end in the lane. This is where the printer keeps its carriages from meeting |
+
+`drop_steps` and `pick_steps` are always for the active carriage. `toolchanger`'s status then also has
+`carriage` (the active one) and `carriages` (the head each holds, -1 none). Measuring works on
+every carriage: each head must be the one in use, and the offsets are all from T0.
+
+No real printer with several carriages has run on this yet.
 
 ## What a printer's measuring module answers
 
