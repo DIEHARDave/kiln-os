@@ -46,7 +46,8 @@ class World:
 
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
                  mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
-                 stuck=False, homed="", xy=None, back_in=()):
+                 stuck=False, homed="", xy=None, back_in=(), hands=None,
+                 material=None):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
         w = self
@@ -59,6 +60,9 @@ class World:
                       tool_state=self.tool_state,
                       get_status=lambda e: {'enabled': True})
         self.stuck, self.hot = stuck, None
+        # hands: {title: what the user does then}, filament at the switches
+        self.hands, self.filament = hands or {}, [True] * 4
+        self.material = material
         self.back_in, self.docked_now, self.now = list(back_in), False, 0.
         kin = Obj(clear_homing_state=lambda a: setattr(w, 'cleared', a))
 
@@ -89,10 +93,17 @@ class World:
             'toolhead': Obj(get_kinematics=lambda: kin, get_status=lambda e: {
                 'homed_axes': homed}),
             'kiln_tool_offsets': Obj(run_manual=manual),
-            'kiln_materials': Obj(temp=lambda n: 250.),
+            'kiln_materials': Obj(
+                temp=lambda n: {'ABS': 260., 'PLA': 220.}.get(
+                    self.material, 250.),
+                status=lambda n: {'type': self.material}),
             'kiln_setup': self,
             'configfile': Obj(get_status=lambda e: {
                 'settings': {'idle_timeout': {'timeout': 600.}}})}
+        for n in range(4):
+            self.objects['filament_switch_sensor filament_t%d' % n] = Obj(
+                get_status=lambda e, n=n: {
+                    'filament_detected': self.filament[n]})
         self.steps = {}
         for name in ('extruder', 'extruder1', 'extruder2', 'extruder3'):
             self.objects[name] = cooling
@@ -124,6 +135,8 @@ class World:
 
     def run_gcode(self, script):
         self.log.append(script)
+        if script.startswith("KILN_SET_MATERIAL"):
+            self.material = script.split("TYPE=")[1].split()[0]
         if script == "TOOL_RECOVER" or "UNSELECT" in script:
             self.on = -1
         if script.startswith("KILN_TOOL_TEMP"):
@@ -137,6 +150,10 @@ class World:
 
     def ask(self, title, text, buttons, until=None):
         self.log.append("? " + title)
+        self.text = " ".join(text)
+        for key, do in self.hands.items():
+            if key in title:
+                do(self)
         if until is not None and self.back_in and self.back_in[0] in title:
             self.back_in.pop(0)
             self.docked_now = True      # the hand put it back
@@ -465,6 +482,62 @@ w, m, err = go(answers={"T0: clean": "heat", "T1: clean": "end"},
                back_in=["Put T0 back"], **CLEAN)
 check("back in its dock: the page goes on by itself", err is None
       and "T0 cleaned" in w.done)
+# --- A filament change, step by step ------------------------------------
+def fil(n, there):
+    return lambda w: w.filament.__setitem__(n, there)
+
+
+CHANGE = {"Take the old": fil(1, False), "Push the new": fil(1, True)}
+w, m, err = go(step="filament_change", params={'T': '1'}, material='ABS',
+               answers={"What goes": "PLA"}, hands=CHANGE)
+order = ["Take T1 off", "Take the old", "What goes into T1", "Push the new",
+         "Put T1 back", "Load T1", "LOAD_FILAMENT T=1 TEMP=260", "come out"]
+check("a change: off its dock, cut and out, the new one in, back, loaded"
+      " (%s, %s)" % (err, w.done), err is None
+      and [at(w, x) for x in order] == sorted(at(w, x) for x in order)
+      and at(w, "come out") < 10 ** 6 and w.done == "T1: PLA loaded")
+check("... purged at the hotter of the two (ABS out, PLA in)",
+      any("T=1 TEMP=260" in x for x in w.log))
+check("... the old spool's color and maker forgotten",
+      any("TYPE=PLA COLOR= TEMP= SPOOL_ID= VENDOR=" in x for x in w.log))
+check("... nothing heats or moves before the last question",
+      not any(x.startswith(("G28", "SELECT", "LOAD")) or "S=2" in x
+              for x in w.log[:at(w, "? Load T1")]))
+w, m, err = go(step="filament_change", params={}, material='PLA',
+               answers={"Which toolhead": "t3", "What goes": "PETG"},
+               hands={"Take the old": fil(3, False),
+                      "Push the new": fil(3, True)})
+check("no T=: asked which one", err is None and w.done == "T3: PETG loaded")
+w, m, err = go(step="filament_change", params={'T': '7'})
+check("T=7: refused (%s)" % (err,), err and "0 to 3" in err)
+w, m, err = go(step="filament_change", params={'T': '1'}, stuck=True,
+               hands={"still in its dock": lambda w: setattr(
+                   w, 'stuck', False), **CHANGE})
+check("\"in my hand\" while it is docked: asked again", err is None
+      and sum("still in its dock" in x for x in w.log) == 1)
+w, m, err = go(step="filament_change", params={'T': '1'}, answers={},
+               hands={"There is still": fil(1, False),
+                      "Push the new": fil(1, True)})
+check("the old one not out yet: said so", err is None
+      and at(w, "There is still filament in T1") < at(w, "What goes"))
+w, m, err = go(step="filament_change", params={'T': '1'},
+               hands={"Take the old": fil(1, False),
+                      "sees no filament": fil(1, True)})
+check("the new one not at the sensor: said so", err is None
+      and at(w, "sensor sees no filament") < at(w, "LOAD_FILAMENT"))
+w, m, err = go(step="filament_change", params={'T': '1'}, hands=CHANGE,
+               answers={"come out": ["more", "more", "ok"]})
+check("purge more, twice", err is None
+      and sum("PURGE_FILAMENT T=1" in x for x in w.log) == 2)
+w, m, err = go(step="filament_change", params={'T': '1'}, hands=CHANGE,
+               answers={"come out": ["none", "ok"]})
+check("nothing comes out: off its dock again, pushed in again, loaded again",
+      err is None and sum("LOAD_FILAMENT" in x for x in w.log) == 2
+      and sum("Push the new" in x for x in w.log) == 2)
+w, m, err = go(step="filament_change", params={'T': '1'}, hands={
+    "Take the old": lambda w: w.filament.__setitem__(1, False), **CHANGE},
+    back_in=["Take the old"])
+check("the page goes on by itself once the old one is out", err is None)
 w, m, err = go(answers={"Wipe T0": "abort"}, **CLEAN)
 check("aborted with a hot nozzle: its heater is turned off",
       err and w.log[-1] == "KILN_TOOL_TEMP T=0 S=0")

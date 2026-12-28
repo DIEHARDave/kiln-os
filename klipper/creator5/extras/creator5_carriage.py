@@ -82,6 +82,11 @@ INSPECT = (
     " nozzles don't have to be clean for this.",
     "Pull loose strands off by hand. The hotends are cold; don't push a"
     " tool's side lever in (it cuts the filament).")
+# KILN_CHANGE_FILAMENT: the kinds offered (a screen's page has room for four),
+# and mm for "Purge more"
+FILAMENTS = ("PLA", "PETG", "ABS", "TPU")
+PURGE_MORE = 30
+
 HANDS = (
     "The motors are off. Move the carriage slowly by hand, left and right,"
     " then front and back, but keep away from the tools on the right.",
@@ -155,6 +160,9 @@ class Creator5Carriage:
                 after=("carriage",), available=self._available, kiln=True)
             setup.register_step(
                 "nozzle_xy", "Nozzle X/Y", self._xy_step,
+                available=self._tool_changes, kiln=True, on_request=True)
+            setup.register_step(
+                "filament_change", "Change filament", self._change_step,
                 available=self._tool_changes, kiln=True, on_request=True)
 
     def _enabled(self, name):
@@ -624,6 +632,170 @@ class Creator5Carriage:
                     self._mark(n, 'skip')
         return cleaned
 
+    # A filament change (KILN_CHANGE_FILAMENT). The toolhead's side lever
+    # pressed halfway takes the drive gear off the filament, all the way it
+    # cuts it, below the gear (the printer's owner; Flashforge's wiki says the
+    # same). So the old one is cut and pulled out by hand, cold; the piece
+    # below the blade comes out ahead of the new one when that is loaded
+    def _change_step(self, params):
+        s = self.setup
+        self.plate_off = self.looking = False
+        self._mark(None, '')
+        n = self._which_tool(params.get('T'))
+        self._docked()
+        self._mark(n, 'now')
+        s.run_gcode("KILN_TOOL_TEMP T=%d S=0" % (n,))
+        s.run_gcode("M84")
+        mats = self.printer.lookup_object('kiln_materials', None)
+        old = self._clean_at(n)
+        self._take_off(n)
+        self._old_out(n)
+        self._material(n, mats)
+        temp = max(old, self._clean_at(n))
+        while True:
+            self._new_in(n)
+            self._put_back(n, "Push T%d straight back onto its dock until it"
+                              " sits flush, lever out. This page goes on when"
+                              " the dock feels it." % (n,))
+            s.ask("Load T%d" % (n,), [
+                "The printer homes, picks T%d up and heats it to %.0f C. Then"
+                " it pushes the new filament through the nozzle until the old"
+                " color is out." % (n, temp),
+                "Leave the build plate on, with nothing on it, and keep your"
+                " hands out."],
+                [("Load it", "ok", "primary")])
+            if self._load(n, temp):
+                break
+            self._docked()
+            s.run_gcode("M84")
+            self._take_off(n)
+        self._mark(n, 'done')
+        kind = mats.status(n)['type'] if mats is not None else None
+        said = "T%d: %s loaded" % (n, kind or "new filament")
+        s.result(said)
+        s.step_done(said)
+
+    def _which_tool(self, t):
+        """The tool named (T=), else asked"""
+        if t is not None:
+            t = str(t).strip().upper().lstrip('T')
+            if not t.isdigit() or int(t) >= TOOLS:
+                self.setup.step_failed("T= is a toolhead, 0 to %d"
+                                       % (TOOLS - 1,))
+            return int(t)
+        mats = self.printer.lookup_object('kiln_materials', None)
+        names = []
+        for n in range(TOOLS):
+            kind = mats.status(n)['type'] if mats is not None else None
+            names.append(("T%d%s" % (n, ": " + kind if kind else ""),
+                          "t%d" % (n,)))
+        return int(self.setup.ask("Which toolhead gets new filament?", [
+            "The others keep theirs."], names)[1:])
+
+    def _filament_in(self, n):
+        """Tool n's filament switch, up at the spool side"""
+        return bool(self._status('filament_switch_sensor filament_t%d'
+                                 % (n,))['filament_detected'])
+
+    def _take_off(self, n):
+        s, title = self.setup, "Take T%d off its dock" % (n,)
+        text = ("Pull it straight toward you, its cable and tube still on. The"
+                " motors are off: push the carriage aside first if it is in"
+                " the way. In the dock the tube bends too sharply for new"
+                " filament.")
+        while True:
+            s.ask(title, [text], [("T%d is in my hand" % (n,), "ok",
+                                   "primary")])
+            if self._tool_state(n) == "away":
+                return
+            title = "T%d is still in its dock" % (n,)
+            text = ("The switch in the dock says so. Pull T%d straight toward"
+                    " you." % (n,))
+
+    def _old_out(self, n):
+        """The old filament cut and pulled out; goes on by itself when its
+        switch, up at the spools, no longer sees it"""
+        s = self.setup
+        had = self._filament_in(n)
+        gone = []
+
+        def out():
+            if self._filament_in(n):
+                del gone[:]
+                return None
+            gone.append(self.printer.get_reactor().monotonic())
+            return "ok" if gone[-1] - gone[0] >= 1. else None
+        title, note = "Take the old filament out", []
+        if not had:
+            note = ["The sensor sees no filament for T%d. A piece may still"
+                    " be in the tube." % (n,)]
+        while True:
+            s.ask(title, note + [
+                "Press the lever on the toolhead's side all the way in: it"
+                " cuts the filament.",
+                "Then hold the lever halfway in, so that the gear lets go, and"
+                " pull the filament out of the tube at the spool side."],
+                [("It is out", "ok", "primary")],
+                until=out if had else None)
+            if not self._filament_in(n):
+                return
+            title = "There is still filament in T%d's tube" % (n,)
+            note = ["The sensor still sees it."]
+
+    def _material(self, n, mats):
+        if mats is None:
+            return
+        now = mats.status(n)['type']
+        kinds = [k for k in FILAMENTS]
+        if now and now not in kinds:
+            kinds[-1] = now
+        kind = self.setup.ask("What goes into T%d now?" % (n,), [
+            "It sets the temperature for loading. Another kind, or the color,"
+            " can be set on the Filament page later."],
+            [(k, k) + (("primary",) if k == now else ()) for k in kinds])
+        # A new spool: nothing known of the old one's color and maker
+        self.setup.run_gcode(
+            "KILN_SET_MATERIAL T=%d TYPE=%s COLOR= TEMP= SPOOL_ID= VENDOR="
+            " NAME= FILAMENT_ID= BED_TEMP=" % (n, kind))
+
+    def _new_in(self, n):
+        s = self.setup
+        title, note = "Push the new filament in", []
+        while True:
+            s.ask(title, note + [
+                "Cut its end at an angle. Hang the spool up and feed the end"
+                " into T%d's tube." % (n,),
+                "Hold the lever halfway in and push the filament until it"
+                " stops in the toolhead. Let go of the lever and tug: the gear"
+                " must hold it."],
+                [("The gear holds it", "ok", "primary")])
+            s.pause(1.5)
+            if self._filament_in(n):
+                return
+            title = "T%d's sensor sees no filament" % (n,)
+            note = ["Is it in T%d's tube, and not in another one?" % (n,)]
+
+    def _load(self, n, temp):
+        """Loaded and purged; False when nothing came out"""
+        s = self.setup
+        s.status("Loading T%d" % (n,), progress=.5, action="heating")
+        s.run_gcode("LOAD_FILAMENT T=%d TEMP=%.0f" % (n, temp))
+        while True:
+            key = s.ask("Does the new filament come out clean?", [
+                "Look at the end of the strand under the nozzle. It should"
+                " have only the new color.",
+                "Pull the strand off when it has cooled. The nozzle is still"
+                " hot: keep your fingers off it."],
+                [("Yes, it is clean", "ok", "primary"),
+                 ("Purge more", "more"),
+                 ("Nothing came", "none")])
+            if key == "more":
+                s.status("Purging T%d" % (n,), progress=.8, action="heating")
+                s.run_gcode("PURGE_FILAMENT T=%d TEMP=%.0f MM=%d"
+                            % (n, temp, PURGE_MORE))
+                continue
+            return key == "ok"
+
     def _back_in_dock(self, n):
         """For ask's until: "docked" once tool n's dock has seen it for a
         second (a hand can brush the switch)"""
@@ -704,10 +876,10 @@ class Creator5Carriage:
             self.printer.lookup_object('gcode').run_script(
                 "KILN_TOOL_TEMP T=%d S=0" % (n,))
 
-    def _put_back(self, n):
+    def _put_back(self, n, how=None):
         s = self.setup
         while s.ask("Put T%d back" % (n,), [
-                "Its heater is off, but the nozzle is still hot. Push T%d"
+                how or "Its heater is off, but the nozzle is still hot. Push T%d"
                 " straight back onto its dock until it sits flush. This page"
                 " goes on when the dock feels it." % (n,)],
                 [("T%d is in its dock" % (n,), "ok", "primary")],

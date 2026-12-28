@@ -1230,6 +1230,17 @@ extruder motor is the only filament motor): a console line and a screen dialog t
 pull it out of the tube by hand. Without a wiper set up (`NOZZLE_WIPER_SETUP`), a purged strand
 is pulled off by hand.
 
+**Changing filament, guided.** `KILN_CHANGE_FILAMENT [T=<n>]` (the Filament page's Change; the setup
+step `filament_change` in `creator5_carriage.py`) is the usual way, with the nozzle cold until the
+last step. The toolhead's side lever pressed halfway takes the drive gear off the filament, all
+the way it cuts it, below the gear. So: the toolhead off its dock (docked, the tube bends too
+sharply to feed), the old filament cut and pulled out at the spool side (the page goes on when
+`filament_t<n>` no longer sees it), the new material, the new filament pushed in with the lever
+held halfway until it stops, the toolhead back in its dock, then `LOAD_FILAMENT` at the hotter
+of the two materials' temperatures: the piece left below the blade comes out ahead of the new
+filament. "Purge more" is 30 mm; "Nothing came" goes back to taking the toolhead off. Not while
+a print runs or is paused.
+
 **Materials.** `[kiln_materials]` (print.cfg, `klipper/common/extras/kiln_materials.py`) keeps
 each tool's material as the AD5X keeps its IFS slots', with the same helpers: `KILN_SET_MATERIAL
 T=<n> TYPE= COLOR= TEMP= SPOOL_ID= VENDOR= NAME= FILAMENT_ID= BED_TEMP=` (absent keeps, empty
