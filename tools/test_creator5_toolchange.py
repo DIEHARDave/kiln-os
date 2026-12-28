@@ -1483,17 +1483,8 @@ check("lift over: added to the known Z, z_hop back to 10",
       mod.homed_z == 259. and szh.z_hop == 10.)
 run(p, "_KILN_Z_LIFT")
 check("a second G28 X: only recover_min_lift left", szh.z_hop == 2.)
-mod._homing_begin(Homing(0), [])
-mod._homing_begin(Homing(2), [])
-p.toolhead.homed, p.toolhead.pos[2] = 'z', 393.
-mod._note_z(0.)
-check("Z homing: the bed's Z is unknown until it ends",
-      mod.known_z() is None)
-p.toolhead.homed = ''
-run(p, "_KILN_Z_LIFT")
-check("after a Z homing stopped halfway: the full lift", szh.z_hop == 10.)
-mod._homing_begin(Homing(2), [])
-mod._homing_end(Homing(2), [])
+# Z homing in Klipper's own order: test_creator5_homing_z.py
+mod._homing_done(Homing(2))
 p.toolhead.homed, p.toolhead.pos[2] = 'xyz', 7.
 mod._note_z(0.)
 check("Z homed: noted again", mod.homed_z == 7.)

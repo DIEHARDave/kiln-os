@@ -301,6 +301,8 @@ class Creator5Toolchange:
         # position is made up) and the lift before homing (counted from 0)
         self.z_valid = True
         self.home_hop = None    # [safe_z_home]'s own z_hop, once read
+        self.homes_z = False    # a G28 that homes Z runs, Z not begun yet
+        self.lifted = False     # its lift before homing has begun
         # The screen's TOOL_RECOVER dialog: shown by this module
         self.prompt_shown = False
         for event, handler in (("klippy:ready", self._handle_ready),
@@ -308,8 +310,11 @@ class Creator5Toolchange:
                                ("klippy:shutdown", self._save_z),
                                ("homing:home_rails_begin",
                                 self._homing_begin),
-                               ("homing:home_rails_end",
-                                self._homing_end)):
+                               ("homing:homing_move_begin",
+                                self._homing_move_begin),
+                               ("homing:home_axes", self._homing_done),
+                               ("toolhead:set_position", self._position_set),
+                               ("gcode:command_error", self._homing_failed)):
             self.printer.register_event_handler(event, handler)
         self.pid_results = {}
         # A dock shift being tried, not saved yet
@@ -1168,6 +1173,8 @@ class Creator5Toolchange:
         if self.home_hop is None:
             self.home_hop = safe_z.z_hop
         safe_z.z_hop = self.home_hop
+        self.homes_z = bool(gcmd.get_int('HOMES_Z', 0))
+        self.lifted = False
         toolhead = self.printer.lookup_object('toolhead')
         st = toolhead.get_status(self.reactor.monotonic())
         if 'z' in st.get('homed_axes', '') or not self.home_hop:
@@ -1180,27 +1187,55 @@ class Creator5Toolchange:
         self.z_valid = False
         safe_z.z_hop = hop
 
-    def _homing_begin(self, homing_state, rails):
-        # The lift, if there was one, is over: its height counts, and
-        # [safe_z_home] gets its own z_hop back for the lift after homing
+    def _lift_over(self, moved=True):
+        """The lift, if there was one, is over: its height counts, and
+        [safe_z_home] gets its own z_hop back for the lift after homing"""
         safe_z = self.printer.lookup_object('safe_z_home', None)
         if safe_z is not None and self.home_hop is not None:
-            if not self.z_valid:
+            if moved and not self.z_valid:
                 for name in ('homed_z', 'saved_z'):
                     z = getattr(self, name)
                     if z is not None:
                         setattr(self, name, z + safe_z.z_hop)
             safe_z.z_hop = self.home_hop
         self.z_valid = True
-        if 2 in homing_state.get_axes():
-            # Unknown until Z is homed: a homing that is stopped halfway
-            # leaves the bed anywhere
-            self.homed_z = self.saved_z = None
-            self.z_valid = False
+        self.lifted = False
 
-    def _homing_end(self, homing_state, rails):
+    # Klipper's events: X and Y send home_rails_begin and _end; Z, homed
+    # through the probe, sends neither (homing.py, _do_home_z_via_probe).
+    # Its begin is its first probing move, its end home_axes, which every
+    # homing sends when it has succeeded.
+    def _homing_begin(self, homing_state, rails):
+        self._lift_over()
+
+    def _homing_move_begin(self, hmove):
+        if not self.homes_z or not any(
+                s.is_active_axis('z') for es in hmove.get_mcu_endstops()
+                for s in es.get_steppers()):
+            return      # X or Y, or a probe with Z homed (a mesh)
+        self.homes_z = False
+        self._lift_over()
+        # Unknown until Z is homed: a homing that is stopped halfway
+        # leaves the bed anywhere
+        self.homed_z = self.saved_z = None
+        self.z_valid = False
+
+    def _homing_done(self, homing_state):
         if 2 in homing_state.get_axes():
+            self.homes_z = False
             self.z_valid = True
+
+    def _position_set(self):
+        # [safe_z_home]'s lift starts by calling the bed's height 0
+        if not self.z_valid:
+            self.lifted = True
+
+    def _homing_failed(self):
+        # A G28 that was refused or stopped. Z stays homed only when it
+        # didn't begin (then its position holds); unhomed, it isn't noted
+        if self.homes_z or not self.z_valid:
+            self.homes_z = False
+            self._lift_over(moved=self.lifted)
 
     def _handle_ready(self):
         # The heater board reports its switches shortly after the start
@@ -1414,6 +1449,7 @@ class Creator5Toolchange:
         self.gcode.run_script_from_command(
             "_KILN_CARRIAGE_EMPTY CMD=%s" % (what,))
         toolhead.manual_move([szh.home_x_pos, szh.home_y_pos], szh.speed)
+        self.homes_z = True
         home(self.gcode.create_gcode_command("G28", "G28 Z", {'Z': '0'}))
         if szh.z_hop:
             toolhead.manual_move([None, None, szh.z_hop], szh.z_hop_speed)
