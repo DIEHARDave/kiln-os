@@ -11,6 +11,11 @@ Both talk to the same Klipper and Moonraker and show the same cameras
 settings (dashboard layout, macro buttons, themes), so switching back
 and forth loses nothing.
 
+Kiln's own settings (this switch, the Klipper host, memory, updates,
+recovery) are also on the Kiln OS Settings page, which works with
+either: `http://<printer-ip>/machine/kiln_os/settings/`
+([settings-page.md](settings-page.md)).
+
 Both start with the same macro list: the groups Filament, IFS,
 Calibration, During print, Light & sound and System (Fluidd calls them
 categories, Mainsail macro groups), with the slicer's and Kiln's internal

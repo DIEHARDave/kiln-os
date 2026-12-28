@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln OS Settings</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Cg fill='none' stroke='%2388C0D0' stroke-width='8'%3E%3Cpath d='M62.4 14.06 A46 46 0 0 1 105.94 57.6'/%3E%3Cpath d='M105.94 62.4 A46 46 0 0 1 62.4 105.94'/%3E%3Cpath d='M57.6 105.94 A46 46 0 0 1 14.06 62.4'/%3E%3Cpath d='M14.06 57.6 A46 46 0 0 1 57.6 14.06'/%3E%3C/g%3E%3Cpath fill='%2388C0D0' d='M53.4 88H37.47V32H53.4ZM69.41 56.94 82.53 88H65.39L53.8 58.15 65.95 32H81.32Z'/%3E%3C/svg%3E">
+<!--
+  Kiln OS Settings: the Kiln-only settings that were on the touch screen
+  only, for the browser (docs/settings-page.md). One file, no build step,
+  served by nginx at /machine/kiln_os/settings/ (/kiln redirects there;
+  the web interfaces' service workers leave /machine/ alone); it talks to
+  Moonraker on the same address (docs/api.md). ?printer=http://ADDRESS:7125
+  uses another printer's Moonraker (development: Moonraker allows
+  localhost origins).
+-->
+<style>
+:root {
+  --ground: #2E3440; --panel: #3B4252; --panel2: #434C5E; --line: #4C566A;
+  --text: #ECEFF4; --dim: #B8C0CF; --accent: #88C0D0; --button: #5E81AC;
+  --ok: #A3BE8C; --warn: #EBCB8B; --danger: #BF616A; --danger-text: #CC8C93;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--ground); color: var(--text);
+  font: 15px/1.45 "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 14px; padding: 14px 20px;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header svg { width: 44px; height: 44px; flex: none; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand b { font: 800 26px/1 "Fira Sans Compressed", "Fira Sans Condensed", "Arial Narrow", sans-serif;
+  letter-spacing: .5px; }
+.tag { background: var(--accent); color: var(--ground); font-weight: 700; font-size: 12px;
+  padding: 2px 8px; border-radius: 4px; text-transform: uppercase; letter-spacing: .6px; }
+.printer { margin-left: auto; text-align: right; color: var(--dim); font-size: 13px; }
+.printer b { color: var(--text); font-size: 15px; }
+main { max-width: 980px; margin: 0 auto; padding: 16px 20px 40px; }
+.tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--dim);
+  padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.card { background: var(--panel); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.card h2 { margin: 0 0 4px; font-size: 17px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.card p { margin: 4px 0; color: var(--dim); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 0; border-top: 1px solid var(--line); }
+.row:first-of-type { border-top: 0; }
+.row .what { min-width: 220px; flex: 1; }
+.row .what b { display: block; }
+.row .what span { color: var(--dim); font-size: 13px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+button.b { background: var(--button); color: var(--text); border: 0; border-radius: 6px;
+  padding: 9px 14px; min-height: 40px; font: inherit; font-weight: 600; cursor: pointer; }
+button.b:hover:not(:disabled) { filter: brightness(1.12); }
+button.b:disabled { opacity: .45; cursor: not-allowed; }
+button.b.quiet { background: var(--panel2); }
+button.b.danger { background: var(--danger); }
+select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 10px; min-height: 40px; font: inherit; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700;
+  padding: 2px 8px; border-radius: 99px; background: var(--panel2); color: var(--dim); }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--danger-text); }
+.chip.ok::before { content: "\2713"; } .chip.warn::before { content: "!"; } .chip.bad::before { content: "\2715"; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 8px 0 0; }
+dl.facts dt { color: var(--dim); } dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+#msg { position: sticky; top: 0; z-index: 2; margin: 0 0 12px; padding: 10px 14px; border-radius: 8px;
+  background: var(--panel2); border-left: 4px solid var(--accent); }
+#msg.warn { border-left-color: var(--warn); } #msg.bad { border-left-color: var(--danger); }
+#msg.ok { border-left-color: var(--ok); }
+#msg[hidden] { display: none; }
+#busy { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: var(--panel2);
+  border-left: 4px solid var(--warn); }
+pre.log { background: var(--ground); border-radius: 6px; padding: 8px 10px; max-height: 220px;
+  overflow: auto; font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
+.small { font-size: 13px; color: var(--dim); }
+footer { text-align: center; color: var(--dim); font-size: 12px; padding: 20px; }
+footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 120 120" role="img" aria-label="Kiln OS">
+    <g fill="none" stroke="#88C0D0" stroke-width="8">
+      <path d="M62.4 14.06 A46 46 0 0 1 105.94 57.6"/><path d="M105.94 62.4 A46 46 0 0 1 62.4 105.94"/>
+      <path d="M57.6 105.94 A46 46 0 0 1 14.06 62.4"/><path d="M14.06 57.6 A46 46 0 0 1 57.6 14.06"/>
+    </g>
+    <path fill="#88C0D0" d="M53.4 88H37.47V32H53.4ZM69.41 56.94 82.53 88H65.39L53.8 58.15 65.95 32H81.32Z"/>
+  </svg>
+  <div class="brand"><b>KILN OS</b><span class="tag">Settings</span></div>
+  <div class="printer" id="printer"><b>Connecting...</b></div>
+</header>
+<main>
+  <div id="msg" hidden role="status"></div>
+  <div id="busy" hidden></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-pane="system" aria-selected="true">System</button>
+    <button role="tab" data-pane="updates" aria-selected="false">Updates</button>
+    <button role="tab" data-pane="advanced" aria-selected="false">Advanced</button>
+  </nav>
+  <section id="pane-system"></section>
+  <section id="pane-updates" hidden></section>
+  <section id="pane-advanced" hidden></section>
+</main>
+<footer>Kiln OS &middot; <a href="/" id="uiLink">Back to the printer</a> &middot;
+  <a href="https://github.com/kilnos-labs/kiln-os" target="_blank" rel="noopener">kilnos-labs/kiln-os</a></footer>
+
+<script>
+"use strict";
+// Moonraker's address: this page's own (nginx proxies /machine/, /printer/,
+// /server/ and /websocket), or ?printer= for development.
+const PRINTER = (new URLSearchParams(location.search).get("printer") || "").replace(/\/+$/, "");
+const BASE = PRINTER || "";
+let info = null;          // /machine/kiln_os/info
+let printing = false;     // a print runs or is paused
+const panes = { system: null, updates: null, advanced: null };
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+function msg(text, kind = "") {
+  const m = document.getElementById("msg");
+  m.className = kind; m.textContent = text; m.hidden = !text;
+}
+// Moonraker's error text: Kiln's replies carry {"error": {"message"}}, its
+// messages start with "[reason] " (docs/api.md, "Errors")
+async function call(method, path, params, ms = 35000) {
+  const q = params ? "?" + new URLSearchParams(params).toString() : "";
+  let r;
+  try {
+    r = await fetch(BASE + path + q, { method, cache: "no-store", signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    throw new Error(e.name === "TimeoutError" ? "No answer from the printer" : "The printer can't be reached");
+  }
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* not JSON */ }
+  if (!r.ok) {
+    const m = body && body.error && (body.error.message || body.error);
+    throw new Error(String(m || ("HTTP " + r.status)).replace(/^\[[a-z_]+\]\s*/, ""));
+  }
+  return body ? body.result : null;
+}
+const get = (p, q) => call("GET", p, q);
+const post = (p, q, ms) => call("POST", p, q, ms);
+function has(feature) { return !!(info && info.features && info.features.indexOf(feature) >= 0); }
+function card(title, chips, body) {
+  return `<div class="card"><h2>${esc(title)} ${chips || ""}</h2>${body}</div>`;
+}
+function chip(text, kind = "") { return `<span class="chip ${kind}">${esc(text)}</span>`; }
+function row(name, note, actions) {
+  return `<div class="row"><div class="what"><b>${esc(name)}</b>${note ? `<span>${note}</span>` : ""}</div>` +
+    `<div class="actions">${actions || ""}</div></div>`;
+}
+function btn(id, text, kind = "", disabled = false, title = "") {
+  return `<button class="b ${kind}" id="${id}"${disabled ? " disabled" : ""}${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</button>`;
+}
+function on(id, fn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("click", async () => {
+    el.disabled = true;
+    try { await fn(el); } catch (e) { msg(e.message, "bad"); } finally { el.disabled = false; }
+  });
+}
+// The maker's name for "Return to ... firmware": the first word of the
+// printer's name ("Snapmaker U1" -> "Snapmaker")
+function maker() {
+  const n = info && info.device && info.device.name;
+  return n ? n.split(" ")[0] : "the stock";
+}
+const printRefusal = "Not while a print runs or is paused";
+
+// ---- System --------------------------------------------------------------
+
+async function renderSystem() {
+  const el = document.getElementById("pane-system");
+  const d = info.device || {};
+  let host = null;
+  if (has("kiln_host")) { try { host = await get("/machine/kiln_os/kiln_host"); } catch (e) { /* older */ } }
+  const facts = [
+    ["Printer", d.name || d.id || "?"],
+    ["Kiln OS", info.os_version + (d.status && d.status !== "official" ? ` (${d.status})` : "")],
+    ["Plugin API", info.api_version || "?"],
+    ["Kernel", info.kernel],
+    ["Klipper host", host ? (host.host === "kiln-host" ? "kiln-host (Rust)" : "klippy (Python)") : "klippy (Python)"],
+  ];
+  if (has("updates")) facts.push(["Update channel", info.update_channel === "test" ? "Test (release candidates)" : "Stable"]);
+  let html = card("This printer", d.status && d.status !== "official" ? chip(d.status, "warn") : "",
+    `<dl class="facts">${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`);
+
+  if (has("webui")) {
+    let w = null;
+    try { w = await get("/machine/kiln_os/webui"); } catch (e) { html += card("Web interface", chip("unreadable", "bad"), `<p>${esc(e.message)}</p>`); }
+    if (w) {
+      const label = (n) => (n === "mainsail" ? "Mainsail" : "Fluidd") + (w.versions && w.versions[n] ? ` ${w.versions[n]}` : "");
+      const rows = (w.available || []).map((n) => row(label(n),
+        n === w.webui ? "Opens at the printer's address" : "",
+        n === w.webui ? chip("In use", "ok") : btn("webui-" + n, "Use " + (n === "mainsail" ? "Mainsail" : "Fluidd"), "", !!w.plugin))).join("");
+      let note = "The interface that opens at " + esc(PRINTER ? new URL(PRINTER).hostname : location.host) + ". Each keeps its own settings; a switch doesn't stop a print.";
+      if (w.plugin) note += ` The ${esc(w.plugin)} plugin serves both, so the switch is off.`;
+      if (w.mismatch) note += " A plugin changed what is served: choose one again to put it right.";
+      html += card("Web interface", w.update_entries_pending ? chip("updating entries", "warn") : "", `<p>${note}</p>${rows}`);
+    }
+  }
+
+  const power = [
+    row("Restart Klipper", "Klipper starts again; Moonraker and the screen stay.", btn("p-klipper", "Restart Klipper", "quiet")),
+    row("Restart the printer", "About a minute. Refused while a print runs.", btn("p-reboot", "Restart", "", printing, printing ? printRefusal : "")),
+    row("Shut down", "Turn the power off afterwards.", btn("p-off", "Shut down", "danger", printing, printing ? printRefusal : "")),
+  ].join("");
+  html += card("Power", "", power);
+  el.innerHTML = html;
+
+  if (has("webui")) {
+    for (const n of ["fluidd", "mainsail"]) on("webui-" + n, async () => {
+      const name = n === "mainsail" ? "Mainsail" : "Fluidd";
+      msg(`Switching to ${name}...`);
+      const r = await post("/machine/kiln_os/webui", { name: n });
+      msg((r && r.message) || `${name} is in use. Pages of the other interface need a reload.`, "ok");
+      await renderSystem();
+    });
+  }
+  on("p-klipper", async () => {
+    if (!confirm("Restart Klipper?" + (printing ? " The print stops." : ""))) return;
+    await post("/printer/restart");
+    msg("Klipper restarts.", "ok");
+  });
+  on("p-reboot", async () => {
+    if (!confirm("Restart the printer now? It is back in about a minute.")) return;
+    await post("/machine/reboot");
+    msg("The printer restarts. This page reconnects by itself.", "ok");
+    waitBack();
+  });
+  on("p-off", async () => {
+    if (!confirm("Shut the printer down? Turn it on again with its power switch.")) return;
+    await post("/machine/shutdown");
+    msg("The printer shuts down. Turn the power off when its screen is dark.", "ok");
+  });
+}
+
+// ---- Updates -------------------------------------------------------------
+
+const updateLog = [];
+function versionOf(v) {
+  if (!v) return { now: "?", next: "?" };
+  if (v.configured_type === "system") return { now: "", next: v.package_count ? `${v.package_count} packages` : "" };
+  return { now: v.version || v.full_version_string || "?", next: v.remote_version || "?" };
+}
+function canUpdate(v) {
+  if (!v || v.is_valid === false) return false;
+  if (v.configured_type === "system") return !!v.package_count;
+  const { now, next } = versionOf(v);
+  return next && next !== "?" && now !== next && !(v.is_dirty) && !(v.anomalies || []).length;
+}
+async function renderUpdates(refresh = false) {
+  const el = document.getElementById("pane-updates");
+  let st;
+  try {
+    st = refresh ? await post("/machine/update/refresh", null, 180000) : await get("/machine/update/status");
+  } catch (e) {
+    el.innerHTML = card("Updates", chip("unreadable", "bad"), `<p>${esc(e.message)}</p>`);
+    return;
+  }
+  const vi = st.version_info || {};
+  const names = Object.keys(vi).sort((a, b) => (a === "Kiln OS" ? -1 : b === "Kiln OS" ? 1 : a.localeCompare(b)));
+  let html = "";
+  if (has("updates")) {
+    html += card("Update channel", "",
+      `<p>Stable gets Kiln OS releases. Test also gets release candidates, to try them before they are released. Going back to Stable never installs an older version.</p>` +
+      row("Kiln OS releases", "", `<select id="channel"><option value="stable">Stable</option><option value="test">Test</option></select>`));
+  } else {
+    html += card("Kiln OS updates", "", `<p>Kiln OS updates for the ${esc(info.device && info.device.name || "printer")} are not offered here yet. The rest updates below.</p>`);
+  }
+  const rows = names.map((n) => {
+    const v = vi[n]; const { now, next } = versionOf(v); const up = canUpdate(v);
+    const label = n === "Kiln OS" ? "Kiln OS" : n;
+    const note = v.configured_type === "system" ? (next || "Up to date") :
+      (up ? `${esc(now)} &rarr; <b>${esc(next)}</b>` : esc(now) + (next === "?" ? " &middot; not checked yet" : ""));
+    const warn = (v.warnings || []).concat(v.anomalies || []);
+    return row(label, note + (warn.length ? `<br><span class="small">${esc(warn[0])}</span>` : ""),
+      up ? btn("up-" + encodeURIComponent(n), "Update", "", printing || st.busy, printing ? printRefusal : "") : chip("Up to date", "ok"));
+  }).join("");
+  const any = names.filter((n) => canUpdate(vi[n])).length;
+  html += card("Software", st.busy ? chip("updating", "warn") : (any ? chip(`${any} to update`, "warn") : ""),
+    `<p>What Moonraker's update manager offers on this printer: Kiln OS, Klipper, Moonraker, the web interface and plugins.</p>` +
+    rows + `<div class="row"><div class="what"></div><div class="actions">${btn("up-refresh", "Check for updates", "quiet", st.busy)}</div></div>` +
+    `<pre class="log" id="uplog"${updateLog.length ? "" : " hidden"}>${esc(updateLog.join("\n"))}</pre>`);
+  el.innerHTML = html;
+
+  const sel = document.getElementById("channel");
+  if (sel) {
+    sel.value = info.update_channel === "test" ? "test" : "stable";
+    sel.addEventListener("change", async () => {
+      try {
+        const r = await post("/machine/kiln_os/channel", { channel: sel.value });
+        info.update_channel = r.channel;
+        msg(`Update channel: ${r.channel === "test" ? "Test" : "Stable"}. Checking for updates...`, "ok");
+        await renderUpdates(true);
+      } catch (e) { msg(e.message, "bad"); sel.value = info.update_channel; }
+    });
+  }
+  on("up-refresh", async () => { msg("Checking for updates..."); await renderUpdates(true); msg("Checked for updates.", "ok"); });
+  for (const n of names) on("up-" + encodeURIComponent(n), async () => {
+    const os = n === "Kiln OS";
+    if (!confirm(os ? "Install the Kiln OS update now? The printer restarts to install it." : `Update ${n}?`)) return;
+    updateLog.length = 0;
+    msg(`Updating ${n}...`);
+    await post("/machine/update/upgrade", { name: n }, 900000);
+    msg(`${n} updated.`, "ok");
+    await renderUpdates();
+  });
+}
+
+// ---- Advanced ------------------------------------------------------------
+
+async function renderAdvanced() {
+  const el = document.getElementById("pane-advanced");
+  let html = "";
+  const after = [];
+
+  if (has("kiln_host")) {
+    try {
+      const h = await get("/machine/kiln_os/kiln_host");
+      let note = "kiln-host is Kiln's Klipper host written in Rust, a test feature. Switching restarts Klipper.";
+      if (h.reason) note += `<br>Running Python klippy: ${esc(h.reason)}`;
+      if (!h.binary) note += "<br>No kiln-host program on this printer: on, it keeps Python klippy.";
+      html += card("Klipper host", chip(h.host === "kiln-host" ? "kiln-host runs" : "klippy runs", h.host === "kiln-host" ? "ok" : ""),
+        `<p>${note}</p>` + row("kiln-host", h.is_default ? `The printer's default (${esc(h.default_host)})` : (h.enabled ? "On" : "Off"),
+          btn("kh", h.enabled ? "Turn off" : "Turn on", "", printing, printing ? printRefusal : "")));
+      after.push(() => on("kh", async () => {
+        if (!confirm(`Turn kiln-host ${h.enabled ? "off" : "on"}? Klipper restarts.`)) return;
+        const r = await post("/machine/kiln_os/kiln_host", { enable: h.enabled ? "false" : "true" });
+        msg((r && r.message) || "Klipper restarts.", "ok");
+        setTimeout(renderAdvanced, 4000);
+      }));
+    } catch (e) { html += card("Klipper host", chip("unreadable", "bad"), `<p>${esc(e.message)}</p>`); }
+  }
+
+  if (has("memory_mode")) {
+    try {
+      const m = await get("/machine/kiln_os/memory");
+      let note = `Standard uses 256 MiB, as on every printer of this kind. Extended gives the system all ${esc(m.hw_mem_mib || 512)} MiB from the next start.`;
+      if (m.failed) note += `<br>Extended memory was turned off: the printer didn't finish starting with it (${esc(m.failed)}).`;
+      if (m.bootloader_update_needed) note += "<br>Needs a boot loader update to take effect.";
+      html += card("Memory", chip(m.active === "extended" ? "Extended now" : "Standard now", m.active === "extended" ? "ok" : ""),
+        `<p>${note}</p>` + row("Extended memory", m.enabled ? "On" + (m.restart_needed ? " &middot; from the next start" : "") : "Off" + (m.restart_needed ? " &middot; from the next start" : ""),
+          btn("mem", m.enabled ? "Turn off" : "Turn on") + (m.restart_needed ? btn("mem-reboot", "Restart now", "quiet", printing) : "")));
+      after.push(() => {
+        on("mem", async () => { await post("/machine/kiln_os/memory", { enable: m.enabled ? "false" : "true" }); msg("Changed: it counts from the next start.", "ok"); await renderAdvanced(); });
+        on("mem-reboot", async () => { if (!confirm("Restart the printer now?")) return; await post("/machine/reboot"); msg("The printer restarts.", "ok"); waitBack(); });
+      });
+    } catch (e) { html += card("Memory", chip("unreadable", "bad"), `<p>${esc(e.message)}</p>`); }
+  }
+
+  if (has("kernel_retry")) {
+    try {
+      const k = await get("/machine/kiln_os/kernel");
+      const bad = k.ours_failed || k.mainline_failed;
+      let note = `Running ${esc(k.running)}.`;
+      if (k.ours_failed) note += ` Kiln's kernel ${esc(k.failed)} didn't start (${esc(k.failed_why || "reason unknown")}), so the printer runs its stock kernel.`;
+      if (k.mainline_failed) note += ` The mainline kernel didn't start (${esc(k.mainline_failed_why || "reason unknown")}).`;
+      html += card("Kernel", chip(bad ? "fell back" : "Kiln's kernel", bad ? "warn" : "ok"),
+        `<p>${note}</p>` + (bad ? row("Try Kiln's kernel again", "Clears the record and restarts the printer.", btn("kr", "Try again", "", printing, printing ? printRefusal : "")) : ""));
+      after.push(() => on("kr", async () => { if (!confirm("Restart the printer and try Kiln's kernel again?")) return; await post("/machine/kiln_os/kernel_retry"); msg("The printer restarts.", "ok"); waitBack(); }));
+    } catch (e) { html += card("Kernel", chip("unreadable", "bad"), `<p>${esc(e.message)}</p>`); }
+  }
+
+  const rec = [];
+  if (has("boot_recovery")) rec.push(row("Start the recovery system", "Restarts into the small system that installs updates and restores the printer.",
+    btn("rec", "Start recovery", "quiet", printing, printing ? printRefusal : "")));
+  if (has("return_stock")) rec.push(row(`Return to ${maker()} firmware`, `Restarts the printer into ${esc(maker())}'s own firmware. Kiln OS stays installed, so you can come back. See the docs for your printer.`,
+    btn("stock", `Return to ${maker()}`, "danger", printing, printing ? printRefusal : "")));
+  if (rec.length) {
+    html += card("Recovery and stock firmware", "", rec.join(""));
+    after.push(() => {
+      on("rec", async () => { if (!confirm("Restart into the recovery system?")) return; await post("/machine/kiln_os/boot_recovery"); msg("The printer restarts into recovery.", "ok"); });
+      on("stock", async () => {
+        if (!confirm(`Restart into ${maker()}'s firmware? Kiln OS stays installed.`)) return;
+        await post("/machine/kiln_os/return_stock");
+        msg(`The printer restarts into ${maker()}'s firmware.`, "ok");
+      });
+    });
+  }
+  if (!html) html = card("Advanced", "", "<p>Nothing to set here on this printer.</p>");
+  el.innerHTML = html;
+  after.forEach((f) => f());
+}
+
+// ---- Connection, print state, update progress ------------------------------
+
+async function readPrintState() {
+  let now = false;
+  try {
+    const r = await get("/printer/objects/query", { print_stats: "state" });
+    const s = r.status.print_stats.state;
+    now = s === "printing" || s === "paused";
+  } catch (e) { /* Klipper not ready: nothing prints */ }
+  setPrinting(now, true);
+}
+// The banner, and the open tab drawn again when the print state changes
+// (its buttons follow it)
+function setPrinting(now, first = false) {
+  const changed = now !== printing;
+  printing = now;
+  const b = document.getElementById("busy");
+  b.hidden = !printing;
+  b.textContent = printing ? "A print is running: restarts, updates and system changes wait until it ends." : "";
+  if (changed && !first) {
+    const tab = (location.hash || "#system").slice(1);
+    show(panes.hasOwnProperty(tab) ? tab : "system");
+  }
+}
+function wsUrl() {
+  const base = PRINTER ? new URL(PRINTER) : location;
+  return (base.protocol === "https:" ? "wss://" : "ws://") + base.host + "/websocket";
+}
+function watch() {
+  let ws;
+  try { ws = new WebSocket(wsUrl()); } catch (e) { return; }
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method: "server.connection.identify", id: 1,
+      params: { client_name: "kiln-settings", version: "1.0", type: "other", url: location.href } }));
+    ws.send(JSON.stringify({ jsonrpc: "2.0", method: "printer.objects.subscribe", id: 2,
+      params: { objects: { print_stats: ["state"] } } }));
+  };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.method === "notify_update_response") {
+      const p = m.params && m.params[0] || {};
+      if (p.message) {
+        updateLog.push(p.message.trim());
+        if (updateLog.length > 200) updateLog.shift();
+        const pre = document.getElementById("uplog");
+        if (pre) { pre.hidden = false; pre.textContent = updateLog.join("\n"); pre.scrollTop = pre.scrollHeight; }
+      }
+    } else if (m.method === "notify_status_update") {
+      const st = m.params && m.params[0] && m.params[0].print_stats;
+      if (st && st.state) setPrinting(st.state === "printing" || st.state === "paused");
+    } else if (m.method === "notify_klippy_ready") {
+      ws.send(JSON.stringify({ jsonrpc: "2.0", method: "printer.objects.subscribe", id: 3,
+        params: { objects: { print_stats: ["state"] } } }));
+    }
+  };
+  ws.onclose = () => setTimeout(watch, 5000);
+}
+async function waitBack() {
+  await new Promise((r) => setTimeout(r, 15000));
+  for (let i = 0; i < 40; i++) {
+    try { await get("/machine/kiln_os/info"); location.reload(); return; } catch (e) { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+function show(name) {
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.pane === name));
+  for (const p of Object.keys(panes)) document.getElementById("pane-" + p).hidden = p !== name;
+  history.replaceState(null, "", location.pathname + location.search + "#" + name);
+  if (name === "updates") renderUpdates().catch((e) => msg(e.message, "bad"));
+  if (name === "advanced") renderAdvanced().catch((e) => msg(e.message, "bad"));
+  if (name === "system") renderSystem().catch((e) => msg(e.message, "bad"));
+}
+async function start() {
+  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => show(b.dataset.pane));
+  if (PRINTER) document.getElementById("uiLink").href = PRINTER + "/";
+  try {
+    info = await get("/machine/kiln_os/info");
+  } catch (e) {
+    document.getElementById("printer").innerHTML = "<b>Not connected</b>";
+    msg("This page needs Kiln OS: " + e.message, "bad");
+    return;
+  }
+  const d = info.device || {};
+  document.getElementById("printer").innerHTML = `<b>${esc(d.name || "Kiln OS printer")}</b><br>${esc(info.os_version)} &middot; ${esc(PRINTER ? new URL(PRINTER).hostname : location.host)}`;
+  document.title = `Kiln OS Settings - ${d.name || "printer"}`;
+  await readPrintState();
+  watch();
+  const tab = (location.hash || "#system").slice(1);
+  show(panes.hasOwnProperty(tab) ? tab : "system");
+}
+start();
+</script>
+</body>
+</html>
