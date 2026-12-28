@@ -11,6 +11,10 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- For people porting Kiln OS: **printers that swap whole heads share one tool change and one nozzle measurement** (`docs/multihead/`), moved out of the Creator 5's modules. A new printer gives its docks, how a head locks, and its touch sensor. A starting point for the Snapmaker U1 is there, not tried on one. The Creator 5's commands and moves are the same.
+
+- Creator 5 (experimental): **a main board with older Kiln firmware keeps the lower holding current.** Holding X and Y at full current needs the newer main board firmware; without it a fast move could stop with "Motor overcurrent". The console says so at the start.
+
 - Creator 5 (experimental): **the tool lock closes in two steps; measure your nozzle heights and X/Y again after this update.** On our printer the fast turn alone left every tool 0.2 mm low and one of them 0.5 mm off in X, and no switch shows it. A slow squeeze now follows, and the tools come back within about 0.02 mm. The saved heights and X/Y belong to the old lock: Calibration, Z offset, Option 2 measures them. Do the same if you go back to an older version. A tool change takes about 2.5 s longer. `docs/creator5/tool-lock.md` has the measurements and settings.
 
 - Creator 5 (experimental): **guided calibrations on the screen.** Calibration, Tool docks is for after the carriage was off: it finds how far the carriage moved, corrects the docks and tries every tool slowly. Z offset now offers cleaning the nozzles (each tool held in your hand), the paper test, or the alignment bowl under the build plate for all heights and, if you like, X/Y.

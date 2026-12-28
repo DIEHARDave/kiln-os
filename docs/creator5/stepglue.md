@@ -199,7 +199,9 @@ Klipper shutdown at config time, never clamped silently.
 | `motor_set_mode oid=%c mode=%c` | 0 off, 1 open loop (stage B), 2 angle loop (needs a sensor; refused on the printer until stage C). The first non-off mode builds SimpleFOC's objects and starts their start-up; changing between 1 and 2 later is refused |
 | `motor_query oid=%c` → `motor_status oid=%c flags=%c fault=%c position=%i peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu` | Status. Flags: 1 configured, 2 ready, 4 energized, 8 at hold, 128 fault. Position: steps counted from the step pin. Peak phase current, the longest control interrupt (all channels, in clock ticks), periods extrapolated, periods current-limited by the bus voltage, each since the last query. Works in shutdown |
 
-The firmware declares `STEPGLUE=1` (Klipper constant) for the host module to check, and the nine
+The firmware declares `STEPGLUE_CUT_BELOW_HOLD=1` since the voltage limit cuts below the hold
+current: without it `creator5_motor` holds with 1.0 A at most and says so in the console. It also
+declares `STEPGLUE=1` (Klipper constant) for the host module to check, and the nine
 pins as Klipper pin names. The order at config time: `config_motor`, `motor_set_current`,
 `motor_set_mode`; the Klipper stepper on `motor<N>_step`/`_dir` and `stepper_enable` on
 `motor<N>_enable` as usual. Klipper's `buildcommands.py` accepts the set (the test runs it).

@@ -936,10 +936,7 @@ class Creator5NozzleFloor:
         above the plate (never on it), moved in toward the center from
         `points` directions until the trigger fires, a circle through the
         contacts. Returns (dx, dy, radius, worst)."""
-        try:
-            from . import creator5_tool_align as ta
-        except ImportError:
-            import creator5_tool_align as ta
+        from . import kiln_multihead_align as ta
         toolhead = self.printer.lookup_object('toolhead')
         phoming = self.printer.lookup_object('homing')
         points = gcmd.get_int('POINTS', 6, minval=5, maxval=16)

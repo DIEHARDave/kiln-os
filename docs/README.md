@@ -30,6 +30,10 @@ not yet in the public copy on GitHub.
 - [memory.md](memory.md): 256 MiB and 512 MiB boards, and what Kiln OS changes at start-up for each.
 - [web-interface.md](web-interface.md): Fluidd or Mainsail on the printer's address, and how to switch.
 
+## Adding a printer
+
+- [multihead/README.md](multihead/README.md): printers with several heads (tool changers): the shared code, and adding one, with a starting point for the Snapmaker U1.
+
 ## Writing plugins
 
 - [plugins.md](plugins.md): what a plugin is, where it lives, how it is loaded.

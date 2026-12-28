@@ -3,7 +3,7 @@
 # event handlers), with Klipper's own homing.py and safe_z_home.py at
 # klipper.mk's revision, from firmware/builds/klipper-mainline: they decide
 # which events come, and Z homes through the probe. Skipped without it.
-import importlib.util
+import importlib
 import os
 import re
 import subprocess
@@ -46,16 +46,12 @@ def klipper(name):
 
 
 pkg = types.ModuleType('extras')
-pkg.__path__ = []
+pkg.__path__ = [EXTRAS, os.path.join(ROOT, 'klipper', 'common', 'extras')]
 sys.modules['extras'] = pkg
 sys.modules['extras.manual_probe'] = pkg.manual_probe = types.ModuleType(
     'manual_probe')
 homing, safe_z_home = klipper('homing'), klipper('safe_z_home')
-sys.path.insert(0, EXTRAS)
-spec = importlib.util.spec_from_file_location(
-    'creator5_toolchange', os.path.join(EXTRAS, 'creator5_toolchange.py'))
-tc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tc)
+tc = importlib.import_module('extras.creator5_toolchange')
 
 
 class Err(Exception):

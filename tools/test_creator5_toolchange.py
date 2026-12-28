@@ -11,13 +11,20 @@ toolchanger.cfg.
 usage: python3 tools/test_creator5_toolchange.py
 """
 import configparser
+import importlib
 import logging
 import os
 import sys
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
-import creator5_toolchange as tc  # noqa: E402
+# As in Klipper: one package of the printer's and the shared modules
+extras = types.ModuleType("extras")
+extras.__path__ = [os.path.join(ROOT, "klipper", d, "extras")
+                   for d in ("creator5", "common")]
+sys.modules["extras"] = extras
+tc = importlib.import_module("extras.creator5_toolchange")
 import creator5_dock_zone as dz  # noqa: E402
 
 logging.disable(logging.CRITICAL)

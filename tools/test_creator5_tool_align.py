@@ -10,16 +10,23 @@ never reached, and TOOL_ALIGN_SAVE's variables.
 
 usage: python3 tools/test_creator5_tool_align.py
 """
+import importlib
 import inspect
 import logging
 import math
 import os
 import random
 import sys
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
-import creator5_tool_align as ta  # noqa: E402
+# As in Klipper: one package of the printer's and the shared modules
+extras = types.ModuleType("extras")
+extras.__path__ = [os.path.join(ROOT, "klipper", d, "extras")
+                   for d in ("creator5", "common")]
+sys.modules["extras"] = extras
+ta = importlib.import_module("extras.creator5_tool_align")
 
 logging.disable(logging.CRITICAL)
 fails = 0

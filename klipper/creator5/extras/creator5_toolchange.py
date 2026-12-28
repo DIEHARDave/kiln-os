@@ -124,17 +124,9 @@ import json
 import logging
 import os
 
-TOOLS = 4
-STATE_NAME = "creator5_toolchange"
-# What a tool's two switches say (dock: tool in its dock; grip: tool seated
-# against the carriage, which closes before the grip motor moves)
-# mm of filament a picked-up tool's motion sensor always lets through
-SENSOR_LEFT_MIN = 5.
-DOCKED, CARRIAGE, AWAY, CONFLICT = "docked", "carriage", "away", "conflict"
-# Both switches closed: normal only with the carriage at that tool's dock
-# (gripped, not yet out; or back in, not yet released). A check step's
-# name for it.
-IN_DOCK = "in dock, gripped"
+from . import kiln_multihead_change
+from .kiln_multihead_change import CARRIAGE, DOCKED, IN_DOCK
+
 # The docks' common correction (TOOL_DOCK_SHIFT): its saved name, and the
 # most it may be (mm): more is a carriage put back wrong, not a shift
 SHIFT_VAR = "dock_shift"
@@ -151,94 +143,24 @@ def shift_ok(value):
     return (x, y) if abs(x) <= MAX_SHIFT and abs(y) <= MAX_SHIFT else None
 
 
-class ToolView:
-    """`tool T<n>`: one tool, klipper-toolchanger's field names."""
-    def __init__(self, owner, number):
-        self.owner, self.number = owner, number
-        self.name = "T%d" % (number,)
+class Creator5Toolchange(kiln_multihead_change.MultiheadChange):
+    """The Creator 5's docks and grip motor; the change itself is
+    kiln_multihead_change's (docs/multihead.md)"""
+    NAME = "creator5_toolchange"
+    MOTION_SENSORS = "motion_t0, motion_t1, motion_t2, motion_t3"
 
-    def get_status(self, eventtime):
-        state = self.owner.tool_state(self.number)
-        mounted = state == CARRIAGE
-        return {'name': self.name, 'tool_number': self.number,
-                'extruder': self.owner.extruders[self.number],
-                'fan': self.owner.fans[self.number],
-                'active': mounted, 'mounted': mounted,
-                'detect_state': 'present' if mounted else 'absent',
-                'dock_state': state}
-
-
-class ToolchangerView:
-    """`toolchanger`: the changer as klipper-toolchanger names it, plus
-    Kiln's tool changer interface (mounted(), explain(): kiln_tools)."""
-    def __init__(self, owner):
-        self.owner = owner
-
-    def mounted(self):
-        return self.owner.mounted()
-
-    def explain(self):
-        return self.owner.explain()
-
-    def get_status(self, eventtime):
-        o = self.owner
-        return {'status': o.status, 'tool_number': o.tool_number(),
-                'tool_numbers': list(range(TOOLS)),
-                'tool_names': ["T%d" % (n,) for n in range(TOOLS)]}
-
-
-class Creator5Toolchange:
     def __init__(self, config):
-        self.printer = config.get_printer()
-        self.reactor = self.printer.get_reactor()
-        self.gcode = self.printer.lookup_object('gcode')
-        self.enable = config.getboolean('enable', False)
-        self.dry_run = config.getboolean('dry_run', True)
+        kiln_multihead_change.MultiheadChange.__init__(self, config)
         self.recover = config.getboolean('recover', True)
-        self.dock_x = self._floats(config, 'dock_x', TOOLS)
-        self.dock_y = self._floats(config, 'dock_y', TOOLS)
+        self.dock_x = self._floats(config, 'dock_x', self.tools)
+        self.dock_y = self._floats(config, 'dock_y', self.tools)
         if (self.dock_x is None) != (self.dock_y is None):
             raise config.error("creator5_toolchange: dock_x and dock_y go"
                                " together")
         self.unit_macro = config.get('unit_macro', '_KILN_UNIT')
         self.approach_x = config.getfloat('approach_x', 250., minval=0.,
                                           maxval=300.)
-        self.z_hop = config.getfloat('z_hop', 0., minval=0., maxval=20.)
-        # mm: with Z homed, the bed goes down at least to this (the pin's
-        # frame) before any X/Y travel, never up
-        self.travel_z = config.getfloat('travel_z', 10., minval=0.)
-        self.travel_speed = config.getfloat('travel_speed', 100., above=0.,
-                                            maxval=600.)
-        self.dock_speed = config.getfloat('dock_speed', 20., above=0.,
-                                          maxval=100.)
-        self.return_speed = config.getfloat('return_z_speed', 10., above=0.)
-        self.homed_axes = config.get('homed_axes', 'xyz').lower()
-        if not self.homed_axes or set(self.homed_axes) - set('xyz'):
-            raise config.error("creator5_toolchange: homed_axes: x, y and z"
-                               " only")
-        self.check_delay = config.getfloat('check_delay', 0.2, minval=0.,
-                                           maxval=5.)
-        # s the switches may take after check_delay to read as expected
-        self.check_timeout = config.getfloat('check_timeout', 1., minval=0.,
-                                             maxval=5.)
-        # Names of the config's own objects
-        self.dock_buttons = self._names(config, 'dock_buttons',
-                                        "dock_t0, dock_t1, dock_t2, dock_t3")
-        self.grip_buttons = self._names(config, 'grip_buttons',
-                                        "grip_t0, grip_t1, grip_t2, grip_t3")
-        self.extruders = self._names(
-            config, 'extruders', "extruder, extruder1, extruder2, extruder3")
-        self.fans = self._names(config, 'fans', "fan, fan, fan, fan")
         self.extruder_motor = config.get('extruder_motor', 'extruder')
-        # Per tool, at its last drop: how much filament its motion sensor
-        # would still have let through without a pulse, and the runout
-        # position that was measured against (_note_sensor)
-        self.sensor_left = {}
-        self.motion_sensors = self._names(
-            config, 'motion_sensors',
-            "motion_t0, motion_t1, motion_t2, motion_t3")
-        self.sensor_delay = config.getfloat('sensor_delay', 3., minval=0.,
-                                            maxval=30.)
         self.grip_stepper = config.get('grip_stepper', 'gear_stepper')
         self.grip_vref_pin = config.get('grip_vref_pin', 'grip_motor_vref')
         # Grip motor, stock's printer.motor.cfg values (header)
@@ -271,17 +193,6 @@ class Creator5Toolchange:
         self.release_accel = config.getfloat('release_accel', 1.5, above=0.)
         self.rest_delay = config.getfloat('rest_delay', .2, minval=0.,
                                           maxval=10.)
-        self.buttons = None
-        self.status = 'ready'
-        self.phase = ''
-        self.target_tool = -1
-        self.last_error = ''
-        self.last_plan = []
-        self.printer.add_object('toolchanger', ToolchangerView(self))
-        for n in range(TOOLS):
-            self.printer.add_object('tool T%d' % (n,), ToolView(self, n))
-        self.printer.register_event_handler("klippy:connect",
-                                            self._handle_connect)
         # TOOL_RECOVER: the bed's Z at the last clean stop, kept in a file
         # from one Klipper start to the next
         self.recover_lift = config.getfloat('recover_lift', 10., above=0.,
@@ -305,8 +216,7 @@ class Creator5Toolchange:
         self.lifted = False     # its lift before homing has begun
         # The screen's TOOL_RECOVER dialog: shown by this module
         self.prompt_shown = False
-        for event, handler in (("klippy:ready", self._handle_ready),
-                               ("klippy:disconnect", self._save_z),
+        for event, handler in (("klippy:disconnect", self._save_z),
                                ("klippy:shutdown", self._save_z),
                                ("homing:home_rails_begin",
                                 self._homing_begin),
@@ -319,168 +229,23 @@ class Creator5Toolchange:
         self.pid_results = {}
         # A dock shift being tried, not saved yet
         self.trial_shift = None
-        for cmd in ("SELECT_TOOL", "UNSELECT_TOOL", "TOOLCHANGE_INFO",
-                    "TOOL_DOCK_LOOK", "TOOL_DOCK_SHIFT",
-                    "TOOLS_PID_CALIBRATE", "TOOL_RECOVER",
-                    "TOOL_RECOVER_PROMPT"):
-            self.gcode.register_command(cmd, getattr(self, "cmd_" + cmd),
-                                        desc=getattr(self, "cmd_%s_help"
-                                                     % (cmd,)))
+        self.register_commands("TOOL_DOCK_LOOK", "TOOL_DOCK_SHIFT",
+                               "TOOLS_PID_CALIBRATE", "TOOL_RECOVER",
+                               "TOOL_RECOVER_PROMPT")
         self.gcode.register_command("_KILN_Z_LIFT", self.cmd_LIFT,
                                     desc=self.cmd_LIFT_help)
 
-    @staticmethod
-    def _names(config, option, default):
-        names = [n.strip() for n in config.get(option, default).split(',')]
-        if len(names) != TOOLS or not all(names):
-            raise config.error("creator5_toolchange: %s needs %d names"
-                               % (option, TOOLS))
-        return names
-
-    @staticmethod
-    def _floats(config, option, count):
-        text = config.get(option, None)
-        if text is None:
-            return None
-        try:
-            values = [float(v) for v in text.split(',')]
-        except ValueError:
-            raise config.error("creator5_toolchange: %s: numbers" % (option,))
-        if len(values) != count:
-            raise config.error("creator5_toolchange: %s needs %d values"
-                               % (option, count))
-        return values
-
-    def _handle_connect(self):
-        self.buttons = []
-        for name in self.dock_buttons + self.grip_buttons:
-            obj = self.printer.lookup_object('gcode_button ' + name, None)
-            if obj is None:
-                raise self.printer.config_error(
-                    "creator5_toolchange: no [gcode_button %s]" % (name,))
-            self.buttons.append(obj)
-        for name in self.extruders:
-            if self.printer.lookup_object(name, None) is None:
-                raise self.printer.config_error(
-                    "creator5_toolchange: no [%s]" % (name,))
-        for name in self.motion_sensors:
-            if self._motion_sensor(name) is None:
-                raise self.printer.config_error(
-                    "creator5_toolchange: no [filament_motion_sensor %s]"
-                    % (name,))
-
-    def _motion_sensor(self, name):
-        return self.printer.lookup_object('filament_motion_sensor ' + name,
-                                          None)
-
-    def _sensor_step(self, n, enable):
-        return ('gcode', "SET_FILAMENT_SENSOR SENSOR=%s ENABLE=%d"
-                % (self.motion_sensors[n], 1 if enable else 0))
-
-    def follow_carriage(self, eventtime=None):
-        """Each motion sensor on only while its tool is on the carriage
-        (none when the switches disagree)"""
-        tool = self.tool_number()
-        for n, name in enumerate(self.motion_sensors):
-            sensor = self._motion_sensor(name)
-            if sensor is not None:
-                sensor.runout_helper.sensor_enabled = (n == tool)
-        return self.reactor.NEVER
-
-    # What the switches say
-    def _pressed(self, index):
-        st = self.buttons[index].get_status(self.reactor.monotonic())
-        return st.get('state') == 'PRESSED'
-
-    def tool_state(self, number):
-        if self.buttons is None:
-            return AWAY
-        dock = self._pressed(number)
-        grip = self._pressed(TOOLS + number)
-        if dock and grip:
-            return CONFLICT
-        if grip:
-            return CARRIAGE
-        return DOCKED if dock else AWAY
-
-    def tool_number(self):
-        """0-3 on the carriage, -1 nothing, -2 the switches disagree (a
-        tool both docked and gripped, or two tools on the carriage)."""
-        if self.buttons is None:
-            return -1
-        states = [self.tool_state(n) for n in range(TOOLS)]
-        if CONFLICT in states:
-            return -2
-        mounted = [n for n, s in enumerate(states) if s == CARRIAGE]
-        if len(mounted) > 1:
-            return -2
-        return mounted[0] if mounted else -1
-
-    def mounted(self):
-        """Kiln's tool changer interface (kiln_tools): 0-3 that tool on the
-        carriage and the other three docked; -1 the carriage empty, all
-        four docked; -2 anything else (a tool away or both its switches
-        pressed, two on the carriage, before the switches have reported)"""
-        if self.buttons is None:
-            return -2
-        states = [self.tool_state(n) for n in range(TOOLS)]
-        on = [n for n, st in enumerate(states) if st == CARRIAGE]
-        docked = states.count(DOCKED)
-        if not on and docked == TOOLS:
-            return -1
-        if len(on) == 1 and docked == TOOLS - 1:
-            return on[0]
-        return -2
-
-    def explain(self):
-        """What each tool's switches say, for an error"""
-        words = {DOCKED: "docked", CARRIAGE: "on the carriage",
-                 AWAY: "away", CONFLICT: "both switches"}
-        return ", ".join("T%d %s" % (n, words[self.tool_state(n)])
-                         for n in range(TOOLS))
-
-    def get_status(self, eventtime):
-        return {'enabled': self.enable, 'dry_run': self.dry_run,
-                'status': self.status, 'phase': self.phase,
-                'tool_number': self.tool_number(),
-                'target_tool': self.target_tool,
-                'docks': [self.tool_state(n) for n in range(TOOLS)],
-                'last_error': self.last_error,
-                'last_plan': list(self.last_plan),
-                'pid_results': dict(self.pid_results),
-                'dock_shift': list(self.dock_shift() or ())}
-
-    # Gates: every one before anything moves
-    def _gate(self, axes=None, recovering=False):
-        """None when a change may run, else why not. `axes`: the axes that
-        must be homed (homed_axes when None). `recovering`: TOOL_RECOVER's
-        park, which runs with changes off (recover: True)."""
-        if recovering:
-            if not self.recover:
-                return ("tool recovery is off ([creator5_toolchange]"
-                        " recover: False)")
-        elif not self.enable:
-            return ("tool change is off ([creator5_toolchange] enable:"
-                    " False)")
+    # What kiln_multihead_change asks of a printer
+    def check_setup(self):
         if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
             return ("no [creator5_nozzle_floor] (creator5.cfg has it): a"
                     " tool's Z floor can't be kept")
         if self.printer.lookup_object('creator5_dock_zone', None) is None:
             return ("no [creator5_dock_zone] (creator5.cfg has it): other"
                     " moves can't be kept out of the docks")
-        now = self.reactor.monotonic()
-        toolhead = self.printer.lookup_object('toolhead')
-        homed = toolhead.get_status(now).get('homed_axes', '')
-        if axes is None:
-            axes = self.homed_axes
-        missing = [a for a in axes if a not in homed]
-        if missing:
-            return "home the printer first (%s not homed)" % (
-                "".join(missing),)
-        if self.tool_number() == -2:
-            return ("the dock and grip switches disagree (%s)"
-                    % (", ".join("T%d %s" % (n, s) for n, s in enumerate(
-                        [self.tool_state(n) for n in range(TOOLS)])),))
+        return None
+
+    def check_docks(self):
         docks = self.docks()
         if self.dock_shift() is None:
             return ("the saved dock shift (%s) isn't two numbers within"
@@ -501,6 +266,44 @@ class Creator5Toolchange:
             if self.printer.lookup_object(name, None) is None:
                 return "no [%s] (creator5.cfg has it)" % (name,)
         return None
+
+    def dock_moves(self):
+        # Only these moves may enter the docks' area ([creator5_dock_zone]
+        # refuses every other move into it)
+        return self.printer.lookup_object('creator5_dock_zone').tool_change()
+
+    def in_lane(self, pos):
+        return pos[0] <= self.approach_x
+
+    def lane_return(self, pos):
+        # Never back past approach_x (in front of the docks: a jog, a
+        # failed change): there, the return stops at approach_x
+        return min(pos[0], self.approach_x), pos[1]
+
+    def tool_floor(self, n):
+        floor = self.printer.lookup_object('creator5_nozzle_floor', None)
+        return None if floor is None else floor.floor_for(n)
+
+    def tool_offset(self, n):
+        floor = self.printer.lookup_object('creator5_nozzle_floor', None)
+        return None if floor is None else floor.tool_offset(n)
+
+    def after_failure(self):
+        self._rest_lock()
+
+    def activate_steps(self, n):
+        # One motor for all four tools
+        shared = kiln_multihead_change.MultiheadChange
+        return shared.activate_steps(self, n) + [
+            ('gcode', "SYNC_EXTRUDER_MOTION EXTRUDER=%s MOTION_QUEUE=%s"
+             % (self.extruder_motor, self.extruders[n]))]
+
+    def get_status(self, eventtime):
+        status = kiln_multihead_change.MultiheadChange.get_status(
+            self, eventtime)
+        status.update(pid_results=dict(self.pid_results),
+                      dock_shift=list(self.dock_shift() or ()))
+        return status
 
     def dock_shift(self):
         """(x, y) added to every dock; None when the saved one is unusable"""
@@ -533,8 +336,8 @@ class Creator5Toolchange:
             return None
         var = macro.get_status(self.reactor.monotonic())
         try:
-            xs = [float(var['dock_x_t%d' % (n,)]) for n in range(TOOLS)]
-            ys = [float(var['dock_y_t%d' % (n,)]) for n in range(TOOLS)]
+            xs = [float(var['dock_x_t%d' % (n,)]) for n in range(self.tools)]
+            ys = [float(var['dock_y_t%d' % (n,)]) for n in range(self.tools)]
         except (KeyError, TypeError, ValueError):
             return None
         return xs, ys
@@ -587,14 +390,6 @@ class Creator5Toolchange:
         return ([self._pin(self.squeeze_vref)] + steps
                 + [self._pin(self.grip_vref)])
 
-    def _travel(self):
-        """mm/s for travel: [kiln_travel]'s setting where configured
-        (capped at travel_speed's 600 limit), else travel_speed"""
-        kt = self.printer.lookup_object('kiln_travel', None)
-        if kt is None:
-            return self.travel_speed
-        return min(kt.get_speed(), 600.)
-
     def _to_dock(self, docks, n, lane=False):
         """In front of dock n: X first (out of the docks' way), then Y,
         then in along X. lane: the head is at X <= approach_x already, so
@@ -608,306 +403,24 @@ class Creator5Toolchange:
     def _out(self, docks, n):
         return ('move', self.approach_x, docks[1][n], None, self.dock_speed)
 
-    def _drop_steps(self, docks, n, lane=False):
-        return ([('phase', 'dropping', n), ('sensor_note', n),
-                 self._sensor_step(n, False)]
+    def drop_steps(self, docks, n, lane=False):
+        return ([('phase', 'dropping', n)] + self.sensor_off(n)
                 + self._to_dock(docks, n, lane)
                 + [('check', n, IN_DOCK)]
                 + self._release_steps()
                 + [self._out(docks, n), ('check', n, DOCKED)])
 
-    def _pick_steps(self, docks, n, released=False, lane=False):
+    def pick_steps(self, docks, n, released=False, lane=False):
         """released: the same plan's drop just opened the grip (its
         release stops on the open endstop), so it isn't opened again"""
-        motor = self.extruder_motor
         to_dock = self._to_dock(docks, n, lane)
         return ([('phase', 'picking', n)] + to_dock[:-1]
                 + ([] if released else self._release_steps())
                 + to_dock[-1:]
                 + self._grip_steps()
                 + [('check', n, IN_DOCK), self._out(docks, n),
-                   ('check', n, CARRIAGE),
-                   ('gcode', "ACTIVATE_EXTRUDER EXTRUDER=%s"
-                    % (self.extruders[n],)),
-                   ('gcode', "SYNC_EXTRUDER_MOTION EXTRUDER=%s MOTION_QUEUE=%s"
-                    % (motor, self.extruders[n])),
-                   self._sensor_step(n, True), ('sensor_reset', n)])
-
-    def plan(self, current, target, back=True):
-        """Steps from `current` (-1: none) to `target` (-1: none).
-        back: return to where the head was (False: stay in the docks'
-        lane, at approach_x, for a caller whose next move takes its own
-        safe way)."""
-        toolhead = self.printer.lookup_object('toolhead')
-        now = self.reactor.monotonic()
-        status = toolhead.get_status(now)
-        pos = toolhead.get_position()
-        docks = self.docks()
-        z_homed = 'z' in status.get('homed_axes', '')
-        # The tool picked up must not end below its floor (its nozzle's
-        # drop below the probe pin): the bed goes down to it first, and
-        # stays there
-        floor_obj = self.printer.lookup_object('creator5_nozzle_floor', None)
-        ret_z = pos[2]
-        if z_homed and target >= 0 and floor_obj is not None:
-            ret_z = max(ret_z, floor_obj.floor_for(target))
-        steps = [('gcode', "SAVE_GCODE_STATE NAME=%s" % (STATE_NAME,))]
-        if z_homed:
-            # Down to travel_z before any X/Y travel (never up), so the
-            # nozzle doesn't cross the plate or a part at print height
-            z = max(ret_z, min(self.travel_z,
-                               status['axis_maximum'][2] - 0.001))
-            if self.z_hop > 0.:
-                # As the IFS swap's lift on the AD5X: at most to just below
-                # the top of Z
-                zmax = status['axis_maximum'][2]
-                z = max(z, min(pos[2] + self.z_hop, zmax - 0.001))
-            if z > pos[2]:
-                steps.append(('move', None, None, z, self.dock_speed))
-        if current >= 0:
-            steps += self._drop_steps(docks, current,
-                                      pos[0] <= self.approach_x)
-        if target >= 0:
-            steps += self._pick_steps(docks, target, released=current >= 0,
-                                      lane=current >= 0
-                                      or pos[0] <= self.approach_x)
-        # Back from the docks' lane in one diagonal (X <= approach_x: clear
-        # of the docks), then Z (and the G-code state) with the restore. Z
-        # stays where it is when it isn't homed, and at the new tool's
-        # floor when that is lower
-        steps.append(('phase', '', -1))
-        if not back:
-            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
-                          % (STATE_NAME,)))
-            return steps + [self._offset_step(floor_obj, target)]
-        # Never back past approach_x (in front of the docks: a jog, a
-        # failed change): there, the return stops at approach_x
-        back_x = min(pos[0], self.approach_x)
-        steps.append(('move', back_x, pos[1], None, self._travel()))
-        if z_homed and ret_z == pos[2] and back_x == pos[0]:
-            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=1"
-                          " MOVE_SPEED=%.3f" % (STATE_NAME,
-                                                self.return_speed)))
-        else:
-            if z_homed:
-                steps.append(('move', None, None, ret_z, self.return_speed))
-            steps.append(('gcode', "RESTORE_GCODE_STATE NAME=%s MOVE=0"
-                          % (STATE_NAME,)))
-        # The tool's G-code offset, after the restore (which brings back
-        # the old one): X/Y from tool alignment, Z its nozzle's height
-        # (creator5_nozzle_floor.tool_offset). None without a measured
-        # height: 0, so a print's first layer is refused by the floor
-        # instead of printed at a guessed height. MOVE=0: nothing moves,
-        # the next move goes where the G-code means.
-        steps.append(self._offset_step(floor_obj, target))
-        return steps
-
-    @staticmethod
-    def _offset_step(floor_obj, target):
-        off = None
-        if target >= 0 and floor_obj is not None:
-            off = floor_obj.tool_offset(target)
-        return ('gcode', "SET_GCODE_OFFSET X=%.4f Y=%.4f Z=%.4f MOVE=0"
-                % (off or (0., 0., 0.)))
-
-    @staticmethod
-    def describe(step):
-        kind = step[0]
-        if kind == 'gcode':
-            return step[1]
-        if kind == 'move':
-            axes = " ".join("%s=%.3f" % (a, v)
-                            for a, v in zip("XYZ", step[1:4]) if v is not None)
-            return "MOVE %s SPEED=%.1f" % (axes, step[4])
-        if kind == 'check':
-            return "CHECK T%d %s" % (step[1], step[2])
-        if kind == 'sensor_note':
-            return "NOTE SENSOR T%d" % (step[1],)
-        if kind == 'sensor_reset':
-            return "RESET SENSOR T%d" % (step[1],)
-        return "PHASE %s" % (step[1] or "done",)
-
-    # Running a plan
-    def _note_sensor(self, n):
-        """Before a drop: remember how far the tool's filament may still
-        go without a pulse. A visit shorter than detection_length would
-        otherwise never see a stopped spool: 2026-12-23, a tangle, 48 mm
-        a visit against 50"""
-        self.sensor_left.pop(n, None)
-        if n >= len(self.motion_sensors):
-            return
-        sensor = self._motion_sensor(self.motion_sensors[n])
-        runout_pos = getattr(sensor, 'filament_runout_pos', None)
-        if runout_pos is None:
-            return
-        # The position is read at the current time: the print's last moves
-        # must be over
-        self.printer.lookup_object('toolhead').wait_moves()
-        runout_pos = sensor.filament_runout_pos
-        self.sensor_left[n] = (runout_pos - sensor._get_extruder_pos(),
-                               runout_pos)
-
-    def _reset_sensor(self, n):
-        """The picked-up tool's motion sensor: filament present, its runout
-        distance counted from here (enabling it alone keeps a stale runout
-        from when it was off, and a runout then is never seen), less what
-        the tool had used without a pulse before its drop. Whole when the
-        wheel turned in between (filament loaded or freed by hand)"""
-        if n >= len(self.motion_sensors):
-            return
-        sensor = self._motion_sensor(self.motion_sensors[n])
-        if sensor is None:
-            return
-        update = getattr(sensor, '_update_filament_runout_pos', None)
-        if update is not None:
-            left, noted = self.sensor_left.pop(n, (None, None))
-            turned = noted != getattr(sensor, 'filament_runout_pos', None)
-            update()
-            if left is not None and not turned:
-                # Never used up already: a runout during the change is not
-                # acted on, and is reported only once
-                left = min(max(left, SENSOR_LEFT_MIN),
-                           sensor.detection_length)
-                sensor.filament_runout_pos -= sensor.detection_length - left
-        sensor.runout_helper.filament_present = True
-
-    def _check(self, number, want):
-        """The switches must read `want` within check_timeout s (polled,
-        after check_delay: a switch can bounce as the tool settles)"""
-        toolhead = self.printer.lookup_object('toolhead')
-        toolhead.wait_moves()
-        now = self.reactor.monotonic()
-        self.reactor.pause(now + self.check_delay)
-        end = now + self.check_delay + self.check_timeout
-        while True:
-            got = self.tool_state(number)
-            if got == CONFLICT:
-                got = IN_DOCK
-            if got == want:
-                return
-            now = self.reactor.monotonic()
-            if now >= end:
-                break
-            self.reactor.pause(min(now + .05, end))
-        if got != want:
-            raise self.gcode.error("T%d is %s, expected %s"
-                                   % (number, got, want))
-
-    def _run(self, steps):
-        # Only these moves may enter the docks' area ([creator5_dock_zone]
-        # refuses every other move into it)
-        with self.printer.lookup_object('creator5_dock_zone').tool_change():
-            self._run_steps(steps)
-
-    def _run_steps(self, steps):
-        toolhead = self.printer.lookup_object('toolhead')
-        gcode_move = self.printer.lookup_object('gcode_move')
-        for step in steps:
-            kind = step[0]
-            if kind == 'phase':
-                self.phase = step[1]
-            elif kind == 'move':
-                toolhead.manual_move(list(step[1:4]), step[4])
-                gcode_move.reset_last_position()
-            elif kind == 'check':
-                self._check(step[1], step[2])
-            elif kind == 'sensor_note':
-                self._note_sensor(step[1])
-            elif kind == 'sensor_reset':
-                self._reset_sensor(step[1])
-            else:
-                self.gcode.run_script_from_command(step[1])
-
-    def _change(self, gcmd, what, target, recovering=False, back=True):
-        """recovering: TOOL_RECOVER's park (target -1), which runs for real
-        with changes off or a dry run"""
-        self.last_error = ''
-        # The tool already on the carriage: nothing moves, so no gate (a
-        # print's own T<n> line comes with its hotend heated, which the
-        # gate refuses for a change)
-        if target >= 0 and self.tool_number() == target:
-            gcmd.respond_info("%s: T%d already mounted" % (what, target))
-            return
-        # Putting a tool back needs X and Y only (the recovery after a
-        # restart: Z can't home with a tool on the carriage); picking one
-        # up needs homed_axes
-        axes = self.homed_axes
-        if target < 0:
-            axes = "".join(a for a in self.homed_axes if a in 'xy')
-        why = self._gate(axes, recovering=recovering)
-        current = self.tool_number()
-        if why is None and target >= 0 and current != target:
-            if self.tool_state(target) != DOCKED:
-                why = "T%d is not in its dock (%s)" % (
-                    target, self.tool_state(target))
-        if why is not None:
-            self.last_error = "%s refused: %s" % (what, why)
-            raise gcmd.error(self.last_error)
-        if current == target:
-            gcmd.respond_info("%s: %s" % (what, "T%d already mounted"
-                                          % (target,) if target >= 0
-                                          else "no tool mounted"))
-            return
-        steps = self.plan(current, target, back=back)
-        self.last_plan = [self.describe(s) for s in steps]
-        self.target_tool = target
-        if self.dry_run and not recovering:
-            text = "\n".join(self.last_plan)
-            logging.info("creator5_toolchange: %s dry run:\n%s", what, text)
-            gcmd.respond_info("%s (dry run, nothing moved):\n%s"
-                              % (what, text))
-            return
-        logging.info("creator5_toolchange: %s from %d to %d", what, current,
-                     target)
-        self.status = 'changing'
-        try:
-            self._run(steps)
-        except Exception as e:
-            self.status, self.phase = 'error', ''
-            self.last_error = "%s failed: %s" % (what, e)
-            logging.exception("creator5_toolchange: %s", self.last_error)
-            # Put back the G-code modes, without a move (as the IFS swap's
-            # abort on the AD5X): nothing else moves after a failure
-            try:
-                self.printer.lookup_object('gcode_move').reset_last_position()
-                self.gcode.run_script_from_command(
-                    "RESTORE_GCODE_STATE NAME=%s MOVE=0" % (STATE_NAME,))
-            except Exception:
-                logging.exception("creator5_toolchange: restore failed")
-            self._rest_lock()
-            # Every heater off: a tool may be hot, docked, on the carriage
-            # or in between (in a print, virtual_sdcard's on_error_gcode
-            # does the same)
-            try:
-                self.gcode.run_script_from_command("TURN_OFF_HEATERS")
-            except Exception:
-                logging.exception("creator5_toolchange: heaters off failed")
-            raise gcmd.error(self.last_error)
-        self.status, self.phase = 'ready', ''
-
-    @staticmethod
-    def _tool_param(gcmd):
-        raw = gcmd.get('T', None)
-        if raw is None:
-            raw = gcmd.get('TOOL', None)
-        if raw is None:
-            raise gcmd.error("SELECT_TOOL: T=<0-3> missing")
-        text = raw.strip().strip('"').strip()
-        if text.lower().startswith('tool '):
-            text = text[5:].strip()
-        if text[:1] in ('T', 't'):
-            text = text[1:]
-        try:
-            n = int(text)
-        except ValueError:
-            raise gcmd.error("SELECT_TOOL: no tool %r" % (raw,))
-        if not 0 <= n < TOOLS:
-            raise gcmd.error("SELECT_TOOL: no tool %r (0-%d)"
-                             % (raw, TOOLS - 1))
-        return n
-
-    cmd_SELECT_TOOL_help = ("Change to tool T=<0-3> (refused unless"
-                            " [creator5_toolchange] enable: True)")
+                   ('check', n, CARRIAGE)]
+                + self.activate_steps(n) + self.sensor_on(n))
 
     def _change_at(self, gcmd, *args, **kw):
         """_change, into and out of the docks at DOCK_SPEED= (mm/s, never
@@ -924,19 +437,6 @@ class Creator5Toolchange:
             self._change(gcmd, *args, **kw)
         finally:
             self.dock_speed, self.squeeze_move = usual, squeeze
-
-    def cmd_SELECT_TOOL(self, gcmd):
-        target = self._tool_param(gcmd)
-        self._change_at(gcmd, "SELECT_TOOL T=%d" % (target,), target,
-                        back=bool(gcmd.get_int('RETURN', 1)))
-
-    cmd_UNSELECT_TOOL_help = ("Put the mounted tool back in its dock"
-                              " (refused unless [creator5_toolchange]"
-                              " enable: True)")
-
-    def cmd_UNSELECT_TOOL(self, gcmd):
-        self._change_at(gcmd, "UNSELECT_TOOL", -1,
-                        back=bool(gcmd.get_int('RETURN', 1)))
 
     cmd_TOOL_DOCK_LOOK_help = ("The empty carriage slowly to GAP= mm short of"
                                " dock T=<0-3>, to check that they line up;"
@@ -1012,21 +512,6 @@ class Creator5Toolchange:
         gcmd.respond_info("Dock shift: X %+.3f Y %+.3f%s" % (
             now + (" (not saved)" if self.trial_shift is not None else "",)))
 
-    cmd_TOOLCHANGE_INFO_help = "Show the tool changer's switches and gates"
-
-    def cmd_TOOLCHANGE_INFO(self, gcmd):
-        why = self._gate()
-        lines = ["tool on the carriage: %d" % (self.tool_number(),)]
-        lines += ["T%d: %s" % (n, self.tool_state(n)) for n in range(TOOLS)]
-        lines.append("enable: %s, dry_run: %s, status: %s"
-                     % (self.enable, self.dry_run, self.status))
-        lines.append("a change now: " + ("allowed" if why is None
-                                         else "refused: " + why))
-        if self.last_error:
-            lines.append("last error: " + self.last_error)
-        gcmd.respond_info("\n".join(lines))
-
-
     # PID calibration of every hotend, each on the carriage
     cmd_TOOLS_PID_CALIBRATE_help = ("PID-tune each hotend on the carriage:"
                                     " TARGET=<C> (220) TOOLS=0,1,2,3")
@@ -1040,9 +525,9 @@ class Creator5Toolchange:
             raise gcmd.error("TOOLS_PID_CALIBRATE: TOOLS=%r: tool numbers"
                              % (text,))
         if (not tools or len(set(tools)) != len(tools)
-                or any(not 0 <= t < TOOLS for t in tools)):
+                or any(not 0 <= t < self.tools for t in tools)):
             raise gcmd.error("TOOLS_PID_CALIBRATE: TOOLS=%r: each of 0-%d"
-                             " at most once" % (text, TOOLS - 1))
+                             " at most once" % (text, self.tools - 1))
         return tools
 
     def _pid_result(self, name):
@@ -1238,11 +723,7 @@ class Creator5Toolchange:
             self._lift_over(moved=self.lifted)
 
     def _handle_ready(self):
-        # The heater board reports its switches shortly after the start
-        # (until then every one reads released): follow the carriage then
-        self.reactor.register_timer(
-            self.follow_carriage,
-            self.reactor.monotonic() + self.sensor_delay)
+        kiln_multihead_change.MultiheadChange._handle_ready(self)
         if self.z_timer is None:
             self.z_timer = self.reactor.register_timer(self._note_z,
                                                        self.reactor.NOW)
