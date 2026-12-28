@@ -743,6 +743,10 @@ class Creator5Motor:
         """Electrical Hz at a motor speed (mm/s)"""
         return speed / self.travel_per_rev * self.pole_pairs
 
+    def crossover_mms(self):
+        """The motor speed (mm/s) a hybrid motor closes its loop at"""
+        return self.stagec['up'] * self.travel_per_rev
+
     def fw_dirs(self):
         """The firmware's directions for forward and reverse (Klipper's
         position counting up, down): swapped on an inverted dir pin"""

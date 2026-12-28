@@ -219,7 +219,7 @@ check("the first look at each dock comes before the fork reaches it",
           "TOOL_DOCK_LOOK T=0 GAP=5 SPEED=5",
           "TOOL_DOCK_LOOK T=1 GAP=38 SPEED=5"])
 check("saved after the looks, before the first pick-up",
-      at(w, "T3: do they line up?") < at(w, "SHIFT SAVE=1")
+      at(w, "T3, 38 mm away: do they line up?") < at(w, "SHIFT SAVE=1")
       < at(w, "SELECT_TOOL T=0"))
 check("all four tried slowly", sum("SELECT_TOOL T=" in x and
                                    "DOCK_SPEED=10" in x for x in w.log) == 4)
@@ -266,7 +266,7 @@ w, m, err = go(fail="TARGET=PROBE")
 check("the bowl not measured: Z not homed after", err and w.cleared == "z"
       and not any("DOCK" in x for x in w.log))
 for what, answer in (("a no", "no"), ("an abort", "abort")):
-    w, m, err = go(answers={"T1: do they": answer})
+    w, m, err = go(answers={"T1, 38 mm away": answer})
     check("%s at a dock: straight out, nothing kept or picked" % (what,),
           err and w.log[-1].startswith("TOOL_DOCK_LOOK OUT=1")
           and w.tc.trial_shift is None and w.cleared == "z"

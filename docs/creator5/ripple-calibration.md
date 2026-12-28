@@ -113,6 +113,10 @@ Options: `STEPPER=`, `SPEEDS=` (motor mm/s; Z defaults to 2, 3, 5, 7, 10, 15), `
 `SETTLE=`, `CHIP=`, `Z=`, `X=`, `Y=`. A harmonic well above its noise floor is one a calibration
 can lower. Z's measurement took about 30 s on our printer.
 
+Motors in `mode: hybrid` (X and Y as shipped) close their loop above `crossover_speed` (2.5 rev/s,
+about 101 mm/s), and the correction no longer acts there. Calibration therefore uses speeds below
+it (by default up to 90 % of it) and refuses a `SPEEDS=` above it.
+
 ## Calibrate
 
 ```

@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
-Date: Sun, 27 Dec 2026 23:30:00 -0700
+Date: Mon, 28 Dec 2026 00:40:00 -0700
 Subject: [PATCH] creator5: the first setup measures the nozzles on the bowl
 
 The setup's calibration, and Calibration > Guided calibration, start with
@@ -31,16 +31,16 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/printer/calibration_catalog_inputs.cpp        |   3 +
  src/ui/calibration/ui_calibration_hub_overlay.cpp |  35 ++++++-
  src/ui/calibration/ui_calibration_run_overlay.cpp |   5 +
- src/ui/calibration/ui_kiln_run_overlay.cpp        | 107 +++++++++++++++++++++-
- src/ui/calibration/ui_overlay_pa_tuning.cpp       |   5 +
+ src/ui/calibration/ui_kiln_run_overlay.cpp        | 112 +++++++++++++++++++++-
+ src/ui/calibration/ui_overlay_pa_tuning.cpp       |   9 ++
  src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++++-
  ui_xml/calibration_run_overlay.xml                |   6 ++
  ui_xml/kiln_run_overlay.xml                       |   2 +-
  ui_xml/pa_tuning_overlay.xml                      |  18 +++-
- 18 files changed, 287 insertions(+), 14 deletions(-)
+ 18 files changed, 296 insertions(+), 14 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
-index e1a17d99c2..eed68cff06 100644
+index e1a17d9..eed68cf 100644
 --- a/include/calibration_catalog.h
 +++ b/include/calibration_catalog.h
 @@ -82,6 +82,8 @@ struct StepInfo {
@@ -64,7 +64,7 @@ index e1a17d99c2..eed68cff06 100644
      ZOffsetCalibrationStrategy z_strategy{};
      /// The probe measures with the nozzle itself (see probe_contacts_nozzle()).
 diff --git a/include/printer_discovery.h b/include/printer_discovery.h
-index e278468447..a1e982602c 100644
+index e278468..a1e9826 100644
 --- a/include/printer_discovery.h
 +++ b/include/printer_discovery.h
 @@ -876,6 +876,16 @@ class PrinterDiscovery {
@@ -104,7 +104,7 @@ index e278468447..a1e982602c 100644
      bool firmware_runs_start_macro_before_file_ = false;    ///< start_macro_injection.h
      int chamber_fan_resting_deci_ = 0; ///< Cooling fan's configured resting/off target
 diff --git a/include/ui_calibration_run_overlay.h b/include/ui_calibration_run_overlay.h
-index 8186a22b43..01f15e1d93 100644
+index 8186a22..01f15e1 100644
 --- a/include/ui_calibration_run_overlay.h
 +++ b/include/ui_calibration_run_overlay.h
 @@ -289,6 +289,7 @@ class CalibrationRunOverlay : public OverlayBase {
@@ -116,7 +116,7 @@ index 8186a22b43..01f15e1d93 100644
      helix::Subject offers_save_;
      helix::Subject hide_discard_;
 diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
-index 97d75051f6..6cce5b0f8e 100644
+index 97d7505..6cce5b0 100644
 --- a/include/ui_kiln_run_overlay.h
 +++ b/include/ui_kiln_run_overlay.h
 @@ -16,6 +16,7 @@
@@ -181,10 +181,10 @@ index 97d75051f6..6cce5b0f8e 100644
  void init_kiln_run_handlers();
  
 diff --git a/include/ui_overlay_pa_tuning.h b/include/ui_overlay_pa_tuning.h
-index f8efa0c4e8..32e53f6a9e 100644
+index 82b4377..367d2ba 100644
 --- a/include/ui_overlay_pa_tuning.h
 +++ b/include/ui_overlay_pa_tuning.h
-@@ -437,6 +437,8 @@ class PaTuningOverlay : public OverlayBase {
+@@ -440,6 +440,8 @@ class PaTuningOverlay : public OverlayBase {
      char spoolman_text_buf_[160] = {};
      helix::Subject can_save_spool_{};
      helix::Subject can_save_config_{};
@@ -194,7 +194,7 @@ index f8efa0c4e8..32e53f6a9e 100644
      helix::Subject can_save_material_{};
  
 diff --git a/include/ui_wizard_calibration.h b/include/ui_wizard_calibration.h
-index c1d4ccb74b..a2efbb4b87 100644
+index c1d4ccb..a2efbb4 100644
 --- a/include/ui_wizard_calibration.h
 +++ b/include/ui_wizard_calibration.h
 @@ -37,7 +37,7 @@ class WizardCalibrationStep : public Step {
@@ -207,7 +207,7 @@ index c1d4ccb74b..a2efbb4b87 100644
  
  WizardCalibrationStep* get_wizard_calibration_step();
 diff --git a/src/calibration/calibration_run.cpp b/src/calibration/calibration_run.cpp
-index 2fa0f18521..7fbc9edd53 100644
+index 2fa0f18..7fbc9ed 100644
 --- a/src/calibration/calibration_run.cpp
 +++ b/src/calibration/calibration_run.cpp
 @@ -65,7 +65,7 @@ const char* status_name(StepStatus s) {
@@ -220,7 +220,7 @@ index 2fa0f18521..7fbc9edd53 100644
          }
      }
 diff --git a/src/printer/ams_backend_toolchanger.cpp b/src/printer/ams_backend_toolchanger.cpp
-index 868ff46a58..59d48c1435 100644
+index 868ff46..59d48c1 100644
 --- a/src/printer/ams_backend_toolchanger.cpp
 +++ b/src/printer/ams_backend_toolchanger.cpp
 @@ -2148,6 +2148,20 @@ helix::mount_feed::Request AmsBackendToolChanger::build_feed_request(const std::
@@ -245,7 +245,7 @@ index 868ff46a58..59d48c1435 100644
          req.prompt_text =
              docked.size() == 1
 diff --git a/src/printer/calibration_catalog.cpp b/src/printer/calibration_catalog.cpp
-index 85cca7c6eb..b09d769cc3 100644
+index 85cca7c..b09d769 100644
 --- a/src/printer/calibration_catalog.cpp
 +++ b/src/printer/calibration_catalog.cpp
 @@ -240,6 +240,10 @@ std::vector<StepInfo> applicable_steps(const CatalogInputs& in) {
@@ -260,7 +260,7 @@ index 85cca7c6eb..b09d769cc3 100644
              // Tuning that works needs no new run; only a heater with none does.
              if (heaters_all_tuned(in)) {
 diff --git a/src/printer/calibration_catalog_inputs.cpp b/src/printer/calibration_catalog_inputs.cpp
-index 43695a134b..f5cef5ec05 100644
+index 43695a1..f5cef5e 100644
 --- a/src/printer/calibration_catalog_inputs.cpp
 +++ b/src/printer/calibration_catalog_inputs.cpp
 @@ -72,6 +72,9 @@ CatalogInputs catalog_inputs_from(const PrinterState& state) {
@@ -274,7 +274,7 @@ index 43695a134b..f5cef5ec05 100644
      if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
          in.mesh_points = mesh_points_of(api->advanced().get_active_bed_mesh());
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index 4e5b1b2263..ed3fb2a68a 100644
+index 4e5b1b2..ed3fb2a 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 @@ -63,6 +63,10 @@ bool same_object(const std::string& name, const char* lower) {
@@ -350,7 +350,7 @@ index 4e5b1b2263..ed3fb2a68a 100644
               get_calibration_run_overlay().open();
  #endif
 diff --git a/src/ui/calibration/ui_calibration_run_overlay.cpp b/src/ui/calibration/ui_calibration_run_overlay.cpp
-index 2d8cb2b31a..ba1b74a81f 100644
+index 2d8cb2b..ba1b74a 100644
 --- a/src/ui/calibration/ui_calibration_run_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_run_overlay.cpp
 @@ -450,6 +450,7 @@ void CalibrationRunOverlay::init_subjects() {
@@ -373,10 +373,15 @@ index 2d8cb2b31a..ba1b74a81f 100644
          calibration::guided_run_steps(calibration::current_printer_steps(get_printer_state()));
      picked_.fill(false);
 diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_kiln_run_overlay.cpp
-index b7d9611fb8..6979e880eb 100644
+index b7d9611..c70a5d6 100644
 --- a/src/ui/calibration/ui_kiln_run_overlay.cpp
 +++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
-@@ -6,6 +6,7 @@
+@@ -2,10 +2,12 @@
+ #include "ui_kiln_run_overlay.h"
+ 
+ #include "ui_callback_helpers.h"
++#include "ui_emergency_stop.h"
+ #include "ui_nav.h"
  
  #include "action_prompt_manager.h"
  #include "app_globals.h"
@@ -384,7 +389,7 @@ index b7d9611fb8..6979e880eb 100644
  #include "core/static_panel_registry.h"
  #include "core/static_subject_registry.h"
  #include "i_moonraker_api.h"
-@@ -32,6 +33,12 @@ constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
+@@ -32,6 +34,12 @@ constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
  constexpr uint32_t kPollMs = 1000;
  /// Polls the printer may still report the run before this one.
  constexpr int kStartPolls = 5;
@@ -397,7 +402,7 @@ index b7d9611fb8..6979e880eb 100644
  
  std::string string_at(const nlohmann::json& object, const char* key) {
      const auto it = object.find(key);
-@@ -106,6 +113,7 @@ void KilnRunOverlay::init_subjects() {
+@@ -106,6 +114,7 @@ void KilnRunOverlay::init_subjects() {
      add_int(percent_, 0, "kiln_run_percent");
      add_int(working_, 1, "kiln_run_working");
      add_int(ended_, 0, "kiln_run_ended");
@@ -405,7 +410,7 @@ index b7d9611fb8..6979e880eb 100644
      add_int(tool_count_, 0, "kiln_run_tool_count");
      for (size_t i = 0; i < kMaxTools; ++i) {
          add_int(tool_[i], Waiting, "kiln_run_tool_" + std::to_string(i));
-@@ -141,6 +149,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -141,6 +150,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
      }
      if (!running_) {
          running_ = true;
@@ -415,7 +420,7 @@ index b7d9611fb8..6979e880eb 100644
          seen_running_ = false;
          stale_polls_ = 0;
          clear_buttons();
-@@ -157,7 +168,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -157,7 +169,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
              [](lv_timer_t* t) { static_cast<KilnRunOverlay*>(lv_timer_get_user_data(t))->poll(); },
              kPollMs, this));
      }
@@ -426,7 +431,7 @@ index b7d9611fb8..6979e880eb 100644
      lv_subject_notify(&title_);
  }
  
-@@ -215,14 +228,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -215,14 +229,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (!live && !seen_running_ && ++stale_polls_ < kStartPolls) {
          return; // the run before this one
      }
@@ -456,7 +461,7 @@ index b7d9611fb8..6979e880eb 100644
              end(lv_tr("Finished"), status.result.empty() ? status.message : status.result);
          } else if (status.state == "aborted") {
              end(lv_tr("Stopped"), lv_tr("The heaters are off."));
-@@ -234,6 +261,15 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -234,6 +262,15 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (closed_ && sent_after_close && status.state != "waiting_user") {
          leave_question(); // answered elsewhere
      }
@@ -472,7 +477,7 @@ index b7d9611fb8..6979e880eb 100644
      if (!asking_) {
          set_text(heading_, status.message);
          lv_subject_set_int(&percent_, status.percent);
-@@ -272,6 +308,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+@@ -272,6 +309,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
          lv_subject_set_int(&button_shown_[i], answers[i]->color == "primary" ? 1 : 2);
      }
      lv_subject_set_int(&working_, 0);
@@ -484,7 +489,18 @@ index b7d9611fb8..6979e880eb 100644
      if (!is_visible()) {
          show(lv_screen_active()); // left, or covered: the printer waits for an answer
      }
-@@ -317,14 +358,76 @@ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
+@@ -297,6 +339,10 @@ void KilnRunOverlay::press(int button) {
+         return;
+     }
+     set_text(heading_, lv_tr("One moment"));
++    if (macro_ == kRippleMacro && gcode.find("ANSWER=save") != std::string::npos) {
++        // It restarts Klipper as asked: no alarm about it
++        EmergencyStopOverlay::instance().suppress_recovery_dialog(recovery_suppression::LONG);
++    }
+     leave_question();
+     send(gcode);
+ }
+@@ -317,14 +363,76 @@ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
      clear_buttons();
      set_text(heading_, title);
      set_text(text_, text);
@@ -562,10 +578,10 @@ index b7d9611fb8..6979e880eb 100644
      register_xml_callbacks({
          {"on_kiln_run_button",
 diff --git a/src/ui/calibration/ui_overlay_pa_tuning.cpp b/src/ui/calibration/ui_overlay_pa_tuning.cpp
-index 009cdd2b87..a92601c5c1 100644
+index 71eff7b..9b71471 100644
 --- a/src/ui/calibration/ui_overlay_pa_tuning.cpp
 +++ b/src/ui/calibration/ui_overlay_pa_tuning.cpp
-@@ -219,6 +219,7 @@ void PaTuningOverlay::init_subjects() {
+@@ -222,6 +222,7 @@ void PaTuningOverlay::init_subjects() {
                                    subjects_);
          UI_MANAGED_SUBJECT_INT(can_save_spool_, 0, "pa_tune_can_save_spool", subjects_);
          UI_MANAGED_SUBJECT_INT(can_save_config_, 0, "pa_tune_can_save_config", subjects_);
@@ -573,7 +589,7 @@ index 009cdd2b87..a92601c5c1 100644
          UI_MANAGED_SUBJECT_INT(can_save_material_, 0, "pa_tune_can_save_material", subjects_);
          UI_MANAGED_SUBJECT_STRING(error_, error_buf_, "", "pa_tune_error", subjects_);
          UI_MANAGED_SUBJECT_STRING(time_line_, time_line_buf_, "", "pa_tune_time_line", subjects_);
-@@ -334,6 +335,10 @@ void PaTuningOverlay::register_callbacks() {
+@@ -345,6 +346,10 @@ void PaTuningOverlay::register_callbacks() {
  
  void PaTuningOverlay::on_activate() {
      OverlayBase::on_activate();
@@ -582,10 +598,21 @@ index 009cdd2b87..a92601c5c1 100644
 +    lv_subject_set_int(&kiln_tools_, get_printer_state().get_discovery().has_macro("KILN_NOZZLE_BOWL") ? 1 : 0);
 +#endif
      if (stage_ == SETUP) {
-         auto& tools = helix::ToolState::instance();
-         active_tool_observer_ = helix::ui::observe<int>(
+         // Direct drive or Bowden is a fact of the printer: only an unknown one is asked for it
+         const std::string drive =
+@@ -1532,6 +1537,10 @@ void PaTuningOverlay::fetch_result_spool(int spool_id) {
+ }
+ 
+ std::string PaTuningOverlay::extruder_label() const {
++    // Kiln's tools go by their G-code name, as in the slicer and on the docks
++    if (lv_subject_get_int(const_cast<lv_subject_t*>(&kiln_tools_)) && tuned_tool_ >= 0) {
++        return helix::ui::tool_label(tuned_tool_);
++    }
+     const std::string label = helix::ToolState::instance().display_label_for_extruder(extruder_);
+     return label.empty() ? std::string(lv_tr("the extruder")) : label;
+ }
 diff --git a/src/ui/wizard/ui_wizard_calibration.cpp b/src/ui/wizard/ui_wizard_calibration.cpp
-index 64f067d1bc..3a0e0124b2 100644
+index 64f067d..3a0e012 100644
 --- a/src/ui/wizard/ui_wizard_calibration.cpp
 +++ b/src/ui/wizard/ui_wizard_calibration.cpp
 @@ -3,12 +3,16 @@
@@ -678,7 +705,7 @@ index 64f067d1bc..3a0e0124b2 100644
           }},
      });
 diff --git a/ui_xml/calibration_run_overlay.xml b/ui_xml/calibration_run_overlay.xml
-index 9a4c912808..43380b4ac5 100644
+index 9a4c912..43380b4 100644
 --- a/ui_xml/calibration_run_overlay.xml
 +++ b/ui_xml/calibration_run_overlay.xml
 @@ -259,6 +259,12 @@
@@ -695,7 +722,7 @@ index 9a4c912808..43380b4ac5 100644
                      width="100%" bind_text="cal_run_error" long_mode="wrap" style_text_font="#cal_font_detail"
                      style_text_color="#danger">
 diff --git a/ui_xml/kiln_run_overlay.xml b/ui_xml/kiln_run_overlay.xml
-index f4f84f9cd1..716a382a9d 100644
+index f4f84f9..716a382 100644
 --- a/ui_xml/kiln_run_overlay.xml
 +++ b/ui_xml/kiln_run_overlay.xml
 @@ -69,7 +69,7 @@
@@ -708,10 +735,10 @@ index f4f84f9cd1..716a382a9d 100644
          <event_cb trigger="clicked" callback="on_kiln_run_done"/>
        </ui_button>
 diff --git a/ui_xml/pa_tuning_overlay.xml b/ui_xml/pa_tuning_overlay.xml
-index 3c86241f76..667a4bad04 100644
+index b0ee62e..d9f8bde 100644
 --- a/ui_xml/pa_tuning_overlay.xml
 +++ b/ui_xml/pa_tuning_overlay.xml
-@@ -394,6 +394,7 @@
+@@ -397,6 +397,7 @@
              <lv_obj name="pa_slicer_card"
                      width="100%" height="content" flex_flow="column" style_pad_gap="#space_xs" scrollable="false">
                <style name="warn_card"/>
@@ -719,7 +746,7 @@ index 3c86241f76..667a4bad04 100644
                <lv_obj flex_flow="row" style_flex_cross_place="center" style_pad_gap="#space_xs" scrollable="false">
                  <style name="plain_row"/>
                  <icon src="alert" size="xs" variant="warning"/>
-@@ -405,10 +406,25 @@
+@@ -408,10 +409,25 @@
                            long_mode="wrap"
                            text="Clear pressure advance in your slicer's filament profile. A slicer that sets it overwrites this value at every print."/>
              </lv_obj>
@@ -733,7 +760,7 @@ index 3c86241f76..667a4bad04 100644
 +                         text="Now enter it in OrcaSlicer" style_text_font="#font_body_bold" long_mode="wrap"/>
 +              <text_small width="100%"
 +                          long_mode="wrap"
-+                          text="Edit this filament there, tick Enable pressure advance and type this value. It then goes with that filament, whichever tool prints it. Do this once for each kind of filament."/>
++                          text="OrcaSlicer is the program on your computer that prepares prints. Edit this filament there, tick Enable pressure advance and type this value. Do this once for each kind of filament: it then works on every tool."/>
 +              <text_small width="100%"
 +                          long_mode="wrap" style_text_color="#text_muted"
 +                          text="Save to Config sets the printer's value for all four tools. Files that bring their own ignore it."/>

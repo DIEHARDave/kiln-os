@@ -48,8 +48,10 @@
 # - Needs: X, Y and Z homed, the sense offset fixed (about 2 s of X/Y
 #   moves after a start), no tool on the carriage for CALIBRATE (the
 #   terms are the bare carriage's; MEASURE reads with one on too), the bed
-#   lowered to Z= first (never raised), open loop. The terms stay in use;
-#   SAVE_CONFIG keeps them.
+#   lowered to Z= first (never raised), the motor open loop or hybrid: a
+#   hybrid motor's terms act, and are found, below the speed its loop closes
+#   at (crossover_speed, 100 mm/s). The terms stay in use; SAVE_CONFIG keeps
+#   them.
 #
 # The coherent measurement (passes locked to the motor angle, phasors
 # averaged, noise at the half orders) and keeping a change only for a clear
@@ -84,6 +86,8 @@ MEASURED = (1, 2, 3, 4, 5, 6, 7, 8)          # MOTOR_RIPPLE_MEASURE
 # Along the motor's path (DIRECTION's sign): the motor's position counting up,
 # creator5_motor's forward (its terms are (forward, reverse) pairs)
 DIRS = ('fwd', 'back')
+# The top speed in mode hybrid: this share of the speed the loop closes at
+HYBRID_SHARE = 0.9
 FREQ_SHARE = 0.4      # of the sample rate: the highest frequency measured
 PROBE_MRAD = 20.      # the cos and sin steps, the offset learned
 # ... the offset fixed: twice the response (the learning cancelled about
@@ -372,8 +376,8 @@ class RippleCalibrate:
             " speeds, listens with the toolhead's accelerometer and corrects"
             " each motor. About 10 minutes, loud at times. Nothing heats.",
             "Kiln ships corrections that suit most printers: this is for"
-            " fine, even lines on walls that they don't remove. Take"
-            " everything off the bed and keep your hands out."],
+            " fine, even lines on walls that they don't remove. The build"
+            " plate stays on, with nothing lying on it. Keep your hands out."],
             [("Start", "ok", "primary"),
              ("Skip: keep Kiln's", "skip")]) == "skip":
             s.result("skipped, the corrections in use stay")
@@ -426,18 +430,26 @@ class RippleCalibrate:
                 if m.ripple_cmd is None or m.knot_cmd is None:
                     raise gcmd.error("%s: no ripple correction in this"
                                      " firmware" % (name,))
-                if m.mode != 'open_loop':
-                    raise gcmd.error("%s: the ripple correction is open"
-                                     " loop only (mode %s)" % (name, m.mode))
+                if m.mode not in ('open_loop', 'hybrid'):
+                    raise gcmd.error("%s: the ripple correction needs an"
+                                     " open loop motor (mode %s)"
+                                     % (name, m.mode))
             motors.append(m)
         if any(is_z(m) for m in motors) and len(motors) > 1:
             raise gcmd.error("STEPPER: stepper_z is measured on its own")
         return motors
 
-    def _speeds(self, gcmd, motors):
+    def _speeds(self, gcmd, motors, need_terms):
         text = gcmd.get('SPEEDS', None)
+        # A hybrid motor closes its loop at crossover_speed: the correction
+        # is out of the current from there, so terms are found below it
+        top = min([m.crossover_mms() for m in motors
+                   if need_terms and m.mode == 'hybrid'] or [float('inf')])
         try:
             default = Z_SPEEDS if is_z(motors[0]) else SPEEDS
+            if default[-1] >= top:
+                default = tuple(v for v in default if v < HYBRID_SHARE * top
+                                ) + (float(int(HYBRID_SHARE * top)),)
             speeds = default if text is None else tuple(
                 float(v) for v in text.split(','))
         except ValueError:
@@ -445,6 +457,10 @@ class RippleCalibrate:
         if not speeds or any(b <= a for a, b in zip(speeds, speeds[1:])) \
                 or speeds[0] <= 0. or len(speeds) > 6:
             raise gcmd.error("SPEEDS: 1 to 6 speeds above 0, rising")
+        if speeds[-1] >= top:
+            raise gcmd.error("SPEEDS: %.0f mm/s: in mode hybrid the loop"
+                             " closes at %.0f mm/s and the correction no"
+                             " longer acts" % (speeds[-1], top))
         toolhead = self.printer.lookup_object('toolhead')
         max_v = toolhead.get_max_velocity()[0]
         if is_z(motors[0]) and self.max_z_v is not None:
@@ -492,7 +508,7 @@ class RippleCalibrate:
     def _setup(self, gcmd, need_terms):
         self._caps, self._settled = {}, None
         motors = self._motors(gcmd, need_terms)
-        speeds = self._speeds(gcmd, motors)
+        speeds = self._speeds(gcmd, motors, need_terms)
         # MEASURE reads with a tool on too (the extra mass; the terms
         # are the bare carriage's, CALIBRATE refuses one)
         status, self.tool = self._check_ready(gcmd, not need_terms)

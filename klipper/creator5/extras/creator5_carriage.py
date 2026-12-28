@@ -72,6 +72,7 @@ TOOLS = 4
 COLD = 50
 
 INSPECT = (
+    "The four tools are T0 to T3, T0 nearest the door.",
     "Look at the four tools in their docks from the front. Where the carriage"
     " takes hold of them there must be no strand or blob of filament. The"
     " nozzles don't have to be clean for this.",
@@ -84,17 +85,19 @@ HANDS = (
     " is loose, and nothing lies on the bed.")
 TIPS = (
     "Look at every nozzle from below. They are cold now: pick off any bead or"
-    " thread that came out while they cooled.",
+    " thread on them.",
     "The build plate stays off and nothing lies on the bed. Next the printer"
     " homes and measures again: keep your hands out.")
 PLATE_OFF = (
-    "Take the build plate off. The printer measures the bowl underneath it"
-    " with the carriage's probe pin.",
+    "Take the build plate off: the thin sheet you print on. Magnets hold it,"
+    " so lift it at one corner. Under it, near the back left, is the"
+    " alignment bowl, a small metal cup. The carriage touches it with its"
+    " probe pin, then with each nozzle.",
     "Nothing else may lie on the bed. Next the printer homes and moves:"
     " keep your hands out.")
 PLATE_ON = (
     "Put the build plate back on, flat and in its place.",
-    "Z homes on it next.")
+    "Z homes on it next: the probe pin touches it once.")
 
 
 class Creator5Carriage:
@@ -218,8 +221,8 @@ class Creator5Carriage:
                 " measure every nozzle's height now (about 3 minutes, nothing"
                 " heats).",
                 "Only this needs perfectly clean nozzles: a little filament on"
-                " a tip gives a wrong height. The paper test after this"
-                " doesn't need it."],
+                " a tip gives a wrong height. Skipped, the heights can be"
+                " measured later from the Calibration page."],
                 [("They are clean: measure", "measure", "primary"),
                  ("Clean them first", "clean"),
                  ("Skip", "skip")])
@@ -382,7 +385,7 @@ class Creator5Carriage:
             " it did. All four docks are corrected by that." % shift,
             "Next the empty carriage goes slowly up to each dock and stops"
             " short of it, the last time at %g mm. Nothing is picked up yet."
-            " Watch from the front; Stop (or Abort) ends it after the move it"
+            " Watch from the front. If you stop it, it ends after the move it"
             " is on."
             % (self.looks[-1],)],
             [("Go to the docks", "ok", "primary")])
@@ -401,7 +404,7 @@ class Creator5Carriage:
                 s.run_gcode("TOOL_DOCK_LOOK T=%d GAP=%g SPEED=%g"
                             % (n, gap, self.look_speed))
                 near = gap == self.looks[-1]
-                if s.ask("T%d: do they line up?" % (n,), [
+                if s.ask("T%d, %g mm away: do they line up?" % (n, gap), [
                         "The carriage stands %g mm in front of T%d. Look from"
                         " above and from the front: it must point straight at"
                         " the middle of the tool, not to one side%s." % (
@@ -584,11 +587,14 @@ class Creator5Carriage:
                 " and tube still on. The motors are off: push the carriage"
                 " aside first if it is in the way. Don't push the side lever"
                 " in, it cuts the filament." % (n,),
-                "Hold it by its body, the nozzle away from you and from the"
-                " cables. Only then heat it."],
+                "Have a brass brush ready, or pliers with a folded cloth. Hold"
+                " the tool by its plastic body, the nozzle away from you and"
+                " from the cables. The nozzle and the metal around it get to"
+                " about %.0f C and burn at once: gloves help. Only then heat"
+                " it." % (self._clean_at(n),)],
                 [("T%d is in my hand: heat it" % (n,), "heat", "primary"),
                  ("Skip T%d" % (n,), "skip")]
-                + ([("No more", "end")] if tools is None else []))
+                + ([("Skip the rest", "end")] if tools is None else []))
             if key != "heat":
                 self._mark(n, 'skip')
             if key == "end":
@@ -612,10 +618,14 @@ class Creator5Carriage:
         self.setup.pause(.5)
         return self.printer.lookup_object('creator5_toolchange').tool_state(n)
 
+    def _clean_at(self, n):
+        """C to wipe tool n's nozzle at: its filament's, else clean_temp"""
+        mats = self.printer.lookup_object('kiln_materials', None)
+        return (mats.temp(n) if mats is not None else None) or self.clean_temp
+
     def _clean_in_hand(self, n):
         s = self.setup
-        mats = self.printer.lookup_object('kiln_materials', None)
-        temp = (mats.temp(n) if mats is not None else None) or self.clean_temp
+        temp = self._clean_at(n)
         heater = self.printer.lookup_object(self._hotends()[n])
         reactor = self.printer.get_reactor()
         try:
