@@ -1,0 +1,539 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:30:00 -0500
+Subject: [PATCH] ad5x: load a slot in a pause with Kiln's IFS module
+
+The standalone module's IFS_LOAD counted as unverified, so every load in a
+pause was refused with Kiln OS's IFS driver, and the runout dialog's Load
+sent zMod's INSERT_PRUTOK_IFS, which the driver doesn't have.
+
+Kiln's IFS_LOAD homes nothing in a pause and refuses an unhomed printer
+itself. A loaded toolhead is changed as at a tool change of the print:
+lifted, cut, purged at the box, and back to where the pause parked it. So
+with Kiln's module, known by the "operation" field of its status, a paused
+and homed job may load, whatever the toolhead holds. Unhomed it stays
+refused, with a text that says what is left to do. The runout dialog sends
+IFS_LOAD SLOT=n, and the sidebar's Load offers the slot that ran out,
+which stays the active one. Another module, zMod and every other filament
+system are as before.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+---
+ include/ams_backend.h                       | 32 ++++++++++
+ include/ams_backend_ad5x_ifs.h              | 25 ++++++--
+ include/ams_subscription_backend.h          |  2 +-
+ include/print_lifecycle_state.h             |  4 +-
+ src/printer/ams_backend_ad5x_ifs.cpp        | 27 ++++++++-
+ src/printer/ams_subscription_backend.cpp    | 19 ++++--
+ src/ui/filament/filament_op_execute.cpp     |  5 +-
+ src/ui/filament/ui_ams_context_menu.cpp     |  5 +-
+ src/ui/filament/ui_ams_sidebar.cpp          | 18 ++++--
+ tests/test_helpers/ad5x_ifs_test_access.h   |  8 +++
+ tests/unit/test_ams_ad5x_kiln_ifs.cpp       | 26 +++++++++
+ tests/unit/test_ams_backend_ad5x_ifs_7.cpp  | 28 +++++++++
+ tests/unit/test_ams_paused_filament_ops.cpp | 90 ++++++++++++++++++++++++++++-
+ 13 files changed, 264 insertions(+), 25 deletions(-)
+
+diff --git a/include/ams_backend.h b/include/ams_backend.h
+index ec2f741d..74cc4587 100644
+--- a/include/ams_backend.h
++++ b/include/ams_backend.h
+@@ -1126,6 +1126,38 @@ class AmsBackend : public AmsCapabilityHost {
+         return false;
+     }
+ 
++    /**
++     * @brief Is @p slot_index still named as the loaded slot although its
++     *        filament ran out of the toolhead?
++     *
++     * can_unload_from_toolhead() stays true for it, so that what is left can be
++     * pulled back, but the slot can be loaded again.
++     */
++    [[nodiscard]] virtual bool slot_ran_out_of_toolhead(int slot_index) const {
++        (void)slot_index;
++        return false;
++    }
++
++    /**
++     * @brief Does a paused job refuse a load dispatched now because of the
++     *        unload it begins with?
++     *
++     * The answer print_blocks_filament_load() takes for its unload term:
++     * load_unloads_toolhead_now(), except on a backend whose load clears the
++     * head in a pause as it does at a tool change of the print.
++     */
++    [[nodiscard]] virtual bool paused_load_refused_for_unload() const {
++        return load_unloads_toolhead_now();
++    }
++
++    /**
++     * @brief What to tell the user when a paused job refuses a load because
++     *        the toolhead is not homed, translated. Empty: the general texts.
++     */
++    [[nodiscard]] virtual std::string paused_load_unhomed_text() const {
++        return {};
++    }
++
+     /**
+      * @brief Does the printer-side system arrange its own homing for filament
+      *        load/unload ops, so HelixScreen should not send G28 first?
+diff --git a/include/ams_backend_ad5x_ifs.h b/include/ams_backend_ad5x_ifs.h
+index d7129245..1f8ce600 100644
+--- a/include/ams_backend_ad5x_ifs.h
++++ b/include/ams_backend_ad5x_ifs.h
+@@ -318,7 +318,8 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+     struct RunoutRecoveryInputs {
+         /// The toolhead switch reads filament: Resume can carry on.
+         bool head_has_filament = false;
+-        /// The load the dialog offers (`INSERT_PRUTOK_IFS PRUTOK=n`), or empty
++        /// The load the dialog offers (`INSERT_PRUTOK_IFS PRUTOK=n`, or
++        /// `IFS_LOAD SLOT=n` with Kiln OS's module), or empty
+         /// when none is safe: no lane to name, or print_blocks_filament_load().
+         std::string load_gcode;
+         std::string purge_gcode; ///< runout_purge_gcode()
+@@ -431,12 +432,24 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+ 
+     // zMod's INSERT_PRUTOK_IFS opens with `_G28`, which homes only when
+     // homed_axes lacks "xyz" (see filament_ops_self_home above), so a paused,
+-    // homed job may load. The standalone module's IFS_LOAD is unverified and
+-    // keeps the paused refusal.
++    // homed job may load. Kiln OS's module homes only an idle printer: during a
++    // print or a pause IFS_LOAD homes nothing and refuses an unhomed one
++    // (ifs.py, _require_homed()). Another standalone module's IFS_LOAD is
++    // unverified and keeps the paused refusal.
+     [[nodiscard]] bool self_home_skipped_when_homed() const override {
+-        return !ifs_module_live_.load();
++        return !ifs_module_live_.load() || kiln_module_live_.load();
+     }
+ 
++    // Kiln OS's IFS_LOAD clears a loaded head in a pause as at a tool change of
++    // the print: lifted off the part, cut, purged at the box, and back to where
++    // the pause parked the head. After an auto-refill or a load that failed in
++    // the pause, RESUME waits for exactly this load.
++    [[nodiscard]] bool paused_load_refused_for_unload() const override {
++        return !kiln_module_live_.load() && load_unloads_toolhead_now();
++    }
++    [[nodiscard]] std::string paused_load_unhomed_text() const override;
++    [[nodiscard]] bool slot_ran_out_of_toolhead(int slot_index) const override;
++
+     // INSERT_PRUTOK_IFS (and the module's IFS_LOAD) first removes whatever the
+     // head holds, heating, cutting and retracting it, and skips that only on an
+     // empty head sensor. A loaded head therefore makes every load, the seated
+@@ -1958,6 +1971,10 @@ class AmsBackendAd5xIfs : public AmsSubscriptionBackend,
+     /// IFS_SET_MATERIAL / T<n>). Mirrors zmod_status_live_: atomic because the
+     /// poll stand-down gates read it unlocked.
+     std::atomic<bool> ifs_module_live_{false};
++    /// The module is Kiln OS's own: its frames name the operation it runs, which
++    /// is not part of the shared module contract. Latched like ifs_module_live_,
++    /// and atomic because the paused-load gate reads it under mutex_ and without.
++    std::atomic<bool> kiln_module_live_{false};
+     /// zMod's purge-bin macros. Set once by set_discovery() before start() and
+     /// read-only afterwards, so any thread may read it unlocked.
+     BinPurgeMacros bin_purge_macros_;
+diff --git a/include/ams_subscription_backend.h b/include/ams_subscription_backend.h
+index 74aca0c4..e87696b5 100644
+--- a/include/ams_subscription_backend.h
++++ b/include/ams_subscription_backend.h
+@@ -521,7 +521,7 @@ class AmsSubscriptionBackend : public AmsBackend {
+     /// refuse_if_printing() for a LOAD: print_blocks_filament_load() is the rule,
+     /// so a paused job on a backend whose buried home is skipped once homed
+     /// (self_home_skipped_when_homed()) loads when toolhead_homed() reads "xyz"
+-    /// and the load unloads nothing first (load_unloads_toolhead_now()).
++    /// and the load unloads nothing first (paused_load_refused_for_unload()).
+     AmsError refuse_load_if_printing() const;
+ 
+     /// Refuse anything that moves the printer while a print holds it, paused or
+diff --git a/include/print_lifecycle_state.h b/include/print_lifecycle_state.h
+index e26374cb..d691d8df 100644
+--- a/include/print_lifecycle_state.h
++++ b/include/print_lifecycle_state.h
+@@ -173,7 +173,7 @@ namespace helix {
+  *   idle                        -> allow.
+  *
+  * A load that first unloads filament already at the toolhead
+- * (AmsBackend::load_unloads_toolhead_now()) is an unload as far as the job is
++ * (AmsBackend::paused_load_refused_for_unload()) is an unload as far as the job is
+  * concerned, and answers to print_blocks_filament_op() like one.
+  *
+  * Load only: a runout pause leaves an empty toolhead that only a load can fix,
+@@ -184,7 +184,7 @@ namespace helix {
+  * @param backend_self_homes            AmsBackend::filament_ops_self_home(); false with none.
+  * @param self_home_skipped_when_homed  AmsBackend::self_home_skipped_when_homed(); false with none.
+  * @param toolhead_homed                toolhead_is_homed(): homed_axes holds x, y and z.
+- * @param load_unloads_toolhead         AmsBackend::load_unloads_toolhead_now(); false with none.
++ * @param load_unloads_toolhead         AmsBackend::paused_load_refused_for_unload(); false if none.
+  */
+ [[nodiscard]] constexpr bool print_blocks_filament_load(PrintState lifecycle,
+                                                         bool backend_self_homes,
+diff --git a/src/printer/ams_backend_ad5x_ifs.cpp b/src/printer/ams_backend_ad5x_ifs.cpp
+index e31f5738..c6b82a4b 100644
+--- a/src/printer/ams_backend_ad5x_ifs.cpp
++++ b/src/printer/ams_backend_ad5x_ifs.cpp
+@@ -1329,6 +1329,20 @@ bool AmsBackendAd5xIfs::head_empty_for_unload_routing_locked() const {
+     return !head_filament_;
+ }
+ 
++std::string AmsBackendAd5xIfs::paused_load_unhomed_text() const {
++    return kiln_module_live_.load()
++               ? lv_tr("The printer is not homed. To load filament, cancel the print first.")
++               : "";
++}
++
++bool AmsBackendAd5xIfs::slot_ran_out_of_toolhead(int slot_index) const {
++    if (!kiln_module_live_.load() || slot_index < 0) {
++        return false;
++    }
++    std::lock_guard<std::mutex> lock(mutex_);
++    return system_info_.current_slot == slot_index && head_empty_for_unload_routing_locked();
++}
++
+ bool AmsBackendAd5xIfs::load_unloads_toolhead_now() const {
+     // The routing predicate's bias toward "loaded" is the safe side here too:
+     // a head it cannot prove empty keeps a paused load refused.
+@@ -3100,7 +3114,7 @@ std::vector<helix::RecoveryAction> AmsBackendAd5xIfs::build_recovery_actions() c
+     }
+ 
+     // Unattended runout: the print is paused with an empty toolhead. The load
+-    // is the backend's own INSERT_PRUTOK_IFS for the lane that ran out, offered
++    // is the backend's own load command for the lane that ran out, offered
+     // only where print_blocks_filament_load() lets a paused job load, which on
+     // the loadcell-Z AD5X means the buried `_G28` is skipped because the
+     // toolhead is homed. A home there would probe the nozzle into the part.
+@@ -3119,8 +3133,11 @@ std::vector<helix::RecoveryAction> AmsBackendAd5xIfs::build_recovery_actions() c
+         current_print_lifecycle(), filament_ops_self_home(), self_home_skipped_when_homed(),
+         toolhead_homed_now(), !head_empty_for_unload_routing_locked());
+     if (runout_slot_ >= 0 && !load_blocked) {
+-        const int port = runout_slot_ + 1; // DISPLAY_NUMBERING_OK: 1-based PRUTOK= gcode parameter
+-        in.load_gcode = "INSERT_PRUTOK_IFS PRUTOK=" + std::to_string(port);
++        const int port = runout_slot_ + 1; // DISPLAY_NUMBERING_OK: 1-based gcode parameter
++        // The module has no INSERT_PRUTOK_IFS. No HOME=1: this load is for a
++        // paused, homed job, and must not home if that is no longer so.
++        in.load_gcode = (ifs_module_live_.load() ? "IFS_LOAD SLOT=" : "INSERT_PRUTOK_IFS PRUTOK=") +
++                        std::to_string(port);
+     }
+     return runout_recovery_actions(in);
+ }
+@@ -5626,6 +5643,10 @@ bool AmsBackendAd5xIfs::apply_ifs_module_objects(const json& status) {
+         }
+     }
+ 
++    if (operation) {
++        kiln_module_live_.store(true);
++    }
++
+     // Re-supply an omitted active_channel from the last frame that carried one
+     // (or from ifs_loaded) - mirrors zmod_last_chan_: a diff frame that moved
+     // only a silk sensor omits the channel, and every presence update in
+diff --git a/src/printer/ams_subscription_backend.cpp b/src/printer/ams_subscription_backend.cpp
+index 2da790a2..6f01b27b 100644
+--- a/src/printer/ams_subscription_backend.cpp
++++ b/src/printer/ams_subscription_backend.cpp
+@@ -1189,16 +1189,23 @@ AmsError AmsSubscriptionBackend::refuse_load_if_printing() const {
+     const auto lifecycle = api_->printer_state().print_state().get_print_lifecycle();
+     // A homed toolhead skips the firmware's own home where the backend says so,
+     // and the load then homes no more than a backend that never self-homes.
+-    const bool unloads_first = load_unloads_toolhead_now();
++    const bool unloads_first = paused_load_refused_for_unload();
+     const bool homes_now =
+         unloads_first ? filament_ops_self_home()
+                       : filament_load_homes_now(filament_ops_self_home(),
+                                                 self_home_skipped_when_homed(), toolhead_homed());
+-    return refuse_print_block(backend_log_tag(), lifecycle,
+-                              print_blocks_filament_load(lifecycle, filament_ops_self_home(),
+-                                                         self_home_skipped_when_homed(),
+-                                                         toolhead_homed(), unloads_first),
+-                              homes_now);
++    AmsError refusal = refuse_print_block(
++        backend_log_tag(), lifecycle,
++        print_blocks_filament_load(lifecycle, filament_ops_self_home(),
++                                   self_home_skipped_when_homed(), toolhead_homed(), unloads_first),
++        homes_now);
++    if (!refusal.success() && lifecycle == PrintState::Paused && !toolhead_homed()) {
++        if (std::string text = paused_load_unhomed_text(); !text.empty()) {
++            refusal.user_msg = std::move(text);
++            refusal.suggestion.clear();
++        }
++    }
++    return refusal;
+ }
+ 
+ bool AmsSubscriptionBackend::print_holds_printer() const {
+diff --git a/src/ui/filament/filament_op_execute.cpp b/src/ui/filament/filament_op_execute.cpp
+index 28191b4d..63f1d2b5 100644
+--- a/src/ui/filament/filament_op_execute.cpp
++++ b/src/ui/filament/filament_op_execute.cpp
+@@ -96,7 +96,7 @@ bool print_blocks_load_now(const AmsBackend* backend, PrinterState& state) {
+     return print_blocks_filament_load(
+         state.print_state().get_print_lifecycle(), backend && backend->filament_ops_self_home(),
+         backend && backend->self_home_skipped_when_homed(), toolhead_is_homed(state),
+-        backend && backend->load_unloads_toolhead_now());
++        backend && backend->paused_load_refused_for_unload());
+ }
+ 
+ FilamentHeadView read_filament_head_view(AmsBackend* backend, PrinterState& state,
+@@ -149,7 +149,8 @@ FilamentHeadView read_filament_head_view(AmsBackend* backend, PrinterState& stat
+         if (hs.source_slot) {
+             hs.source_present = slot_presence(backend->get_slot_info(*hs.source_slot));
+             if (can_tell_fed) {
+-                hs.at_nozzle = backend->can_unload_from_toolhead(*hs.source_slot);
++                hs.at_nozzle = backend->can_unload_from_toolhead(*hs.source_slot) &&
++                               !backend->slot_ran_out_of_toolhead(*hs.source_slot);
+             }
+         }
+         hs.has_filament = backend->head_has_filament(head);
+diff --git a/src/ui/filament/ui_ams_context_menu.cpp b/src/ui/filament/ui_ams_context_menu.cpp
+index 2558533e..afe3c1dc 100644
+--- a/src/ui/filament/ui_ams_context_menu.cpp
++++ b/src/ui/filament/ui_ams_context_menu.cpp
+@@ -410,7 +410,10 @@ void AmsContextMenu::on_created(lv_obj_t* menu_obj) {
+     // comes first; otherwise the backend's, only when it has something
+     // actionable to say - "nothing is loaded" is not worth a line, because
+     // there is visibly nothing to unload.
+-    const std::string load_hint = acts.load.reason;
++    std::string load_hint = acts.load.reason;
++    if (load_hint.empty() && print_blocks_load && lifecycle == PrintState::Paused && backend_) {
++        load_hint = backend_->paused_load_unhomed_text();
++    }
+     std::string unload_hint;
+     if (unload_withdrawn) {
+         unload_hint = acts.unload.reason;
+diff --git a/src/ui/filament/ui_ams_sidebar.cpp b/src/ui/filament/ui_ams_sidebar.cpp
+index 939386a5..a4bbb797 100644
+--- a/src/ui/filament/ui_ams_sidebar.cpp
++++ b/src/ui/filament/ui_ams_sidebar.cpp
+@@ -1754,7 +1754,7 @@ AmsOperationSidebar::OpInputs AmsOperationSidebar::read_op_inputs() const {
+             /*backend_self_homes=*/backend && backend->filament_ops_self_home(),
+             helix::ui::print_blocks_load_now(backend, printer_state_),
+             /*paused_load_waits_on_home=*/backend && backend->self_home_skipped_when_homed() &&
+-                !backend->load_unloads_toolhead_now()};
++                !backend->paused_load_refused_for_unload()};
+ }
+ 
+ namespace {
+@@ -1902,10 +1902,18 @@ bool AmsOperationSidebar::refuse_if_busy_or_printing(bool load) const {
+             // skipped once homed and nothing would be unloaded first, an unhomed
+             // toolhead is the one reason left; otherwise the load homes or
+             // unloads mid-job however the toolhead stands.
+-            NOTIFY_WARNING(
+-                in.paused_load_waits_on_home
+-                    ? lv_tr("The toolhead is not homed, so this would home into the print")
+-                    : lv_tr("Can't move filament while the print is paused"));
++            const AmsBackend* backend = AmsState::instance().get_backend();
++            const std::string unhomed = in.paused_load_waits_on_home && backend
++                                            ? backend->paused_load_unhomed_text()
++                                            : std::string();
++            if (!unhomed.empty()) {
++                NOTIFY_WARNING("{}", unhomed);
++            } else {
++                NOTIFY_WARNING(
++                    in.paused_load_waits_on_home
++                        ? lv_tr("The toolhead is not homed, so this would home into the print")
++                        : lv_tr("Can't move filament while the print is paused"));
++            }
+         } else if (self_homes) {
+             // AD5X IFS: the unload macro homes itself, so pausing does not help
+             // - recommending it would send the user into the exact loadcell-Z
+diff --git a/tests/test_helpers/ad5x_ifs_test_access.h b/tests/test_helpers/ad5x_ifs_test_access.h
+index 88fab398..4d443442 100644
+--- a/tests/test_helpers/ad5x_ifs_test_access.h
++++ b/tests/test_helpers/ad5x_ifs_test_access.h
+@@ -299,6 +299,14 @@ class Ad5xIfsTestAccess {
+     static void set_module_live(AmsBackendAd5xIfs& b, bool live) {
+         b.ifs_module_live_.store(live);
+     }
++    // Pin the latch of Kiln OS's own module, as its first frame sets both.
++    static void set_kiln_module_live(AmsBackendAd5xIfs& b, bool live) {
++        b.ifs_module_live_.store(live);
++        b.kiln_module_live_.store(live);
++    }
++    static bool kiln_module_live(const AmsBackendAd5xIfs& b) {
++        return b.kiln_module_live_.load();
++    }
+     static void set_external_mode(AmsBackendAd5xIfs& b, bool on) {
+         std::lock_guard<std::mutex> lock(b.mutex_);
+         b.external_mode_ = on;
+diff --git a/tests/unit/test_ams_ad5x_kiln_ifs.cpp b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
+index 8ae72c10..c0eb0c11 100644
+--- a/tests/unit/test_ams_ad5x_kiln_ifs.cpp
++++ b/tests/unit/test_ams_ad5x_kiln_ifs.cpp
+@@ -131,6 +131,32 @@ TEST_CASE("AD5X IFS maps Kiln's operation and phase onto steps", "[ams][ad5x_ifs
+     }
+ }
+ 
++TEST_CASE("AD5X IFS knows Kiln's module by its operation field", "[ams][ad5x_ifs][kiln_ifs]") {
++    AmsBackendAd5xIfs backend(nullptr, nullptr);
++    CHECK_FALSE(Ad5xIfsTestAccess::kiln_module_live(backend));
++
++    SECTION("Kiln's frame, and a diff frame without the field afterwards") {
++        Ad5xIfsTestAccess::handle_status(backend, kiln_idle_frame());
++        CHECK(Ad5xIfsTestAccess::kiln_module_live(backend));
++        Ad5xIfsTestAccess::handle_status(backend, json{{"ifs", {{"loaded_channels", {1}}}}});
++        CHECK(Ad5xIfsTestAccess::kiln_module_live(backend));
++        CHECK(backend.self_home_skipped_when_homed());
++        CHECK_FALSE(backend.paused_load_unhomed_text().empty());
++    }
++    SECTION("another module's frame: live, but not Kiln's") {
++        Ad5xIfsTestAccess::handle_status(backend, json{{"ifs",
++                                                        {{"connected", true},
++                                                         {"error", nullptr},
++                                                         {"activity", "ready"},
++                                                         {"active_channel", 1},
++                                                         {"loaded_channels", {1, 3}}}}});
++        CHECK(Ad5xIfsTestAccess::module_live(backend));
++        CHECK_FALSE(Ad5xIfsTestAccess::kiln_module_live(backend));
++        CHECK_FALSE(backend.self_home_skipped_when_homed());
++        CHECK(backend.paused_load_unhomed_text().empty());
++    }
++}
++
+ TEST_CASE("AD5X IFS shows a swap Kiln's driver runs", "[ams][ad5x_ifs][kiln_ifs]") {
+     AmsBackendAd5xIfs backend(nullptr, nullptr);
+     Ad5xIfsTestAccess::handle_status(backend, kiln_idle_frame());
+diff --git a/tests/unit/test_ams_backend_ad5x_ifs_7.cpp b/tests/unit/test_ams_backend_ad5x_ifs_7.cpp
+index 560ce763..1c1adf26 100644
+--- a/tests/unit/test_ams_backend_ad5x_ifs_7.cpp
++++ b/tests/unit/test_ams_backend_ad5x_ifs_7.cpp
+@@ -1125,6 +1125,34 @@ TEST_CASE_METHOD(Ad5xRunoutFixture,
+         CHECK(ev->recovery_actions[3].gcode == "IFS_UNLOCK");
+     }
+ 
++    SECTION("with Kiln OS's module, Load is its IFS_LOAD, and only on a homed toolhead") {
++        helix::test::StartedBackend<AmsBackendAd5xIfs> backend;
++        Ad5xIfsTestAccess::set_zcolor_supported(backend, false);
++        Ad5xIfsTestAccess::set_kiln_module_live(backend, true);
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("xyz");
++        seat_then_drop_head(backend);
++        Ad5xIfsTestAccess::set_current_slot(backend, 2);
++        REQUIRE(runs_out_after_dwell(backend));
++
++        auto ev = backend.current_error();
++        REQUIRE(ev.has_value());
++        REQUIRE(ev->recovery_actions.size() == 4);
++        const auto& load = ev->recovery_actions[0];
++        CHECK(load.log_tag == "ifs::load");
++        CHECK(load.gcode == "IFS_LOAD SLOT=3");
++        CHECK(load.style == "primary");
++        CHECK(load.requires_homed);
++        // The driver heats to the slot's own temperature, or keeps the print's.
++        CHECK_FALSE(load.needs_hot_nozzle);
++
++        set_homed_axes("");
++        for (const auto& a : backend.current_error()->recovery_actions) {
++            CHECK(a.gcode.find("IFS_LOAD") == std::string::npos);
++            CHECK(a.gcode.find("INSERT_PRUTOK_IFS") == std::string::npos);
++        }
++    }
++
+     SECTION("operation timeout keeps the historical single Recover action") {
+         helix::test::StartedBackend<AmsBackendAd5xIfs> backend;
+         Ad5xIfsTestAccess::set_zcolor_supported(backend, false);
+diff --git a/tests/unit/test_ams_paused_filament_ops.cpp b/tests/unit/test_ams_paused_filament_ops.cpp
+index 727a69bc..378b08e6 100644
+--- a/tests/unit/test_ams_paused_filament_ops.cpp
++++ b/tests/unit/test_ams_paused_filament_ops.cpp
+@@ -329,7 +329,7 @@ TEST_CASE_METHOD(PausedGateFixture, "a paused AD5X loads only on a homed toolhea
+         CHECK(view.print_blocks_load == std::optional<bool>(true));
+         CHECK_FALSE(helix::ui::decide_slot_actions(view, 0).load.enabled);
+     }
+-    SECTION("paused + homed on the standalone module: IFS_LOAD keeps the paused refusal") {
++    SECTION("paused + homed on another standalone module: IFS_LOAD keeps the paused refusal") {
+         set_print_state(helix::PrintJobState::PAUSED);
+         set_homed_axes("xyz");
+         helix::Ad5xIfsTestAccess::set_module_live(*backend, true);
+@@ -357,6 +357,94 @@ TEST_CASE_METHOD(PausedGateFixture, "a paused AD5X loads only on a homed toolhea
+         CHECK(backend->call_refuse_load_if_printing().success());
+     }
+ }
++
++// Kiln OS's IFS_LOAD homes nothing during a pause and refuses an unhomed
++// printer itself, and it changes a loaded head as a tool change does.
++TEST_CASE_METHOD(PausedGateFixture, "a paused AD5X on Kiln OS loads a slot once homed",
++                 "[ams][safety][paused][ad5x][kiln_ifs]") {
++    auto backend = make<helix::AmsBackendAd5xIfs>();
++    helix::Ad5xIfsTestAccess::set_kiln_module_live(*backend, true);
++    REQUIRE(backend->self_home_skipped_when_homed());
++    const std::string unhomed_text =
++        "The printer is not homed. To load filament, cancel the print first.";
++    auto seat_lane_2 = [&](bool present) {
++        helix::Ad5xIfsTestAccess::set_seated_chan(*backend, 2);
++        helix::Ad5xIfsTestAccess::set_head_switch(*backend, /*seen=*/true, present);
++    };
++
++    SECTION("empty head: IFS_LOAD goes out, with no home of our own") {
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("xyz");
++        seat_lane_2(/*present=*/false);
++        CHECK_FALSE(helix::ui::print_blocks_load_now(backend.get(), state));
++        CHECK(backend->load_filament(0).success());
++        REQUIRE(backend->dispatched.size() == 1);
++        CHECK(backend->dispatched.front().rfind("IFS_LOAD SLOT=1", 0) == 0);
++        CHECK(backend->dispatched.front().find("G28") == std::string::npos);
++    }
++    SECTION("loaded head: the load changes it, as a tool change does") {
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("xyz");
++        seat_lane_2(/*present=*/true);
++        REQUIRE(backend->load_unloads_toolhead_now());
++        CHECK_FALSE(helix::ui::print_blocks_load_now(backend.get(), state));
++        CHECK(backend->load_filament(0).success());
++        REQUIRE(backend->dispatched.size() == 1);
++        CHECK(backend->dispatched.front().rfind("IFS_LOAD SLOT=1", 0) == 0);
++    }
++    SECTION("not homed: refused, and the text says what helps") {
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("");
++        for (bool present : {false, true}) {
++            seat_lane_2(present);
++            CHECK(helix::ui::print_blocks_load_now(backend.get(), state));
++            AmsError err = backend->load_filament(0);
++            REQUIRE_FALSE(err.success());
++            CHECK(err.user_msg == unhomed_text);
++            CHECK(err.suggestion.empty());
++        }
++        CHECK(backend->dispatched.empty());
++    }
++    SECTION("an unload during the pause is refused as before") {
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("xyz");
++        seat_lane_2(/*present=*/true);
++        CHECK(backend->unload_filament(1).user_msg ==
++              "Can't move filament while the print is paused");
++        CHECK(backend->dispatched.empty());
++    }
++    SECTION("printing refuses the load, homed or not") {
++        set_print_state(helix::PrintJobState::PRINTING);
++        for (const char* axes : {"xyz", ""}) {
++            set_homed_axes(axes);
++            AmsError err = backend->load_filament(0);
++            REQUIRE_FALSE(err.success());
++            CHECK(err.user_msg != unhomed_text);
++        }
++        CHECK(backend->dispatched.empty());
++    }
++    SECTION("the head view offers the slot that ran out") {
++        set_print_state(helix::PrintJobState::PAUSED);
++        set_homed_axes("xyz");
++        // The driver keeps the slot as the active one, its strand gone and a
++        // new spool in the slot.
++        helix::Ad5xIfsTestAccess::handle_status(
++            *backend, nlohmann::json::parse(R"({"ifs": {"connected": true, "error": null,
++                "activity": "ready", "activity_channel": 0, "active_channel": 1,
++                "loaded_channels": [1], "operation": "", "phase": "", "target_channel": 0}})"));
++        helix::Ad5xIfsTestAccess::set_head_switch(*backend, /*seen=*/true, /*present=*/false);
++        helix::Ad5xIfsTestAccess::handle_status(*backend,
++                                                helix::test::ad5x_identity_tool_map_frame());
++        const auto view = helix::ui::read_filament_head_view(backend.get(), state);
++        REQUIRE_FALSE(view.heads.empty());
++        REQUIRE(view.heads[0].source_slot == std::optional<int>(0));
++        CHECK(helix::ui::decide_slot_actions(view, 0).load.enabled);
++        CHECK(helix::ui::decide_filament_actions(view).load.enabled);
++        const auto rows = helix::ui::decide_head_picker_rows(view, helix::ui::HeadPickOp::Load);
++        REQUIRE_FALSE(rows.empty());
++        CHECK(rows[0].enabled);
++    }
++}
+ #endif // HELIX_HAS_IFS
+ 
+ // Cell 4: PAUSED now SUCCEEDS on a backend that does not self-home

@@ -11,6 +11,58 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc6 (2026-12-28)
+
+- **Load works on the screen while a print is paused** (AD5X). The screen refused it in every pause, also after a slot had run out, so the only ways on were a web page or cancelling. Now you can load a slot from the filament pages, and with the Load button of the "Filament runout" window, which used to send a command Kiln OS doesn't have. The nozzle keeps the print's temperature and goes back to where the print paused; then tap Resume. If the toolhead still holds filament, it is cut and changed as in a colour change. The Load button beside the slots stayed grey when the slot of the first tool had run out; that works too. When the printer is no longer homed, loading stays refused, because homing could hit the part; the message now says so. Unloading during a pause is still refused.
+
+- **The nozzle no longer drags over the bed after a whole-bed mesh at the print start** (AD5X). With `adaptive_mesh: 0`, `PRINT_START LEVEL=1 ADAPTIVE=0` or zMod's `FORCE_LEVELING=1`, the nozzle stayed on the bed after the last touch in the middle and went to the purge box from there. Now the bed goes down first. Prints that mesh only their own area, the default, never had this.
+
+- **A paused print can be continued after a power cut** (AD5X). `RESUME_INTERRUPTED` refused with "Z moved 5.00 mm after it stopped", but those 5 mm were the pause's own lift. Now the height the nozzle rests at in the pause is saved. If the bed moves after that, by a jog, homing or anything else, it still refuses. Loading filament in the pause, or auto-refill, no longer spoils it either.
+
+- **A print continued after a power cut keeps its tool map** (AD5X). A tool sent to another slot for this print (`IFS_MAP_TOOL`, or auto-refill after a slot ran out) came out of its old slot after `RESUME_INTERRUPTED`. Now the print goes on with its own map, says so, and names a slot that has no filament any more. A tool you send to another slot after that, in a pause for example, stays there. The map still ends with the print.
+
+- **A power cut during a colour change no longer mixes up the slots** (AD5X). `RESUME_INTERRUPTED` put the old slot on record although the new one was already loaded, and the next colour change failed. Now Kiln OS keeps its own record. When the cut came while the old or the new filament was still on its way, the resume stops before anything heats or moves and says how to load it again, also after another restart or power cut, until a slot is loaded.
+
+- **A power cut in a colour change or a pause no longer leaves the rest of the print up to 5 mm too high** (AD5X). The nozzle is lifted there, but the resume point could still have the height of the layer. Now the print is offered only while the nozzle is known to be at the saved height. While it goes up or down, the print is refused with a clear message. The same goes for a print that Klipper stopped with an error while the nozzle was being lifted or lowered. Once the nozzle rests up there, that height is saved until it is down on the layer again, also when a colour change ends in the slicer's own Z hop and when Klipper is restarted there. After a pause or a colour change it takes about a second longer than before until the print is offered again.
+
+- **A print continued after a power cut is at the right height on an uneven bed** (AD5X). The saved height belonged to where the nozzle was when the state was saved, not to where it stopped. With a bed 0.5 mm higher at one side, the rest could be up to about 0.4 mm too high, or the nozzle went into the part by as much. Now Kiln OS works out where the nozzle stopped while it homes X and Y, and corrects the height with the bed mesh.
+
+- **A resume that fails early no longer leaves the head where it could hit the frame** (AD5X). When `RESUME_INTERRUPTED` stopped before X and Y were homed, they still counted as homed, and the next move, of a filament load for example, could drive the head into the frame. Now they don't count as homed.
+
+- **A second power cut while a print is being continued no longer puts the rest at a wrong height** (AD5X). A cut while the nozzle was going up offered the print again, up to 5 mm too high. Now that short moment is refused with a clear message. While the nozzle waits above the print (heating), the print can be continued again after another cut.
+
+- **A print continued after a power cut can always be paused** (AD5X). After a pause pressed while nothing was printing, or when the filament ran out while the resume was still heating, every later pause only answered "Print already paused" and the print went on. Now pausing works, and a spool that runs out pauses the print.
+
+- **A print isn't continued after a power cut without filament** (AD5X). `RESUME_INTERRUPTED` went on although the toolhead was empty (the spool changed while the power was off, for example), and the rest was printed in the air. Now it stops before anything heats or moves, the print stays offered, and the message says how to load: `RESUME_INTERRUPTED CONFIRM=1 FORCE=1`, `PAUSE` while it still heats, load the slot, `RESUME`.
+
+- **A print continued after a power cut goes on at the right height** (AD5X). When the power went shortly after a new layer had begun, everything after the resume was printed one layer too high, because the resume point was saved only every 10 seconds and written 3 seconds later. Now it is also saved at every new layer, at the moment the nozzle leaves the old one, and when the bed mesh has changed the height (at most every 5 seconds). A cut in the short lift of an ordinary Z hop within a layer can still leave the rest too high by the hop.
+
+- **A spool that ends during a colour change pauses the print** (AD5X). Nothing noticed it before, and the print went on in the air. With auto-refill on and a matching slot, that slot takes over.
+
+- **Unloading by hand is refused while a print runs** (AD5X). `IFS_UNLOAD` from the screen, the console or a macro took the filament out, and the print went on without it. The message says to pause first. Unloads in the print file, such as at its end, work as before. A load by hand that fails in a running print now pauses it.
+
+- **A slot that ran empty and got a new spool can be changed and unloaded again** (AD5X). The old filament's end had left the IFS, so every change and unload failed. Now Kiln OS remembers this and pushes the rest out at the purge box, which can take a few minutes. If an unload still can't clear the toolhead, the message says what to do.
+
+- **A power cut in the middle of a colour change no longer blocks the other slots** (AD5X). The old filament could be left in the tube, and every other slot then failed to load for minutes. Kiln OS now remembers which slot was moving and pulls it back before the next load. With the filament still in the toolhead, a load of that slot really loads it again.
+
+- **A print file's own `IFS_MAP_TOOL` lines count in loaded mode** (AD5X). With `IFS_MAP_MODE MODE=loaded`, a map in the file's first lines, as the kiln-orca plugin writes it, could be replaced a moment later by the automatic match, and the print used other slots. Thanks to marianomd (kiln-host PR #2).
+
+- **A runout says in the console which slot ran out and what to do** (AD5X).
+
+- **New filament is fed in properly right after a start, and when a piece of the old one is still in its tube** (AD5X). The feed could begin before the toolhead sensor's first reading and then jam with Flashforge's IFS firmware, and a leftover piece blocked every later load and unload. Kiln OS now waits for the reading, notices the piece and pushes it out at the purge box.
+
+- **Two errors less in the log when the IFS link is lost** (AD5X): a refused save in the status check, and Klipper's own report about the IFS board.
+
+- **A slot that ran out is loaded again after you put in a new spool** (AD5X). When a slot ran out during a print and auto-refill was off, Load on the screen for that same slot said it was already loaded and fed nothing, and Resume then printed on without filament to the end. Load now brings the new filament in, with nothing cut or unloaded first. This also works for a print started right after power-on with a spool changed while the printer was off.
+
+- **Resume is refused while there is no filament in the toolhead** (AD5X). Nothing heats or moves; the message says which slot to load. To go on anyway, for example with filament the sensor does not see: `RESUME FORCE=1`. Nothing changes if the toolhead sensor is switched off or gives no reading, or if Happy Hare or AFC runs the IFS. The same holds for zMod's `M600` (zmod-compat 1.7.2).
+
+- **The head leaves the purge box straight to the front at every print start** (AD5X). Before the Z check, the bed mesh or a bed soak that probes, it went diagonally from the box to the bed, past the waste chute lever beside it. Nobody has reported a hit there; this is a precaution and takes a fraction of a second. A bed mesh, the bed screw check and `AUTO_FULL_BED_LEVEL` started with the head in the box do the same.
+
+- **The setup wizard measures the bed when it is really warm** (AD5X). A bed keeps bending for up to 20 minutes after it reaches its temperature, and the wizard measured the bed mesh and printed the Z offset patch long before that. Now the optional bed soak calibration comes first, right after the vibration and purge box steps, while the bed is still cold. The bed then stays hot through PID tuning, bed mesh, filament and IFS up to the Z offset patch. If you skip the soak, the bed mesh step waits until the bed has settled, about 13 minutes from cold, and shows the time left; with Settings > Bed Heat Soak switched off it doesn't wait. The bed turns itself off when a step is aborted or fails, or 15 minutes after you leave the wizard. If you start a print, a mesh or your own bed heating in that time, it stays on. The screen warns you when the bed is still hot as you take the test print off. The nozzle always leaves the purge box straight to the front, also after a stopped step, so it can't catch the waste chute lever; `TRASH_OFFSET MOVE=1` sent twice does the same.
+
+- **The setup wizard's bed soak step no longer fails because the bed cools slowly** (AD5X). It gave up after 15 minutes, which wasn't enough after a PETG or ABS patch, or in a warm room. It now waits as long as the bed is getting cooler, shows the temperature, and stops with a clear message if the bed stays warm. The step also says how long it really takes: about 30 minutes.
+
 ## v1.3.1-rc5 (2026-12-27)
 
 - **Klipper tries again when a board is slow to answer at the start** (PR #140, thanks to DIEHARDave!). Before, it could stop with "Unhandled exception during run" when a board needed more than 5 seconds to send its data. The Rust Klipper host never had this fault.

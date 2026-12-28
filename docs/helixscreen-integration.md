@@ -127,8 +127,8 @@ of the real configs. Not run against HelixScreen itself.
 | save variable `ifs_loaded` | Written by every load/unload/`IFS_SET_CHANNEL`, and set to 0 when the loaded slot's filament was pulled out by hand, or changed while the printer was off (replaces `ifs_channel`, which is still read once if `ifs_loaded` is absent) |
 | `filament_switch_sensor toolhead` | `[adc_filament_sensor toolhead]` (renamed from `head`) also registers itself under that name: same object, same status, `SET_FILAMENT_SENSOR SENSOR=toolhead` |
 | `IFS_LOAD SLOT=n [TEMP=]` | `IFS_SWAP CHANNEL=n`: cut and unload the loaded lane, load, purge (stock-recorded sequence) |
-| `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, and while `printer.ifs.tube_blocked` (a strand left in the tube) |
-| `IFS_EJECT SLOT=n` | Idle lane: `F24`, `F11 L1000 S1200` (until the IFS is ready), `F39`, no heat, no toolhead moves. Loaded lane: `IFS_UNLOAD` first. Refused when the toolhead holds filament of an unknown lane |
+| `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, while `printer.ifs.tube_blocked` (a strand left in the tube), and by hand while a print runs (pause first) |
+| `IFS_EJECT SLOT=n` | Idle lane: `F24`, `F11 L1000 S1200` (until the IFS is ready), `F39`, no heat, no toolhead moves. Loaded lane: `IFS_UNLOAD` first (refused by hand while a print runs). Refused when the toolhead holds filament of an unknown lane |
 | `T0`-`T3` | `IFS_SWAP CHANNEL={tool_map[n]}`; `PRINT_START TOOL=` goes through the map too |
 | `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1` | As `FX`: refused without a reading or for a lane without filament, except a tool to its own slot (T0 to 1 ... T3 to 4, the reset map; issue #104) |
 | `IFS_SET_MATERIAL SLOT= TYPE= COLOR= [TEMP=] [SPOOL_ID=] [VENDOR=] [NAME=] [FILAMENT_ID=] [BED_TEMP=]` | As `FX`: absent = keep, empty = clear, bare or `#` hex, `RGB` or `RRGGBB`. The spool's details (not `FX`'s; plugin API 1.12, issue #101) go into `lane_data` through kiln_lanes. `IFS_SET_COLOR CHANNEL= COLOR=` kept (slicer start G-code) |
@@ -1374,3 +1374,40 @@ with the panel beside the navigation bar: with four loose spools (Happy
 Hare on the IFS) each middle lane's tap area grows by about 20%, and over
 the AD5X IFS drawing 11858 more pixels open the lane picker. Upstream
 bug, not Kiln-specific (`Upstream-Status: Pending`).
+
+## Loading in a pause (implemented: HelixScreen patch 0146)
+
+Upstream's AD5X backend lets a paused job load only where the firmware's
+buried home is known to be skipped on a homed printer. That is zMod's
+`INSERT_PRUTOK_IFS`; the standalone module's `IFS_LOAD` counted as
+unverified, so with Kiln's `ifs.py` every load in a pause was refused, and
+the runout dialog, where it offered Load, sent `INSERT_PRUTOK_IFS`, which
+Kiln doesn't have.
+
+What Kiln's `IFS_LOAD` does in a pause (`ifs.py`, `ifs.cfg`):
+
+- It never homes. An unhomed printer is an error ("home the printer first"),
+  with `HOME=1` too, before anything moves.
+- It lifts 5 mm (as far as Z allows) before it moves away, on top of the
+  pause's own 5 mm: 10 mm over the print in the simulator, 6.9 mm with the
+  print at Z 213. With an empty
+  toolhead it stays at the purge box, where the pause parked the head. With a
+  loaded one it goes to the cutter and back to the box, like a tool change.
+- It ends where the pause left the head. `RESUME` uses its own saved position.
+- A nozzle target of at least `min_extrude_temp` is kept; below it the slot
+  material's temperature is used and the old target restored.
+- A slot without filament is refused before anything moves.
+
+Patch 0146:
+
+- Kiln's module is known by the `operation` field of `printer.ifs`, which the
+  shared module contract doesn't have. Another module keeps upstream's refusal.
+- With it, a paused and homed print may load, also into a loaded toolhead:
+  after an auto-refill or a load that failed in the pause, `RESUME` waits for
+  that load.
+- Not homed, the refusal says that the print has to be cancelled first. The
+  slot menu shows the same line under its greyed Load.
+- The runout dialog's Load sends `IFS_LOAD SLOT=n`, without `HOME=1`.
+- The sidebar's Load, which loads the slot of T0, works for that slot after it
+  ran out. It is still the active slot then, and the button took it for loaded.
+- Unload in a pause stays refused. Loading another slot changes the filament.

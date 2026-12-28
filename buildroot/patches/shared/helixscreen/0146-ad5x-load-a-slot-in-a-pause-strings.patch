@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 23:30:00 -0500
+Subject: [PATCH] ad5x: load a slot in a pause with Kiln's IFS module (strings)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The text for a load refused in a pause because the printer is not homed.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+---
+ translations/en.yml | 1 +
+ translations/ru.yml | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 9bdaca73..d49d3c36 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7762,6 +7762,7 @@ translations:
+   'Toolhead: filament kept as it is': 'Toolhead: filament kept as it is'
+   'Slot {} · {}': 'Slot {} · {}'
+   'A strand is still in the tube: name the slot first': 'A strand is still in the tube: name the slot first'
++  'The printer is not homed. To load filament, cancel the print first.': 'The printer is not homed. To load filament, cancel the print first.'
+   'Which slot is in the toolhead?': 'Which slot is in the toolhead?'
+   'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.'
+   'I pulled it out by hand': 'I pulled it out by hand'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 06637093..498b3b73 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2242,6 +2242,7 @@ translations:
+   'Toolhead: filament kept as it is': 'Печатающая головка: филамент оставлен как есть'
+   'Slot {} · {}': 'Слот {} · {}'
+   'A strand is still in the tube: name the slot first': 'В трубке остался филамент: сначала укажите его слот'
++  'The printer is not homed. To load filament, cancel the print first.': 'Принтер не запаркован. Чтобы загрузить филамент, сначала отмените печать.'
+   'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
+   'Kiln can''t tell which slot''s filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.': 'Kiln не может определить, филамент какого слота в печатающей головке. Посмотрите на трубки и нажмите слот, филамент которого идёт в печатающую головку. Пока вы не выберете, ничего не подаётся.'
+   'I pulled it out by hand': 'Филамент вытянут вручную'

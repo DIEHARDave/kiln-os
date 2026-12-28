@@ -24,20 +24,25 @@ install). Our AD5X steps are added by a HelixScreen patch:
 | 5 | **Time zone** | HelixScreen (patch 0006) |
 | 6 | **Nozzle size** (`SET_NOZZLE_SIZE`) | HelixScreen (patch 0008) |
 | 7 | **Self-check** | AD5X step, `STEP=selfcheck` |
-| 8 | **PID tune** (nozzle 220, bed 60) | AD5X step, `STEP=pid` |
-| 9 | **Bed mesh** (bed at 60; cleans the nozzle on the bed edge first) | AD5X step, `STEP=mesh` |
-| 10 | **Vibration compensation** | AD5X step, `STEP=shaper` |
-| 11 | **Filament** (the material in each slot; which slot is in the toolhead, found by itself when Kiln doesn't know) | AD5X step, `STEP=filament` |
-| 12 | **IFS tuning** (load filament in slots first) | AD5X step, `STEP=ifs` |
-| 13 | **Purge box check** (is the nozzle over the trash bin? `TRASH_OFFSET X= Y=` moves it) | AD5X step, `STEP=trash` |
-| 14 | **Z offset: first layer** (test patch; optional load cell estimate first, `ESTIMATE=1`, when `zoffset_estimate: 1`; then "remove the test print") | AD5X step, `STEP=zoffset` (+ live adjust) |
-| 15 | **Bed soak calibration** (optional, about 15 min; starts from a cold bed) | AD5X step, `STEP=soak` |
+| 8 | **Vibration compensation** | AD5X step, `STEP=shaper` |
+| 9 | **Purge box check** (is the nozzle over the trash bin? `TRASH_OFFSET X= Y=` moves it) | AD5X step, `STEP=trash` |
+| 10 | **Bed soak calibration** (optional, about 30 min; starts from a cold bed) | AD5X step, `STEP=soak` |
+| 11 | **PID tune** (nozzle 220, bed 60) | AD5X step, `STEP=pid` |
+| 12 | **Bed mesh** (bed at 60 and settled: from cold it waits up to 25 min for that; cleans the nozzle on the bed edge first) | AD5X step, `STEP=mesh` |
+| 13 | **Filament** (the material in each slot; which slot is in the toolhead, found by itself when Kiln doesn't know) | AD5X step, `STEP=filament` |
+| 14 | **IFS tuning** (load filament in slots first) | AD5X step, `STEP=ifs` |
+| 15 | **Z offset: first layer** (test patch; optional load cell estimate first, `ESTIMATE=1`, when `zoffset_estimate: 1`; then "remove the test print") | AD5X step, `STEP=zoffset` (+ live adjust) |
 | 16 | **Summary** (the results, before Save) | AD5X step, `STEP=summary` |
 | 17 | **Save** (SAVE_CONFIG, Klipper restarts) | AD5X step, `STEP=finish` |
 | 18 | Preferences | HelixScreen (telemetry stays off) |
 
 Every AD5X step has Start, Skip and (while running) Abort. A failed step
 shows the message and offers Retry / Skip.
+
+Why this order: the soak calibration needs a cold bed and brushes the
+nozzle at the purge box, so it comes early, after the box check. From the
+soak (or the PID step, when it is skipped) the bed stays hot until the Z
+offset patch is printed ("The bed between the steps" below).
 
 **Taps land in the wrong place?** Hold a finger still anywhere on the
 screen for 10 seconds. The touch calibration opens (the same as Settings >
@@ -228,6 +233,7 @@ doesn't know; new keys may come):
 | `waiting` | `waiting_user`: the user's turn |
 | `saving` | Z offset: saving and `PRINT_END`; finish |
 | `cooling`, `soak` | soak: bed cooling below 40 C, the calibration |
+| `settling` | mesh: the wait for the bed to settle, the time left in `message` |
 
 Live temperatures are not in this object: the screen reads
 `extruder`/`heater_bed` (`temperature`, `target`) itself.
@@ -252,17 +258,21 @@ The steps:
   The step is `failed` if a required item fails. Heaters and fans are off
   in every case. `[pcb_fan_watch]` keeps the board fan on while motors or
   heaters are on, so it may start again after its test.
-- **pid**: home and move the nozzle to the X/Y centre at Z10 (the bed up
+- **pid** `[KEEP_BED=1]`: home and move the nozzle to the X/Y centre at Z10 (the bed up
   first at 10 mm/s, as the print start lifts it from the bottom switch,
   then X/Y). With the
   part fan at `pid_fan_speed` (1.0, as when printing PLA), run
-  `PID_CALIBRATE HEATER=extruder TARGET=220`. Then fan off and
+  `PID_CALIBRATE HEATER=extruder TARGET=220`; the bed heats to 60
+  meanwhile. Then fan off and
   `PID_CALIBRATE HEATER=heater_bed TARGET=60`. Results are read from
-  Klipper's pending SAVE_CONFIG values.
+  Klipper's pending SAVE_CONFIG values. The bed goes off unless
+  `KEEP_BED=1` (with `HEATERS=extruder` a cold bed stays off).
 - **mesh** `[KEEP_BED=1]`: home (`G28 Z` when already homed: a Z
   position lost since can't reach the first probe), Z10 and the centre
   as the pid step, then heat the bed to 60 and the nozzle
-  to 140 (stock's levelling temperatures; the wait can be aborted). Clean
+  to 140 (stock's levelling temperatures; the wait can be aborted), then
+  wait in the purge box until the bed has settled (action `settling`,
+  "The bed between the steps" below). Clean
   the nozzle as a print's Z check does: tare, probe at X60 Y-3, scrub
   along the front edge 0.3 then 0.1 mm above that (plastic on the tip
   makes the probe's samples exceed `samples_tolerance`). Home Z again
@@ -272,7 +282,15 @@ The steps:
   `BED_MESH_CALIBRATE PROFILE=default`, our wrapper: tare, mesh, then a
   centre probe that saves `ad5x_center_z`. The nozzle goes off. The bed
   goes off too unless `KEEP_BED=1`; send that when the Z offset step
-  comes next.
+  is still to come.
+- **soak** `[KEEP_BED=1] [FORCE=1]`: `BED_SOAK_CALIBRATE BED=60`
+  (`docs/print-start.md`), about 30 minutes. It needs a bed below 40 C: a
+  warmer one is cooled first, the heater off (and switched off again if
+  something turns it on). That has no time limit, `message` has the
+  temperature; the step fails only when the bed has not become 0.5 C
+  cooler for 5 minutes (a warm room, a heater stuck on). `FORCE=1` leaves
+  the wait out, but the calibration itself refuses a warm bed. With
+  `KEEP_BED=1` the bed stays at 60 afterwards, settled.
 - **shaper**: needs Python numpy (in the image: `BR2_PACKAGE_PYTHON_NUMPY`,
   selected by the Klipper package). Without it the step fails with a
   message saying so. Home, `SHAPER_CALIBRATE AXIS=X`, then `AXIS=Y`;
@@ -399,7 +417,8 @@ The steps:
   - After `user_timeout` (15 min) with no answer, the offset is kept the
     same way.
   - Then the step waits with `prompt` `clear_bed` ("Remove the test
-    print from the bed") until `ACTION=accept`, so the soak step's probe
+    print from the bed", and that the bed is still hot, from 40 C on)
+    until `ACTION=accept`, so a later probe
     and the next print don't land on the patch (at most `user_timeout`,
     then the step ends, its message saying to remove the print). The
     offset is saved already; an abort here keeps it.
@@ -410,6 +429,39 @@ The steps:
   - The wrapper already saves every adjust as it happens, as it does for
     baby-steps from anywhere. Abort writes the starting value back (zero
     when no offset was saved).
+- **The bed between the steps** (AD5X): `KEEP_BED=1` leaves the bed at
+  60 after the soak, PID and mesh steps, so the mesh is measured and the Z
+  offset patch printed on a bed that no longer moves. The filament, IFS
+  and Z offset steps leave a kept bed on; every other step starts with it
+  off.
+  - The mesh step waits until the bed has settled, counted from when it
+    reached 60, in whichever step that was: the time calibrated by
+    `BED_SOAK_CALIBRATE` (the slower of centre and corners), else 20 s
+    per degree heated (800 s from 20 C: the slowest corner took about 13
+    minutes in both 60 C calibrations at hand), at most 1500 s. A print
+    waits less (the centre only, `soak_max`). Right after the soak step
+    nothing is left to wait for. With the bed soak switched off
+    (`BED_SOAK_ENABLE ENABLE=0`, Settings > Bed Heat Soak) it doesn't
+    wait.
+  - A kept bed goes off when no step starts for `user_timeout` (15 min,
+    the wizard closed or nobody there), with a line in the console, and
+    with every heater at an abort or a failed step. Any other command
+    that sets the bed takes it over, at the same 60 too (a print start,
+    `AUTO_FULL_BED_LEVEL`, `KILN_BED_MESH`, `M140 S60`), and so does a
+    print: the wizard then leaves it alone, and `HEATER_IDLE_TIMEOUT`
+    switches it off when nobody uses it. While the nozzle is heated or
+    the printer moves without a bed command (`BED_MESH_CALIBRATE`), the
+    15 min start again.
+  - The Z offset step's `PRINT_START` does its own soak for the patch's
+    bed temperature: none at 60 (hot already), as in a print for another.
+- **Out of the purge box** (AD5X): along Y to the box's front edge
+  first (Y 220, moved with `TRASH_OFFSET Y=`), never diagonally, which
+  sweeps the head into the waste chute lever. The purge box, soak and
+  mesh steps do this at their end, also when they fail or are aborted;
+  every step that moves the head does it first when the head is still in
+  the box (after an aborted IFS step, or sent there by hand). The Z
+  offset step's `PRINT_START` does the same before its Z check or mesh
+  (`_KILN_LEAVE_BOX`, ad5x.cfg).
 - **finish**:
   - `PID_CALIBRATE` and `SHAPER_CALIBRATE` leave their values for
     SAVE_CONFIG in `[extruder]`, `[heater_bed]` and `[input_shaper]`.
@@ -728,7 +780,8 @@ sensor is offered now), `last` (the last result).
 
 ```
 SETUP_WIZARD_STEP STEP=selfcheck            ; ~1 min, watch the console
-SETUP_WIZARD_STEP STEP=pid                  ; ~10-20 min (bed is slow)
+SETUP_WIZARD_STEP STEP=soak KEEP_BED=1      ; ~30 min, the bed cold before it
+SETUP_WIZARD_STEP STEP=pid KEEP_BED=1       ; ~10-20 min (bed is slow)
 SETUP_WIZARD_STEP STEP=pid HEATERS=extruder ; the nozzle only (after a nozzle change)
 SETUP_WIZARD_STEP STEP=mesh KEEP_BED=1
 SETUP_WIZARD_STEP STEP=shaper               ; X, then Y
@@ -1108,9 +1161,9 @@ name, XML component, explanation). New `StepId`s `Ad5xSelfcheck` ...
 `Ad5xFinish` sit between `FilamentSensor` and `InputShaper`, so the order
 is: touch calibration (skipped once a valid one is saved; the seed has none),
 language, Wi-Fi, connection (auto, local Moonraker), [hardware pickers,
-collapsed by the preset], time zone, nozzle size, **self-check, PID, bed mesh, vibration, filament,
-IFS, purge box, Z offset, bed soak, summary, save** (`Ad5xFilament`, patch
-0084, sits between `Ad5xShaper` and `Ad5xIfs`), [HelixScreen's own input
+collapsed by the preset], time zone, nozzle size, **self-check, vibration, purge box, bed soak, PID,
+bed mesh, filament, IFS, Z offset, summary, save** (patch 0145; until then
+the soak came last, and the mesh before the vibration step), [HelixScreen's own input
 shaper step: skipped, the preset keeps it off], preferences, [summary: skipped in preset first-run], [telemetry:
 skipped on AD5X]. The last visible step (preferences) has Finish.
 
@@ -1128,8 +1181,9 @@ the step options, so abort and adjust also work while a long command holds
 the G-code lock. If Moonraker answers "method not found", the screen falls
 back to `SETUP_WIZARD_STEP STEP=… ACTION=…` as G-code. A refusal shows
 without its `[reason] ` (patch 0070). Start returns at
-once; the card follows `state`. Step options sent: the mesh step gets
-`keep_bed: 1` when the Z offset step is part of the run (always, in both
+once; the card follows `state`. Step options sent: the bed soak, PID and mesh
+steps get `keep_bed: 1` when a mesh or Z offset step is still to come in
+the run (always, in both
 the full wizard and the settings session). The Z offset step sends no
 `material` (Klipper takes the loaded IFS slot's type, else PLA); the IFS
 step sends neither `channel` nor `tube` (tube tuning is not offered). The
@@ -1174,7 +1228,8 @@ Each step's screen (`ui_xml/wizard_ad5x_<step>.xml` for the title,
   Closer 0.01, Away 0.01, Away 0.05 (`adjust` -0.05, -0.01, +0.01, +0.05), **New Patch** (`start` again: another
   patch beside the first), **Accept** and Abort;
 - `prompt` `clear_bed` while waiting: only "Remove the test print from the
-  bed" and **Done** (`accept`); the adjust buttons, the live view and Abort
+  bed" (with "Careful: the bed is still hot." from 40 C on) and **Done**
+  (`accept`); the adjust buttons, the live view and Abort
   are hidden. After a failed or aborted Z offset with `clear_bed`: a
   reminder to clear the bed before Retry, with **Done** (`accept` clears
   it);

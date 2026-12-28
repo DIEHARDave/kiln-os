@@ -1,20 +1,43 @@
 # Power-loss recovery: resume a print that a power cut (or a crash) ended
 #
-# While a print from the virtual SD card runs, its state is taken every
-# `interval` seconds (only when the file has moved on), always between two
-# G-code lines so that the file position, the G-code state and the
-# toolhead's position belong together: the save takes the G-code lock,
-# which the SD reader holds for a whole line (a move waiting for room in
-# the motion queue too), so it waits for the end of the current line. The
-# state is written to `state_file` WRITE_DELAY seconds later, once the
-# toolhead has carried out the moves queued up to it (Klipper plans moves
-# up to about a second ahead; a state ahead of the nozzle would skip those
-# moves and could set Z a layer above where the nozzle stopped). One write
-# of a few KB every 10 s while printing:
+# While a print from the virtual SD card runs, its state is taken at every
+# new layer and every `interval` seconds (only when the file has moved on),
+# always between two G-code lines so that the file position, the G-code
+# state and the toolhead's position belong together. It holds:
 #   file and byte position, G-code position and offsets, coordinate modes,
 #   speed and flow factors, feed rate, heater targets, part fan, pressure
 #   advance, velocity limits, the bed mesh in use, the toolhead position
 #   (bed mesh applied: the real Z), the IFS slot and tool map.
+# Z isn't homed after a power cut, only set to the saved Z, so the file must
+# say where the nozzle really is: one layer off, and all the rest is printed
+# one layer too high.
+#   - A new layer is the first line that moves in X or Y with filament at
+#     another Z (MIN_LAYER): not a Z hop, nor the way to the purge box. A
+#     vase rises all the time: every 0.04 mm.
+#     The state is the one before that line. At most four in four
+#     seconds, in a vase one a second. Within a layer also when the bed mesh
+#     has moved the nozzle by MESH_STEP, at most every MESH_EVERY seconds.
+#     The state every `interval` seconds is taken at such a line too, so
+#     never in a Z hop. A file whose lines aren't understood (no spaces, all
+#     in macros) is saved between any two lines, only every `interval`.
+#   - Klipper reads the file up to about a second ahead of the nozzle. A
+#     state ahead of the nozzle would skip moves and could set Z a layer
+#     above where the nozzle stopped, so it goes to `state_file`.tmp at once
+#     but is renamed to `state_file` only when the moves before it are
+#     carried out: at a new layer, when the nozzle leaves the old one (only
+#     travel is left then), told by the print time of that move.
+#   - What remains: from there until the rename is on the eMMC (one commit of
+#     its journal) a power cut finds the old layer. A cut in a Z hop goes on
+#     higher by the hop: hops aren't written, there can be a hundred a layer.
+#     Only when the nozzle stays up (a colour change) its Z goes into the
+#     file, after 1 to 2 s (its G-code Z tells: the bed mesh changes the real
+#     one on the way to the box), again when it rests at another real Z, and
+#     leaves it as soon as the way down is queued: otherwise the nozzle would
+#     go into the part by that much.
+#   - A pause lifts the nozzle: once its macro is through and Z rests, that Z
+#     goes into the file, if the Z motors' step count confirms it. Any move
+#     of Z after that, RESUME's too, marks the file as not to be continued
+#     until Z is back or the file is printed again.
 # The state is taken in Klipper's reactor; turning it into JSON, writing,
 # fsync and rename run in a thread of their own (StateWriter): an fsync on
 # the eMMC can take most of a second, and Klipper plans its steps only
@@ -33,9 +56,22 @@
 #   probe into the print), lifted, X and Y homed; the bed mesh, offsets,
 #   limits, pressure advance and IFS state restored; the nozzle heated,
 #   moved above the resume point and lowered; the file continues from the
-#   saved position (moves of up to `interval` + WRITE_DELAY seconds are
-#   printed again).
+#   saved position (moves of up to about `interval` seconds are printed
+#   again).
+# The saved Z has the bed mesh of the saved X and Y in it, and at the cut the
+# nozzle can have been seconds of moves away. The steps counted since the
+# start say where it was once X and Y are homed (_stopped_at), and Z is put
+# right by what the mesh has between the two places.
+# The power can go again in the middle of that: the file says that the print
+# can't be continued before Z goes up or down, and has the real Z (and X and
+# Y) while the nozzle rests in between.
 # CLEAR_INTERRUPTED forgets it.
+# With Kiln's IFS module it refuses while the toolhead has no filament, or
+# when a power cut in a colour change left it unknown whose filament is in
+# there; FORCE=1 goes on (to pause at once and load, or without filament).
+# The loaded slot is the IFS module's own record (saved at every load), never
+# the file's older one. The print's tool map comes back with the first line
+# of the file, after the print's start has reset it.
 # Z must not have moved since: it is set, not homed, so after a G28 (the bed
 # at the bottom) or a jog the print would go on in the air or in the part.
 # The Z motor's own step count says so, whatever moved it (a move, homing,
@@ -43,12 +79,12 @@
 # at once. RESUME_INTERRUPTED then refuses and says why, `available` turns
 # false and `blocked` holds the reason; it is kept in the state file too, as
 # a restart of Klipper starts the count anew. The file stays until
-# CLEAR_INTERRUPTED or a new print. A pause that lowered the bed counts, a
-# RESUME that brought it back clears it.
+# CLEAR_INTERRUPTED or a new print. In a pause, Z counts from where the
+# pause's own lift left it.
 #
 # [ad5x_resume]
 # state_file: /home/klipper/printer_data/print_resume.json
-# interval: 10          # seconds between saves while printing
+# interval: 10          # seconds between saves within a layer
 # lift: 5               # mm Z lift before homing X and Y
 # prime: 3              # mm extruded before continuing
 #
@@ -62,9 +98,20 @@ import threading
 import time
 
 FORMAT = 1
-# Seconds between taking the state and writing it: the moves queued before
-# it are carried out by then (toolhead.py keeps about 1 s of moves queued)
-WRITE_DELAY = 3.
+# A new layer: the G-code Z of a line that prints differs this much (mm) from
+# the last state's (0.04 mm layers count, with room for rounding)
+MIN_LAYER = .039
+# ... or the toolhead's Z, bed mesh included (also a Z lift kept in the file)
+MESH_STEP = .1
+# At most this many new layers in as many seconds: the eMMC, with layers
+# under a second (Klipper reads the file in bursts: not one a second)
+TAKES = 4
+# Seconds from a state to one taken only for the bed mesh's Z: they don't count
+# as new layers, whose states they delayed on an uneven bed
+MESH_EVERY = 5.
+# How often to look whether a macro lifts the nozzle off the layer, or one that
+# stayed up comes down again (s)
+LIFT_LOOK = .1
 # A write (open to rename) that takes longer is logged: a slow eMMC
 SLOW_WRITE = .3
 # How long klippy's exit or restart waits for a write under way
@@ -74,6 +121,15 @@ FLUSH_TIMEOUT = 5.
 # the last look (each second), maybe in the middle of a Z hop
 Z_MOVED = .05
 Z_MOVED_PRINT = 1.
+# The nozzle up at rest this far (mm) from the Z on file: written again
+Z_SAME = .02
+LIFT_MOVED = "the nozzle was being lifted or lowered when the power went"
+PAUSE_MOVED = "Z moved after the print was paused"
+RESUME_MOVED = "it was being continued and the nozzle was on its way up or down"
+# Further than this (mm) off the axes: the steps don't tell where it stopped
+XY_OFF = 5.
+# How long a resume waits for that to be on the eMMC before Z moves (s)
+WRITE_WAIT = 2.
 
 
 class StateWriter:
@@ -83,6 +139,10 @@ class StateWriter:
     The reactor hands over a state with submit() (it returns at once). At
     most one write is under way; a state handed over meanwhile replaces any
     still waiting, so the newest one is written next and nothing piles up.
+
+    submit(held=True): a state the nozzle hasn't reached yet. The thread
+    writes and syncs the temporary file (the slow part) and leaves it there;
+    release() has it renamed, drop() forgets it.
 
     remove() (a print completed or cancelled, CLEAR_INTERRUPTED) hands the
     removal over the same way. One thread does both, in the order they were
@@ -100,19 +160,51 @@ class StateWriter:
         # Held while the file is renamed or removed: by the thread, and by
         # stop() when it gives up on it. Never taken in the reactor
         self.files = threading.Lock()
-        self.waiting = None     # (epoch, state): handed over, not started
+        self.waiting = None     # (epoch, state, number): not started
+        self.held = []          # (number, state): not released, oldest first
+        self.number = 0         # of the last held state
+        self.prepared = None    # the held state in the temporary file ...
+        self.prepare_time = None    # ... how long that took, None: failed
         self.removing = None    # the epoch of a removal not done yet
         self.busy = False       # a write or a removal under way
         self.epoch = 0          # bumped by remove()
         self.stopping = False
         self.thread = None
 
-    def submit(self, st):
+    def submit(self, st, held=False):
+        """Returns the state's number for release()"""
         with self.lock:
             if self.stopping:
-                return
-            self.waiting = (self.epoch, st)
+                return None
+            if held:
+                self.number += 1
+                self.held.append((self.number, st))
+            else:
+                self.waiting = (self.epoch, st, None)
             self._wake()
+            return self.number
+
+    def release(self, number):
+        """The nozzle is there: this held state is the file's now, the ones
+        before it are out of date. False: it isn't held any more"""
+        found = False
+        with self.lock:
+            for n, st in self.held:
+                if n == number and not self.stopping:
+                    self.waiting = (self.epoch, st, n)
+                    found = True
+            self.held = [h for h in self.held if h[0] > number]
+            self._wake()
+        return found
+
+    def drop(self, number=None):
+        """This held state isn't needed any more; without a number none is:
+        the print stopped before they were reached."""
+        with self.lock:
+            if self.held:
+                self.held = [h for h in self.held
+                             if number is not None and h[0] != number]
+                self._wake()
 
     def remove(self):
         """Have the thread remove the file: drops what waits and voids a
@@ -122,6 +214,7 @@ class StateWriter:
                 return
             self.epoch += 1
             self.waiting = None
+            self.held = []
             self.removing = self.epoch
             self._wake()
 
@@ -133,6 +226,11 @@ class StateWriter:
             self.thread.daemon = True
             self.thread.start()
         self.cond.notify_all()
+
+    def idle(self):
+        with self.lock:
+            return (self.waiting is None and self.removing is None
+                    and not self.busy)
 
     def flush(self, timeout=FLUSH_TIMEOUT):
         """Wait until nothing waits or is under way (or timeout); True if
@@ -157,6 +255,7 @@ class StateWriter:
         with self.lock:
             # The reactor has stopped: its async callbacks won't run
             self.exiting = True
+            self.held = []
         done = self.flush(timeout)
         with self.lock:
             self.stopping = True
@@ -193,25 +292,34 @@ class StateWriter:
             # thread-safe
             logging.log(level, "%s", text)
 
+    def _next(self):
+        """The thread's next job (the lock is held): what to call, or None.
+        The removal first: what waits was handed over after it"""
+        if self.removing is not None:
+            return self._remove_one, (self.removing,)
+        if self.waiting is not None:
+            job, self.waiting = self.waiting, None
+            return self._write_one, job
+        if self.held and self.prepared is None:
+            return self._prepare, self.held[0]
+        if self.prepared is not None and self.prepared not in [
+                n for n, _ in self.held]:
+            return self._discard, ()
+        return None
+
     def _run(self):
         while True:
             with self.lock:
-                while (self.waiting is None and self.removing is None
-                       and not self.stopping):
+                job = self._next()
+                while job is None:
+                    if self.stopping:
+                        return
                     self.cond.wait()
-                # The removal first: what waits was handed over after it
+                    job = self._next()
                 removing = self.removing
-                if removing is None:
-                    if self.waiting is None:
-                        return      # stopping, nothing left
-                    epoch, st = self.waiting
-                    self.waiting = None
                 self.busy = True
             try:
-                if removing is not None:
-                    self._remove_one(removing)
-                else:
-                    self._write_one(epoch, st)
+                job[0](*job[1])
             except Exception as e:
                 self._report(logging.ERROR, "writer: %s: %s",
                              type(e).__name__, e)
@@ -240,6 +348,9 @@ class StateWriter:
                     return      # asked for again, or stop() has done it
             if not self._unlink():
                 return
+        self._sync_folder("the removal")
+
+    def _sync_folder(self, what):
         try:
             fd = os.open(os.path.dirname(self.path) or ".", os.O_RDONLY)
             try:
@@ -247,23 +358,59 @@ class StateWriter:
             finally:
                 os.close(fd)
         except OSError as e:
-            self._report(logging.INFO, "can't sync the removal of %s: %s",
+            self._report(logging.INFO, "can't sync %s of %s: %s", what,
                          self.path, e)
 
-    def _write_one(self, epoch, st):
-        """The safe way: a temporary file, fsync, rename (blocks this
-        thread for as long as the eMMC takes)."""
+    def _write_tmp(self, st):
+        with open(self.path + ".tmp", "w") as f:
+            json.dump(st, f)
+            f.flush()
+            os.fsync(f.fileno())
+
+    def _prepare(self, number, st):
+        """A held state into the temporary file; one that fails is written,
+        and its error reported, once it is released."""
+        start = time.monotonic()
+        self.prepared, self.prepare_time = number, None
+        try:
+            self._write_tmp(st)
+        except Exception:
+            return
+        self.prepare_time = time.monotonic() - start
+
+    def _discard(self):
+        self.prepared = None
+        try:
+            os.unlink(self.path + ".tmp")
+        except OSError:
+            pass
+
+    def _void(self, epoch, st):
+        """Asked at the last moment, the lock held: st must not come on file
+        any more, the print was removed or the nozzle has left st's height
+        (a refusal waits)"""
+        return epoch != self.epoch or (
+            self.waiting is not None and bool(self.waiting[1].get('blocked'))
+            and not st.get('blocked'))
+
+    def _write_one(self, epoch, st, number=None):
+        """The safe way: a temporary file, fsync, rename, then the folder's
+        fsync: without it the rename reaches the eMMC with the journal's next
+        commit, up to 5 s later (blocks this thread for as long as the eMMC
+        takes)."""
         start = time.monotonic()
         tmp = self.path + ".tmp"
+        prepared, self.prepared = self.prepared, None
         try:
-            with open(tmp, "w") as f:
-                json.dump(st, f)
-                f.flush()
-                os.fsync(f.fileno())
+            if (number is not None and prepared == number
+                    and self.prepare_time is not None):
+                start -= self.prepare_time
+            else:
+                self._write_tmp(st)
             with self.files:
                 with self.lock:
-                    current = epoch == self.epoch
-                if current:
+                    void = self._void(epoch, st)
+                if not void:
                     os.rename(tmp, self.path)
                     tmp = None
         except OSError as e:
@@ -271,16 +418,31 @@ class StateWriter:
             return
         finally:
             if tmp is not None:
-                # Voided by remove(), or a failed write: drop the file
+                # Void, or a failed write: drop the file
                 try:
                     os.unlink(tmp)
                 except OSError:
                     pass
+        if tmp is None:
+            self._sync_folder("the new state")
         took = time.monotonic() - start
         if took > SLOW_WRITE:
             self._report(logging.WARNING, "saving %s took %.3f s (slow "
                          "storage; Klipper went on meanwhile)", self.path,
                          took)
+
+
+def print_move(line):
+    """The words of a G0-G3 line that moves in X or Y with an E, as slicers
+    write it ("G1 X1 Y2 E.3 ; text"): {letter: value}, else None"""
+    words = line.split(';', 1)[0].split()
+    if not words or words[0] not in ('G1', 'G0', 'G2', 'G3'):
+        return None
+    try:
+        move = {w[0]: float(w[1:]) for w in words[1:]}
+    except ValueError:
+        return None
+    return move if 'E' in move and ('X' in move or 'Y' in move) else None
 
 
 def check_state(st):
@@ -379,10 +541,49 @@ class Ad5xResume:
         self.on_file = None        # the state last read or handed over
         self.running = False       # on_file is the running print's
         self.blocked = ""          # why on_file can't be continued any more
+        self.taken = []            # [number, state, mark]: not on file yet
+        self.take_times = [None] * TAKES    # of the last states
+        self.layer = None          # (G-code Z, toolhead Z) of the last state
+        self.leave = None          # the mark of the way off that layer
+        self.want = False          # `interval` is over
+        self.stays_up = None       # (G-code Z, toolhead Z, mark): above it
+        # on_file has the Z of up there: (that G-code Z, the state to go on
+        # file when it changes, number)
+        self.lifted = None
+        # The G-code Z the file's last line left, None: it is moving Z
+        self.line_z = None
+        # The nozzle isn't known to be at on_file's Z, the file refuses
+        # (_offer); where it goes: (G-code Z, position, mark)
+        self.lifting, self.rise = False, None
+        self.ready = None          # (number, state) prepared for up there
+        # The newest state taken before a lift: that may be over in the G-code
+        # and still queued when the state's own moves are carried out
+        self.before_lift = 0
+        self.ended_up = False      # the print ended so
+        self.looking = False       # lift_timer runs
+        # In a pause at rest, on_file with its Z: the layer's state
+        self.paused = None
+        self.map_due = None        # the state whose tool map comes back
         self.z_base = None         # the Z motors' positions where it stopped
+        self.z_offsets = []        # ... less where Klipper has them
         self.z_limit = Z_MOVED
         self.z_homed = False
         self.z_lifted = 0.         # a resume that failed left Z this far off
+        # {stepper: its position} where the nozzle was when the power went or
+        # a resume put it; None: the state is of this Klipper session's print
+        self.xy_base = None
+        self.moves = False         # a resume moves Z, the file says so
+        # A resume has set X and Y to the state's place and not homed them
+        # yet (None: neither)
+        self.xy_false = None
+        # The power cut stopped a strand on its way (the IFS module's
+        # strand_open at the start), until a print runs or a slot is loaded.
+        # In the file too ("strand_cut": the slot): the IFS module settles it
+        # within seconds, a second start wouldn't know
+        self.strand_cut = False
+        # In a pause: the last (toolhead position, its _mark()) seen, and
+        # whether the IFS module's load or unload may have moved Z since
+        self.rests, self.ifs_moved = None, False
         self.writer = StateWriter(self.state_file, self.reactor)
         self.printer.register_event_handler("klippy:ready", self._ready)
         # Exit or restart: the reactor has stopped, a write under way ends
@@ -428,10 +629,38 @@ class Ad5xResume:
     def _disconnect(self):
         try:
             # What moved since the last look: the next start can't tell
+            self._at_exit()
             self._watch_z()
         except Exception:
             logging.exception("ad5x_resume: Z at exit")
         self.writer.stop()
+
+    def _at_exit(self):
+        """A RESTART between two lines of a print: its moves are done and the
+        nozzle rests, on the layer or above it"""
+        if not self.running or self.on_file is None:
+            return                  # (or Klipper never was ready)
+        z = self.toolhead.get_position()[2]
+        if (self.z_homed or self.last_state not in ("printing", "paused")
+                or self.paused is not None or self.printer.is_shutdown()
+                or not self._rests() or not self._z_known(z)):
+            return
+        self._release(self.reactor.monotonic())
+        self._ends_here()
+        if self.ended_up:
+            self.lifting, self.blocked = False, ""
+            self._z_here()
+
+    def _ends_here(self):
+        """No line moves the nozzle any more: the state goes on file with the
+        Z it comes to rest at, once it does (_watch_z)"""
+        pos = self.toolhead.get_position()
+        if (abs(pos[2] - self.on_file['toolhead_position'][2]) >= MESH_STEP
+                or self.lifting):
+            if not self.lifting and not self.blocked:
+                self.writer.submit(dict(self.on_file, blocked=LIFT_MOVED))
+            self.on_file = self._with_pos(self.on_file, pos)
+            self.ended_up = True
 
     def _remove(self):
         # Returns at once: the writer's thread removes it, behind a write
@@ -439,6 +668,9 @@ class Ad5xResume:
         self.saved = self.on_file = None
         self.running = False
         self.blocked = ""
+        self.taken = []
+        self.lifted = self.paused = self.map_due = None
+        self.lifting = False
         self.writer.remove()
 
     # --- has Z moved? -------------------------------------------------------
@@ -453,6 +685,54 @@ class Ad5xResume:
         homing, FORCE_MOVE and SET_KINEMATIC_POSITION."""
         return [s.get_mcu_position() * s.get_step_dist()
                 for s in self._z_steppers()]
+
+    def _z_offset(self):
+        """Each Z motor's position less the one Klipper has for it: the same
+        until Z is homed, set, or moved behind its back (FORCE_MOVE)."""
+        return [s.get_mcu_position() * s.get_step_dist()
+                - s.get_commanded_position() for s in self._z_steppers()]
+
+    def _z_known(self, z):
+        """The steps say what Klipper says: the nozzle is at Z z, in the
+        print's own height. Never on a delta (its motors aren't at Z)."""
+        now = self._z_offset()
+        return (bool(now) and len(now) == len(self.z_offsets)
+                and all(abs(n - o) <= Z_MOVED
+                        for n, o in zip(now, self.z_offsets))
+                and all(abs(s.get_commanded_position() - z) <= Z_MOVED
+                        for s in self._z_steppers()))
+
+    def _z_moves(self):
+        """The steps under way are far from where Klipper will have Z: down
+        and up again between two looks, which its Z alone doesn't show. (Never
+        on a delta: its motors aren't at Z.)"""
+        z = self.toolhead.get_position()[2]
+        return any(abs(s.get_commanded_position() - z) > Z_MOVED_PRINT
+                   for s in self._z_steppers() if not s.is_active_axis('x'))
+
+    def _xy_here(self):
+        """The nozzle is where the state on file has it, or stood when the
+        power went (_stopped_at)"""
+        toolhead = self.printer.lookup_object('toolhead', None)
+        kin = getattr(toolhead, 'get_kinematics', lambda: None)()
+        self.xy_base = {s.get_name(): s.get_mcu_position() * s.get_step_dist()
+                        for s in kin.get_steppers()} if kin else None
+
+    def _stopped_at(self):
+        """X and Y of the nozzle at _xy_here(), once X and Y are homed: from
+        where it is now back by the steps made since. None: not on the bed."""
+        kin = self.toolhead.get_kinematics()
+        pos = kin.calc_position({
+            s.get_name(): (s.get_commanded_position()
+                           + self.xy_base[s.get_name()]
+                           - s.get_mcu_position() * s.get_step_dist())
+            for s in kin.get_steppers()})
+        # (the machine's range: the status has the safe area for jogs, without
+        # the cutter and the purge box)
+        for p, low, high in zip(pos[:2], kin.axes_min, kin.axes_max):
+            if not low - XY_OFF <= p <= high + XY_OFF:
+                return None
+        return pos[:2]
 
     def _wait_moves(self):
         """The queued moves done (as M400), so the step count has them.
@@ -487,22 +767,45 @@ class Ad5xResume:
         """Whether the print in the state file can still be continued:
         self.blocked, the file and one console line when that changes."""
         st = self.on_file
-        if st is None or st.get('blocked') and self.blocked:
+        if (st is None or self.moves
+                or st.get('blocked') and self.blocked):
             # (blocked in an earlier session: for good)
             return
+        if (self.lifting and self.running and not self.z_homed
+                and not self._rests()):
+            return                  # (the file refuses)
         moved = self._z_moved() - self.z_lifted
         why = ""
         if self.z_homed:
             why = "Z was homed after it stopped"
         elif abs(moved) > self.z_limit:
             why = "Z moved %.2f mm after it stopped" % (moved,)
+        elif self.paused is not None and self._pause_left():
+            why = PAUSE_MOVED       # (queued: the nozzle is on its way)
+        if not why and (self.blocked or self.ended_up):
+            # Z is back, or only on its way through there (a shutdown cut
+            # the moves off: nobody knows where)
+            if not self.printer.is_shutdown() and self._rests():
+                if self.ended_up:
+                    self._z_here()
+                self.blocked, self.ended_up = "", False
+                self.writer.submit(st)
+            return
+        self.ended_up = False
         if bool(why) == bool(self.blocked):
             return
         self.blocked = why
-        self.writer.submit(dict(st, blocked=why) if why else st)
-        if why and not self.resuming and self.last_state not in (
+        self.writer.submit(dict(st, blocked=why))
+        if not self.resuming and self.last_state not in (
                 "printing", "paused"):
             self.gcode.respond_info(self._blocked_text(st, why))
+
+    def _rests(self):
+        """No move is queued or under way"""
+        return (self.printer.is_shutdown() or self.mcu.is_fileoutput()
+                or self.toolhead.lookahead.get_last() is None
+                and self.toolhead.print_time
+                <= self.mcu.estimated_print_time(self.reactor.monotonic()))
 
     def _blocked_text(self, st, why):
         return ("Interrupted print: %s can't be continued any more: %s, so "
@@ -514,6 +817,14 @@ class Ad5xResume:
     def _ready(self):
         self.saved = self.on_file = self._load(report=True)
         self._z_here()
+        self._xy_here()
+        st = self.saved
+        cut = (getattr(self.printer.lookup_object('ifs', None),
+                       'strand_open', 0) or st and st.get('strand_cut'))
+        self.strand_cut = bool(cut)
+        if cut and st is not None and st.get('strand_cut') != cut:
+            self.saved = self.on_file = dict(st, strand_cut=cut)
+            self.writer.submit(self.on_file)
         if self.saved is not None:
             self.blocked = str(self.saved.get('blocked') or "")
         if self.blocked:
@@ -529,6 +840,432 @@ class Ad5xResume:
                                   time.localtime(self.saved['time']))))
         self.timer = self.reactor.register_timer(self._tick,
                                                  self.reactor.NOW)
+        self.toolhead = self.printer.lookup_object('toolhead')
+        self.mcu = self.printer.lookup_object('mcu')
+        self.gcode_move = self.printer.lookup_object('gcode_move')
+        self.vsd = self.printer.lookup_object('virtual_sdcard', None)
+        self.release_timer = self.reactor.register_timer(self._release)
+        self.lift_timer = self.reactor.register_timer(self._watch_down)
+        if self.vsd is not None and not self.mcu.is_fileoutput():
+            self._watch_lines()
+
+    # --- the lines of the file ----------------------------------------------
+    def _watch_lines(self):
+        """_before_line for each line of the file: the SD reader hands them
+        to gcode.run_script one by one, the G-code lock free until then."""
+        run_script = self.gcode.run_script
+        mutex = self.gcode.get_mutex()
+
+        def run(script):
+            line = self.vsd.is_cmd_from_sd() and not mutex.test()
+            if line:
+                try:
+                    self._before_line(script)
+                except Exception:
+                    logging.exception("ad5x_resume")
+            run_script(script)
+            if line and self.line_z is None:
+                self.line_z = self.gcode_move.last_position[2]
+        self.gcode.run_script = run
+
+    def _before_line(self, line):
+        # Runs for every line of a print: nearly all end at the first return
+        if self.map_due is not None:
+            self._restore_map()
+        layer = self.layer
+        gz = self.gcode_move.last_position[2]
+        tz = self.toolhead.get_position()[2]
+        new = layer is None or abs(gz - layer[0]) >= MIN_LAYER
+        same = not new and (
+            abs(tz - layer[1]) < MESH_STEP or self.saved_at is not None
+            and self.reactor.monotonic() - self.saved_at < MESH_EVERY)
+        has_z = 'Z' in line
+        if has_z and line.lstrip()[:1] in ('G', 'g'):
+            self.line_z = None
+        elif same or not self._up():
+            self.line_z = gz        # (a macro's lift stays one until then)
+        if same and not self.want and not has_z and self.leave is None:
+            return
+        if has_z:
+            self.stays_up = None
+            self.z_line = True
+        move = print_move(line)
+        if move is not None:
+            gm = self.gcode_move.get_status()
+            e = 0.
+            if gm['absolute_coordinates'] and gm['absolute_extrude']:
+                e = gm['gcode_position'][gm.get('axis_map', {}).get('E', 3)]
+            if move['E'] <= e:
+                move = None         # a wipe: filament back
+        if move is None:
+            if has_z and self.leave is None:
+                self.leave = self._mark()
+            return
+        self.line_z = gz
+        mark, self.leave = self.leave, None
+        if self.lifting or self.blocked or self.lifted or self.paused:
+            mark = None             # (it isn't on its way there yet)
+        if same and not self.want:
+            return
+        now = self.reactor.monotonic()
+        # (a vase, Z in the lines that print: one a second, evenly)
+        n = 1 if has_z else TAKES
+        last = self.take_times[-n]
+        if new and last is not None and now - last < n:
+            return                  # (the next line sees the same)
+        if self._take(now, mark or self._mark()):
+            self.layer = (gz, tz)
+            if new:
+                self.take_times = self.take_times[1:] + [now]
+
+    def _mark(self):
+        """A list that gets the print time at which the moves queued so far
+        end, once Klipper has planned them."""
+        mark = [None]
+
+        def planned(print_time):
+            mark[0] = print_time
+            self.reactor.update_timer(self.release_timer, self.reactor.NOW)
+        # (toolhead.register_lookahead_callback would restart the print time
+        # when nothing is queued)
+        last = self.toolhead.lookahead.get_last()
+        if last is None:
+            mark[0] = self.toolhead.print_time
+        else:
+            last.timing_callbacks.append(planned)
+        return mark
+
+    def _take(self, now, mark):
+        """The state now, to go on file when the nozzle is at the mark"""
+        st = self.snapshot(now)
+        if st is None:
+            return False
+        self.last_pos = st['position']
+        self.saved_at = now
+        self.want = False
+        self.taken.append([self.writer.submit(st, held=True), st, mark])
+        self.reactor.update_timer(self.release_timer, self.reactor.NOW)
+        return True
+
+    def _forget_taken(self):
+        self.taken = []
+        self.layer = self.leave = self.stays_up = self.lifted = None
+        self.paused = self.line_z = None
+        self.lifting = self.want = self.ended_up = False
+
+    def _release(self, eventtime):
+        """The states whose moves are carried out: the newest one goes on
+        file"""
+        if not self.taken:
+            return self.reactor.NEVER
+        state = self.printer.lookup_object('print_stats').get_status(
+            eventtime)['state']
+        if (state not in ("printing", "paused")
+                or self.printer.is_shutdown()):
+            # Ended some other way (error, shutdown): the moves queued before
+            # a taken state may not have run; keep the last written one
+            self._forget_taken()
+            self.writer.drop()
+            return self.reactor.NEVER
+        print_time = self.mcu.estimated_print_time(eventtime)
+        done = [t for t in self.taken
+                if t[2][0] is not None and t[2][0] <= print_time]
+        if done:
+            number, st, _ = done[-1]
+            del self.taken[:self.taken.index(done[-1]) + 1]
+            if self._up() or number is not None and number <= self.before_lift:
+                # (the lift is queued already)
+                for t in done:
+                    self.writer.drop(t[0])
+                if self.lifted is not None:
+                    self.writer.drop(self.lifted[2])
+                self._offer(st)
+            else:
+                self.on_file, self.blocked, self.lifting = st, "", False
+                self.writer.release(number)
+            self.lifted = self.paused = None
+            self.ended_up = False
+            self.saved = None       # this print's file replaces an older one
+            self.running = True
+        left = [t[2][0] - print_time for t in self.taken
+                if t[2][0] is not None]
+        if not left:
+            return self.reactor.NEVER
+        return eventtime + max(.001, min(left))
+
+    def _with_pos(self, st, pos):
+        return dict(st, toolhead_position=list(pos[:3]))
+
+    # --- the height on file -------------------------------------------------
+    # The file offers a height only while the nozzle is known to be at it:
+    # the moves that brought it there are carried out and none that leaves is
+    # queued. Whoever finds that this may have changed calls _offer() and the
+    # file refuses; it offers again from _watch_up, _watch_lift, _watch_pause
+    # and _release, each at a mark, or from _watch_z with no move left. A
+    # refusal overtakes an offer still being written (StateWriter._void).
+    def _offer(self, st):
+        """st goes on file once the nozzle is at its Z (or with the Z it
+        rests at above it); until then the file refuses"""
+        refuses = self.lifting or self.blocked
+        self.on_file, self.blocked = st, ""
+        self.lifting, self.rise = True, None
+        self.want = self.layer is not None
+        if not refuses:
+            self.writer.submit(dict(st, blocked=LIFT_MOVED))
+        self._look()
+
+    def _up(self):
+        """Z is higher than the file's last line left it: a macro's lift"""
+        return (self.line_z is not None and
+                self.gcode_move.last_position[2] - self.line_z >= MESH_STEP)
+
+    def _above(self, st, gz):
+        """The G-code Z gz isn't the layer's of st: a Z hop of the file, or
+        a macro that ended somewhere else"""
+        return abs(gz - st['gcode_position'][2]
+                   - st['homing_origin'][2]) >= MESH_STEP
+
+    def _hold(self, gz, st):
+        """As soon as Z leaves gz the file refuses, then st (_watch_down)"""
+        self.lifted = (gz, st, self.writer.submit(
+            st if st.get('blocked') else dict(st, blocked=LIFT_MOVED),
+            held=True))
+        self._look()
+
+    def _look(self):
+        self.looking = True
+        self.reactor.update_timer(self.lift_timer,
+                                  self.reactor.monotonic() + LIFT_LOOK)
+
+    def _watch_up(self, eventtime):
+        """A macro lifts the nozzle (a colour change, a pause) or brings it
+        down: the file refuses at once, and has the real Z when that is done.
+        (A Z hop is a line of the file: _watch_lift.)"""
+        if (self.last_state not in ("printing", "paused") or not self.running
+                or self.paused is not None and not self.blocked
+                or self.printer.is_shutdown()):
+            self.looking = False
+            return self.reactor.NEVER
+        again = eventtime + LIFT_LOOK
+        gz = self.gcode_move.last_position[2]
+        up = self._up()
+        if self.blocked or not up and not self.lifting:
+            return again
+        if not self.lifting:
+            self._offer(self.on_file)
+        if up and self.taken:
+            self.before_lift = self.taken[-1][0] or 0
+        if self.taken or self.last_state == "paused":
+            self.rise = None        # (_release, _watch_pause have its Z)
+            self._prepare(None)
+            return again
+        if self.rise is None or abs(self.rise[0] - gz) >= MIN_LAYER:
+            pos = self.toolhead.get_position()[:3]
+            self.rise = (gz, pos, self._mark())
+            self._prepare(self._at(self.on_file, gz, pos))
+            return again
+        _, pos, mark = self.rise    # (None again whenever Z moves)
+        if (mark[0] is None
+                or mark[0] > self.mcu.estimated_print_time(eventtime)):
+            return again
+        self.lifting, st = False, self.on_file
+        self.on_file = self._at(st, gz, pos)
+        self._prepare(self.on_file)
+        number, self.ready = self.ready[0], None
+        if not self.writer.release(number):
+            self.writer.submit(self.on_file)
+        if self.on_file is not st:  # (not down on the layer)
+            self._hold(gz, st)
+        return again
+
+    def _at(self, st, gz, pos):
+        """st for a nozzle that rests at pos: as it is on its layer"""
+        if self._up() or self._above(st, gz):
+            return self._with_pos(st, pos)
+        return st
+
+    def _prepare(self, st):
+        """The eMMC's part of the work for st is done while the nozzle is
+        still on its way (it goes on file with release())"""
+        if self.ready is not None and self.ready[1] != st:
+            self.writer.drop(self.ready[0])
+            self.ready = None
+        if self.ready is None and st is not None:
+            self.ready = (self.writer.submit(st, held=True), st)
+
+    def _watch_lift(self, eventtime):
+        """The nozzle stays above the layer (a colour change): its real Z
+        into the file. Each second, so a Z hop is over before it counts."""
+        gz = self.gcode_move.last_position[2]
+        pos = self.toolhead.get_position()[:3]
+        z = pos[2]
+        if (self.layer is None or self.taken or not self.running
+                or self.lifting
+                or self.printer.is_shutdown()   # (the moves were cut off)
+                or abs(gz - self.layer[0]) < MESH_STEP
+                or self.lifted is not None
+                and abs(z - self.on_file['toolhead_position'][2]) < Z_SAME):
+            self.stays_up = None
+            return
+        up = self.stays_up
+        if (up is None or abs(up[0] - gz) >= MIN_LAYER
+                # (written already: again only where it rests)
+                or self.lifted is not None and up[1][2] != z):
+            self.stays_up = (gz, pos, self._mark())
+            return
+        reached = up[2][0]
+        if (reached is None
+                or reached > self.mcu.estimated_print_time(eventtime)):
+            return
+        self.stays_up = None
+        st = self.on_file
+        self._write(self._with_pos(st, up[1]))
+        if self.lifted is None:
+            self._hold(gz, st)
+
+    def _watch_down(self, eventtime):
+        """The way down is queued: the file refuses before the nozzle leaves.
+        (With the Z of up there a resume would go down into the part.)"""
+        # (a line of the file with a Z too: down and up again between two
+        # looks, less than _z_moves tells)
+        moves, self.z_line = self._z_moves() or self.z_line, False
+        if moves:
+            self.rise = self.rests = None
+        if self.lifted is None:
+            return self._watch_up(eventtime)
+        gz, st, number = self.lifted
+        if not (moves or (self._pause_left() if self.paused is not None else
+                          abs(self.gcode_move.last_position[2] - gz)
+                          >= MIN_LAYER)):
+            return eventtime + LIFT_LOOK
+        self.writer.release(number)
+        self.lifted = None
+        if self.paused is not None:
+            self.blocked = PAUSE_MOVED
+        else:
+            self.on_file, self.lifting, self.rise = st, True, None
+            self.want = self.layer is not None
+        return self._watch_up(eventtime)
+
+    def _pause_left(self):
+        """Z is on its way from where the pause left it"""
+        return abs(self.toolhead.get_position()[2]
+                   - self.on_file['toolhead_position'][2]) > Z_MOVED
+
+    def _watch_pause(self, eventtime):
+        """The pause's own lift, once its macro is through and Z rests: that
+        Z into the file, and Z counts as moved from there on (_watch_z).
+        The same for each height the IFS module's load or unload in a pause
+        rests at (a refill, IFS_LOAD), while it runs and back from it.
+        Not known for certain (homed, FORCE_MOVE, a shutdown that cut the
+        moves off): _watch_z as it is."""
+        busy = bool(getattr(self.printer.lookup_object('ifs', None), 'busy',
+                            False))
+        self.ifs_moved = self.paused is not None and (busy or self.ifs_moved)
+        if (self.z_homed or self.printer.is_shutdown() or self.taken
+                or self.blocked and self.paused and not self.ifs_moved
+                or self.paused and self.lifted
+                or self.gcode.get_mutex().test() and not busy):
+            self.rests = None
+            return
+        pos = self.toolhead.get_position()[:3]
+        z = pos[2]
+        if self.rests is None or self.rests[0][2] != z:
+            self.rests = (pos, self._mark())
+        pos, mark = self.rests
+        rest = mark[0]
+        if (rest is None or rest > self.mcu.estimated_print_time(eventtime)
+                or not self._z_known(z)):
+            return
+        if self.paused is None:
+            st = self.on_file
+            if self.lifted is not None:
+                st = self.lifted[1]
+                self.writer.drop(self.lifted[2])
+            up = self._with_pos(st, pos)
+            if (self.blocked or self.lifting or abs(
+                    z - self.on_file['toolhead_position'][2]) >= Z_SAME):
+                self.writer.submit(up)
+            self.lifting = False
+            self.paused, self.on_file, self.blocked = st, up, ""
+            self._z_here()
+        elif self.blocked:
+            self.on_file, self.blocked = self._with_pos(self.on_file, pos), ""
+            self.writer.submit(self.on_file)
+            self._z_here()
+        elif self._pause_left():
+            return
+        self.rests = None
+        if not busy:
+            self.ifs_moved = False
+        self._hold(self.gcode_move.last_position[2],
+                   dict(self.on_file, blocked=PAUSE_MOVED))
+
+    def _pause_over(self):
+        """The file is printed again: the layer's own state"""
+        up, st = self.on_file, self.paused
+        if self.lifted is not None:
+            self.writer.drop(self.lifted[2])
+        self.paused = self.lifted = None
+        if self.blocked or abs(up['toolhead_position'][2]
+                               - st['toolhead_position'][2]) >= Z_SAME:
+            self._offer(st)
+        self.on_file = st
+        self.want = self.layer is not None
+
+    def _watch_strand(self):
+        """A slot loaded all the way (or named by the user) since the power
+        cut stopped a strand on its way: that is over, in the file too"""
+        st = self.on_file
+        if self.resuming or self.lifting or not (
+                self.strand_cut or st is not None and st.get('strand_cut')):
+            return
+        ifs = self.printer.lookup_object('ifs', None)
+        if (ifs is None or not ifs.channel or getattr(ifs, 'busy', False)
+                or getattr(ifs, 'channel_source', "") == "adopted"
+                or getattr(ifs, 'strand_open', 0)
+                or getattr(ifs, 'tube_left', 0)
+                or getattr(ifs, 'end_loose', False)
+                or getattr(ifs, '_head_empty', bool)()):
+            return
+        self.strand_cut = False
+        if st is None or not st.get('strand_cut'):
+            return
+        whole = self._whole
+        self.saved, self.paused = whole(self.saved), whole(self.paused)
+        self.on_file = st = whole(st)
+        self.writer.submit(dict(st, blocked=self.blocked) if self.blocked
+                           else st)
+        if self.lifted is not None:
+            gz, back, number = self.lifted
+            self.writer.drop(number)
+            self._hold(gz, whole(back))
+
+    def _whole(self, st):
+        """st without its cut strand"""
+        return st and {k: v for k, v in st.items() if k != 'strand_cut'}
+
+    def _watch_ifs(self, eventtime):
+        """Since the state was taken a tool was sent to another slot, or a
+        colour change loaded one"""
+        st = self.on_file
+        if (self.map_due is not None or self.blocked or self.lifting
+                or not st.get('ifs')):
+            return
+        now = self._ifs_state(eventtime)
+        if now is None:
+            return
+        if not now['channel']:
+            now['channel'] = st['ifs']['channel']   # (in the change)
+        if now == st['ifs']:
+            return
+        self._write(dict(st, ifs=now))
+        if self.paused is not None:
+            self.paused = dict(self.paused, ifs=now)
+        if self.lifted is not None:
+            gz, back, number = self.lifted
+            self.writer.drop(number)
+            self._hold(gz, dict(back, ifs=now))
 
     def _tick(self, eventtime):
         try:
@@ -547,32 +1284,44 @@ class Ad5xResume:
         if prev in ("printing", "paused") and state not in (
                 "printing", "paused"):
             self.running = False
+            up = self.lifting           # (_watch_z has the word)
+            if (self.on_file is not None and self.paused is None
+                    and not self.blocked and not self.printer.is_shutdown()):
+                self._ends_here()
+                up = up or self.ended_up
+            self._forget_taken()
+            self.ended_up = up
+            self.writer.drop()
         if state in ("complete", "cancelled") and prev != state:
-            self.to_write = None
             self._remove()
             self.last_pos = None
             return
-        if self.to_write is not None:
-            if state not in ("printing", "paused"):
-                # Ended some other way (error, shutdown): the moves queued
-                # before the taken state may not have run; keep the last
-                # written one
-                self.to_write = None
-            elif eventtime >= self.to_write[0]:
-                self._write(self.to_write[1])
-                self.to_write = None
-                self.saved = None   # this print's file replaces an older one
-                self.running = True
-                self.blocked = ""
+        self._watch_strand()
         if state == "printing" and self.running:
             # Not while a new print starts and the file is an older one's
-            if self.blocked:
+            if self.paused is not None:
+                self._pause_over()
+            elif self.blocked:
                 # A pause's lift, undone by its RESUME
-                self.blocked = ""
-                self.writer.submit(self.on_file)
+                st = self.on_file
+                if self.lifted is not None:
+                    _, st, number = self.lifted
+                    self.lifted = None
+                    self.writer.drop(number)
+                self._offer(st)
             self._z_here(Z_MOVED_PRINT)
+            self.z_offsets = self._z_offset()
+            self.xy_base, self.strand_cut = None, False
+            self._watch_lift(eventtime)
+            if not self.looking:
+                self.looking = True
+                self.reactor.update_timer(self.lift_timer, self.reactor.NOW)
         else:
+            if state == "paused" and self.running:
+                self._watch_pause(eventtime)
             self._watch_z()
+        if state in ("printing", "paused") and self.running:
+            self._watch_ifs(eventtime)
         if state != "printing":
             return
         vsd = self.printer.lookup_object('virtual_sdcard')
@@ -583,26 +1332,23 @@ class Ad5xResume:
             return
         if vsd.get_status(eventtime)['file_position'] == self.last_pos:
             return
+        if self.layer is not None:
+            self.want = True        # at the next line that prints
+            return
         # Between two lines: the SD reader holds the G-code lock for a whole
         # line, so this waits for the end of the current one (a move waiting
         # for room in the queue, or a macro, a heater wait)
         with self.gcode.get_mutex():
             now = self.reactor.monotonic()
             if (ps.get_status(now)['state'] != "printing"
-                    or not vsd.is_active() or vsd.is_cmd_from_sd()):
+                    or not vsd.is_active() or vsd.is_cmd_from_sd()
+                    or self._up()):
                 return
-            pos = vsd.get_status(now)['file_position']
-            if pos == self.last_pos:
+            if vsd.get_status(now)['file_position'] == self.last_pos:
                 return
-            st = self.snapshot(now)
-        if st is None:
-            return
-        self.last_pos = pos
-        self.saved_at = now
-        self.to_write = (now + self.write_delay, st)
+            self._take(now, self._mark())
     saved_at = None
-    to_write = None             # (when, state): taken, not written yet
-    write_delay = WRITE_DELAY
+    z_line = False      # the file moved Z since _watch_down's last look
 
     def snapshot(self, eventtime):
         lookup = self.printer.lookup_object
@@ -632,13 +1378,6 @@ class Ad5xResume:
                     # A copy: the writer's thread reads it later
                     "resume", 'params': dict(zm.get_mesh_params()),
                     'points': zm.get_probed_matrix()}
-        ifs = lookup('ifs', None)
-        ifs_st = None
-        if ifs is not None:
-            s = ifs.get_status(eventtime)
-            ifs_st = {'channel': ifs.channel,
-                      'tool_map': [s['tool_map'][str(t)]
-                                   for t in range(len(s['tool_map']))]}
         return {
             'format': FORMAT,
             'time': time.time(),
@@ -661,8 +1400,16 @@ class Ad5xResume:
             'pressure_advance': pa,
             'fan': fan.get_status(eventtime)['speed'] if fan else 0.,
             'mesh': mesh,
-            'ifs': ifs_st,
+            'ifs': self._ifs_state(eventtime),
         }
+
+    def _ifs_state(self, eventtime):
+        ifs = self.printer.lookup_object('ifs', None)
+        if ifs is None:
+            return None
+        tool_map = ifs.get_status(eventtime)['tool_map']
+        return {'channel': ifs.channel,
+                'tool_map': [tool_map[str(t)] for t in range(len(tool_map))]}
 
     def get_status(self, eventtime):
         s = self.saved
@@ -679,8 +1426,7 @@ class Ad5xResume:
         """The G-code that continues saved state st (a list of lines)."""
         f = lambda v: "%.4f" % (v,)
         tx, ty, tz = st['toolhead_position']
-        # Where Z is after a resume that failed past its lift
-        az = tz + self.z_lifted
+        az = self._real_z(tz)
         gx, gy, gz = st['gcode_position'][:3]
         ge = st['gcode_position'][e_index(st)]
         ox, oy, oz = st['homing_origin'][:3]
@@ -700,14 +1446,22 @@ class Ad5xResume:
         # Z where the print stopped (bed mesh included), X/Y as they were
         out.append("SET_KINEMATIC_POSITION X=%s Y=%s Z=%s" % (
             f(tx), f(ty), f(az)))
-        out += ["G90", "G1 Z%s F600" % f(max(tz + lift, az))]
+        up = max(tz + lift, az)
+        out += ["G90", "_KILN_RESUME_Z MOVES=1"]
+        if lift:
+            out.append("G1 Z%s F600" % f(up))
         # Back off a pressed Y endstop here (_HOME_ZXY would set Z to 0)
         out += ["QUERY_ENDSTOPS", "_KILN_RESUME_Y_BACKOFF", "G28 X", "G28 Y"]
         mesh = st.get('mesh')
         if mesh:
             out.append("_KILN_RESUME_MESH")
+            if up > maxz - 1.:
+                # At the top of Z: the mesh would take the way to the resume
+                # point past it
+                out.append("G1 Z%s F600" % f(max(gz, maxz - 1.)))
         else:
             out.append("BED_MESH_CLEAR")
+        out.append("_KILN_RESUME_Z MOVES=0")
         # Klipper's own (ad5x.cfg's wrapper renames it): the print's live
         # offset back, not saved as the print Z offset
         out.append("_SET_GCODE_OFFSET X=%s Y=%s Z=%s" % (
@@ -722,17 +1476,13 @@ class Ad5xResume:
         if pa and pa[0] is not None:
             out.append("SET_PRESSURE_ADVANCE ADVANCE=%s SMOOTH_TIME=%s" % (
                 f(pa[0]), f(pa[1])))
-        ifs = st.get('ifs')
-        # Saved with Kiln's IFS module, resumed with it off (a plugin that
-        # drives the IFS was enabled since): no IFS_SET_CHANNEL to send
-        if ifs and self.printer.lookup_object('ifs', None) is not None:
-            out.append("IFS_SET_CHANNEL CHANNEL=%d" % (ifs['channel'],))
         if nozzle:
             out.append("M109 S%s" % f(nozzle))
         # Above the resume point, prime, then down onto it
         out += ["G90", "G1 X%s Y%s F6000" % (f(gx), f(gy)),
                 "M83", "G1 E%s F300" % f(self.prime),
-                "G1 Z%s F600" % f(gz)]
+                "_KILN_RESUME_Z MOVES=1", "G1 Z%s F600" % f(gz),
+                "_KILN_RESUME_Z MOVES=0"]
         if st['absolute_extrude']:
             out += ["M82", "G92 E%s" % f(ge)]
         else:
@@ -746,7 +1496,13 @@ class Ad5xResume:
         rel = os.path.relpath(st['file'], sd_path)
         # (M23 only finds files at the top of the gcodes folder)
         out += ["_KILN_RESUME_SELECT FILE=\"%s\"" % (rel,),
-                "M26 S%d" % (st['position'],), "M24"]
+                "M26 S%d" % (st['position'],)]
+        # A PAUSE sent while nothing printed, or a runout's in the heating
+        # above (it sends its own before it waits for this script): with the
+        # pause still on record no later one would stop this print
+        if self.printer.lookup_object('pause_resume', None) is not None:
+            out.append("CLEAR_PAUSE")
+        out.append("M24")
         # The nozzle-hit guard plugin watches the rest of the print as it
         # did before the power cut (PRINT_START armed it, and isn't run
         # again): armed once M24 has the file running (plugin API 1.19)
@@ -754,6 +1510,140 @@ class Ad5xResume:
         if guard is not None and getattr(guard, 'enabled', False):
             out.append("NOZZLE_GUARD ARM=1")
         return out
+
+    def _real_z(self, tz):
+        """Where Z is now, tz where the state has it: the same print's
+        Klipper still knows it. Else also up by a resume that failed."""
+        toolhead = getattr(self, 'toolhead', None)
+        if toolhead is not None and self.xy_base is None:
+            z = toolhead.get_position()[2]
+            if self._z_known(z):
+                return z
+        return tz + self.z_lifted
+
+    def _refuse_head(self, gcmd, st, ifs):
+        """Refused while the toolhead is empty for certain (Kiln's IFS
+        module says so): the print would go on without filament. The same
+        when a power cut in a colour change left a strand there that isn't
+        known to be through to the nozzle: no slot recorded (or no record at
+        all), another one than the print's only guessed at the start, the
+        strand cut while it moved, or an old end loose in there. A
+        load needs all axes homed, and homing Z would lose the print's place,
+        so the way there is a pause: PAUSE waits for the end of the resume's
+        script and comes before the file's next line."""
+        empty = getattr(ifs, '_head_empty', None)
+        if empty is None:
+            return
+        # What the power cut left of a strand on its way, if the toolhead
+        # sensor has reported: the slot recorded is only right after that
+        settle = getattr(ifs, '_settle_strand_open', None)
+        if settle is not None:
+            settle()
+        force = gcmd.get_int('FORCE', 0, minval=0, maxval=1)
+        if getattr(ifs, 'strand_open', 0) and not force:
+            raise gcmd.error(
+                "RESUME_INTERRUPTED: the toolhead's filament sensor hasn't "
+                "reported yet, wait a few seconds and send it again")
+        chan = (st.get('ifs') or {}).get('channel') or 0
+        now = ifs.channel
+        loose = getattr(ifs, 'end_loose', False)
+        guess = getattr(ifs, 'channel_source', "") == "adopted"
+        hint = ""
+        if empty() or getattr(ifs, 'tube_left', 0):
+            why = "the toolhead has no filament"
+            what = ("Load %s there (IFS_LOAD SLOT=%s; new filament into the "
+                    "slot before that if it ran out)"
+                    % ("slot %d" % (chan,) if chan else "the print's slot",
+                       chan or "n"))
+        elif now and (loose or self.strand_cut):
+            why = ("only a loose end of filament is in the toolhead" if loose
+                   else "the power went while filament was on its way in or "
+                   "out of the toolhead, so it isn't known whether it is "
+                   "through to the nozzle")
+            what = "Load it again there: IFS_LOAD SLOT=%d FORCE=1" % (
+                chan or now,)
+            if not loose:
+                hint = (" If you know that it is in the nozzle: "
+                        "RESUME_INTERRUPTED CONFIRM=1 FORCE=1 without the "
+                        "PAUSE")
+        elif (chan and now != chan and (not now or guess)
+              or not now and self.strand_cut):
+            why = ("it isn't known whether the filament in the toolhead is "
+                   "through to the nozzle%s (did the power go in a colour "
+                   "change?)" % ("" if now else ", nor from which slot it is",))
+            what = ("Load it again there: %sIFS_LOAD SLOT=%s FORCE=1" % (
+                "" if now else "IFS_SET_CHANNEL CHANNEL=n with the slot it "
+                "is from, then ", now or "n"))
+            if chan:
+                hint = (" If you know that it is slot %d's and in the "
+                        "nozzle: IFS_SET_CHANNEL CHANNEL=%d instead, then "
+                        "RESUME_INTERRUPTED CONFIRM=1" % (chan, chan))
+        else:
+            if chan and now and now != chan:
+                gcmd.respond_info(
+                    "RESUME_INTERRUPTED: slot %d is in the toolhead, not "
+                    "slot %d as when the print's place was saved: it goes on "
+                    "with slot %d until the file changes the filament"
+                    % (now, chan, now))
+            return
+        if force:
+            gcmd.respond_info("RESUME_INTERRUPTED: FORCE=1, although " + why)
+            return
+        raise gcmd.error(
+            "RESUME_INTERRUPTED: %s, and it can't be loaded yet: that homes "
+            "Z, and the print's place would be lost. Send RESUME_INTERRUPTED "
+            "CONFIRM=1 FORCE=1 and, while it still heats, PAUSE: it then "
+            "pauses before it prints. %s, then RESUME.%s" % (why, what, hint))
+
+    def _saved_map(self, st, ifs):
+        """The tool map in st as far as this IFS has its tools and slots,
+        None without one"""
+        saved = (st.get('ifs') or {}).get('tool_map')
+        if ifs is None or not isinstance(saved, list):
+            return None
+        now = list(ifs.tool_map)
+        slots = getattr(ifs, 'channels', ())
+        return [s if type(s) is int and s in slots else n
+                for s, n in zip(saved, now)] + now[len(saved):]
+
+    def _tell_map(self, gcmd, st, ifs):
+        """The slots this print has for its tools, before it goes on: they
+        may have been changed while the power was off."""
+        tool_map = self._saved_map(st, ifs)
+        moved = [(t, s) for t, s in enumerate(tool_map or [])
+                 if s != t + 1]
+        if not moved:
+            return
+        gcmd.respond_info("RESUME_INTERRUPTED: this print's tool map: "
+                          + ", ".join("T%d -> slot %d" % m for m in moved))
+        status = getattr(ifs, 'last_status', {})
+        if 'silk_state' not in status:
+            return
+        full = ifs._mask(status['silk_state'])
+        for t, s in moved:
+            if s not in full and s != ifs.channel:
+                gcmd.respond_info(
+                    "RESUME_INTERRUPTED: slot %d (T%d) has no filament: put "
+                    "it in before the print needs it" % (s, t))
+
+    def _restore_map(self):
+        """A continued print's tool map, once it has started. Not earlier:
+        the map belongs to one print, and a resume that fails must leave none
+        behind."""
+        st, self.map_due = self.map_due, None
+        now = self.reactor.monotonic()
+        if (self.vsd.get_status(now)['file_position'] != st['position']
+                or os.path.basename(self.vsd.file_path() or "")
+                != os.path.basename(st['file'])):
+            return                  # (another print)
+        ifs = self.printer.lookup_object('ifs', None)
+        tool_map = self._saved_map(st, ifs)
+        if tool_map is None:
+            return
+        # The IFS module's own start of a print first: IFS_MAP_MODE
+        # MODE=loaded maps the tools anew there
+        ifs._catch_print_start(now)
+        ifs.tool_map = tool_map
 
     def cmd_RESUME_INTERRUPTED(self, gcmd):
         # (a file about to be removed is no interrupted print any more)
@@ -774,8 +1664,7 @@ class Ad5xResume:
         ifs = self.printer.lookup_object('ifs', None)
         if ifs is not None and getattr(ifs, 'tube_blocked', False):
             # A strand left in the tube by an unload or find that didn't
-            # finish: the script's IFS_SET_CHANNEL would be refused, or
-            # (CHANNEL=0) lift the block with the strand still there
+            # finish: the print's next load would push against it
             raise gcmd.error(
                 "RESUME_INTERRUPTED: filament sits in the IFS tube above the "
                 "toolhead sensor: IFS_FIND_HEAD_SLOT SLOT=n (the slot it is "
@@ -785,6 +1674,8 @@ class Ad5xResume:
                 os.path.getsize(st['file']) < st['position']:
             raise gcmd.error("RESUME_INTERRUPTED: %s is gone or changed"
                              % (st['file'],))
+        self._refuse_head(gcmd, st, ifs)
+        self._tell_map(gcmd, st, ifs)
         if not gcmd.get_int('CONFIRM', 0):
             gcmd.respond_info(
                 "RESUME_INTERRUPTED: %s at Z %.2f, byte %d. The bed must not "
@@ -800,16 +1691,25 @@ class Ad5xResume:
         gcmd.respond_info("Resuming %s from Z %.2f" % (
             os.path.basename(st['file']), st['gcode_position'][2]))
         self.on_file = st
-        self.resuming = True
+        self._forget_taken()
+        self.map_due = None
+        self.resuming, self.xy_false = True, None
         lifted = self.z_lifted
         try:
             self.gcode.run_script_from_command("\n".join(script))
         except Exception:
+            if self.xy_false:
+                # X and Y are only where the state has them: with them homed
+                # the next move could drive the head into the frame
+                self.toolhead.get_kinematics().clear_homing_state("xy")
             # Its own moves are known: it can be tried again, unless Z was
             # homed meanwhile or Klipper restarts first
             if not self.z_homed:
                 self._wait_moves()
+                st = self.on_file       # (as of up there: cmd_RESUME_Z)
                 self.z_lifted = self._z_moved()
+                self.z_limit = Z_MOVED
+                self.z_offsets = self._z_offset()
                 self.blocked = ("Z moved %.2f mm in a resume that failed"
                                 % (self.z_lifted,)
                                 if abs(self.z_lifted) > Z_MOVED else "")
@@ -817,15 +1717,37 @@ class Ad5xResume:
                 self.blocked = ""
             raise
         finally:
-            self.resuming = False
+            self.resuming = self.moves = False
         # The file runs: Z is on the print again
-        if self.blocked or lifted:
-            self.writer.submit(st)
-        self.saved = None
+        self.saved = self.xy_base = None
         self.running = True
-        self.blocked = ""
+        self.map_due = st
         self._z_here(Z_MOVED_PRINT)
+        self.z_offsets = self._z_offset()
+        if self.mcu.is_fileoutput():
+            if self.blocked or lifted:
+                self.writer.submit(self.on_file)
+            self.blocked = ""
+            return
+        self._goes_on()
+        # The SD reader has the print started in a moment, but this command
+        # holds the G-code lock: no line of the file and no other command
+        # runs before the map is back, so whatever the user maps later stays
+        ps = self.printer.lookup_object('print_stats')
+        for _ in range(100):
+            now = self.reactor.monotonic()
+            if ps.get_status(now)['state'] == "printing":
+                self._restore_map()
+                self.last_state = "printing"    # (a PAUSE can be next)
+                self._look()
+                break
+            self.reactor.pause(now + .01)
     pending = None
+
+    def _goes_on(self):
+        """The file runs on where the nozzle is now, or will be in a moment"""
+        self.line_z = self.gcode_move.last_position[2]
+        self._offer(self.on_file)
 
     def restore_mesh(self):
         """_KILN_RESUME_MESH: the bed mesh of the interrupted print (an
@@ -842,7 +1764,51 @@ class Ad5xResume:
             # Stops the resume script here, before the nozzle goes down
             raise self.gcode.error("RESUME_INTERRUPTED: can't rebuild the "
                                    "saved bed mesh: %s" % (e,))
-        self.printer.lookup_object('bed_mesh').set_mesh(zm)
+        bm = self.printer.lookup_object('bed_mesh')
+        bm.set_mesh(zm)
+        # The saved Z is that of the saved X and Y. When the power went the
+        # nozzle was somewhere else, and with the mesh at another Z
+        at = self._stopped_at() if self.xy_base else None
+        if at is None:
+            return
+        x, y = st['toolhead_position'][:2]
+        dz = ((zm.calc_z(*at) - zm.calc_z(x, y))
+              * bm.get_z_factor(st['gcode_position'][2]))
+        logging.info("ad5x_resume: stopped at X%.1f Y%.1f, Z %.3f mm off the "
+                     "saved one by the bed mesh", at[0], at[1], dz)
+        if abs(dz) > Z_SAME / 2.:
+            self.gcode.run_script_from_command(
+                "SET_KINEMATIC_POSITION Z=%.4f"
+                % (self.toolhead.get_position()[2] + dz,))
+
+    def resume_z(self, moves):
+        """_KILN_RESUME_Z, for a second power cut in the resume. MOVES=1: Z is
+        about to move, the file says so first; MOVES=0: the nozzle rests, X and
+        Y are homed: its real place goes into the file."""
+        st = self.pending
+        if st is None or not self.resuming:
+            return
+        if moves and self.xy_false is None:
+            self.xy_false = True
+        self._wait_moves()
+        self.moves = moves
+        if not moves:
+            self.xy_false = False
+        if moves:
+            self.blocked = RESUME_MOVED
+            self.writer.submit(dict(self.on_file, blocked=RESUME_MOVED))
+        else:
+            self.blocked = ""
+            self.saved = self.on_file = self._with_pos(
+                st, self.toolhead.get_position())
+            self.writer.submit(self.on_file)
+            self._z_here(Z_MOVED_PRINT)
+            self._xy_here()
+        if not moves or self.mcu.is_fileoutput():
+            return
+        end = self.reactor.monotonic() + WRITE_WAIT
+        while not self.writer.idle() and self.reactor.monotonic() < end:
+            self.reactor.pause(self.reactor.monotonic() + .02)
 
     def cmd_CLEAR_INTERRUPTED(self, gcmd):
         self._remove()
@@ -862,7 +1828,14 @@ def load_config(config):
         # Klipper names the Y endstop after its rail, "stepper_y" (issue
         # #114); "y" is still accepted in case a later Klipper changes it
         if last.get('stepper_y') or last.get('y'):
-            gcode.run_script_from_command("G91\nG1 Y-20 F600\nG90")
+            # The head is at the endstop, wherever the state has it: the way
+            # off it must not leave the axis (at the cutter Y is -8)
+            hi = obj.toolhead.get_kinematics().rails[1].get_homing_info()
+            gcode.run_script_from_command(
+                "SET_KINEMATIC_POSITION Y=%.4f\nG91\nG1 Y%d F600\nG90"
+                % (hi.position_endstop, -20 if hi.positive_dir else 20))
+    def resume_z(gcmd):
+        obj.resume_z(bool(gcmd.get_int('MOVES', minval=0, maxval=1)))
     def select(gcmd):
         vsd = obj.printer.lookup_object('virtual_sdcard')
         vsd._reset_file()
@@ -870,6 +1843,7 @@ def load_config(config):
     gcode.register_command("_KILN_RESUME_SELECT", select)
     gcode.register_command("_KILN_RESUME_MESH", mesh)
     gcode.register_command("_KILN_RESUME_Y_BACKOFF", backoff)
+    gcode.register_command("_KILN_RESUME_Z", resume_z)
     # Kiln's name too (docs/devices.md, "Kiln names"): [ad5x_resume] is also
     # printer.kiln_resume on the AD5X, for good; another printer's config has
     # [kiln_resume] (kiln_resume.py) and only that name

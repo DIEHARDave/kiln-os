@@ -32,15 +32,36 @@ import os
 import re
 import time
 
-# Order on the screen. The mesh step comes before the Z offset step: the
-# mesh's nozzle scrub doesn't yet work after a Z offset step (the offset
-# is still applied there). The filament step (slot materials, which slot
-# is in the toolhead) comes before the IFS tuning, which needs the
-# toolhead empty. The purge box check sits before the Z offset (the test
-# patch purges at the box); the soak calibration takes ~15 min, so it
-# comes after the IFS tuning and before the summary.
-STEPS = ("selfcheck", "pid", "mesh", "shaper", "filament", "ifs", "trash",
-         "zoffset", "soak", "summary", "finish")
+# Order on the screen. The soak calibration (~30 min) needs a cold bed, so
+# it comes before every step that keeps the bed hot; it brushes the nozzle
+# at the purge box, so the box check comes before it. The bed then stays
+# hot (KEEP_BED=1): PID, and the mesh on a settled bed. The mesh step comes
+# before the Z offset step: the mesh's nozzle scrub doesn't yet work after
+# a Z offset step (the offset is still applied there). The filament step
+# (slot materials, which slot is in the toolhead) comes before the IFS
+# tuning, which needs the toolhead empty and cuts and purges at the box.
+STEPS = ("selfcheck", "shaper", "trash", "soak", "pid", "mesh", "filament",
+         "ifs", "zoffset", "summary", "finish")
+
+# Steps a bed kept hot by an earlier one (KEEP_BED=1) stays on for; the
+# others start with it off
+BED_STEPS = ("pid", "mesh", "filament", "ifs", "zoffset")
+# Steps that move the head (AD5X): one still in the purge box leaves it
+# along Y before they start (_leave_box)
+MOVE_STEPS = ("selfcheck", "shaper", "trash", "soak", "pid", "mesh", "ifs",
+              "zoffset")
+# Steps that end with the head out of the box, also failed or aborted
+BOX_STEPS = ("trash", "soak", "mesh")
+# C: a kept bed this far under its target has to settle again. The bed's
+# PID test swings it 5 C down and a little past that, for a few minutes:
+# a bed that close needs no soak (ad5x_soak's HOT).
+BED_DIP = 7.
+# The soak step's cool-down: cold below COLD_BED (C, what BED_SOAK_CALIBRATE
+# asks for; also what counts as a hot bed for hands). It waits as long as
+# the bed gets COOL_DROP (C) cooler every COOL_STALL seconds.
+COLD_BED = 40.
+COOL_DROP = .5
+COOL_STALL = 300.
 
 # Another printer's steps ([kiln_setup]), in screen order; each printer has
 # the ones its config's objects allow (_kiln_steps), and a plugin's own
@@ -241,6 +262,12 @@ class AD5XSetup:
         # A plugin step that saved and restarted Klipper (save_and_restart):
         # its name, then the parameters it ran with, kept until it runs on
         self.resume = None
+        # The bed kept hot from step to step (KEEP_BED=1), None when not:
+        # target, start (C it heated from), hot (when it got there, None not
+        # yet), off (when it goes off without a next step, None in a step),
+        # set (the heater's target as the step left it, see _bed_tick)
+        self.bed = None
+        self.bed_timer = self.reactor.register_timer(self._bed_tick)
         self.answer = None          # ask: the key answered, None not yet
         self.ask_keys = []          # ask: the keys its buttons send
         if self.kiln:
@@ -672,6 +699,11 @@ class AD5XSetup:
         if self._printing():
             raise self._refuse("printing", "SETUP_WIZARD_STEP: no setup "
                                "step during a print")
+        if self.bed is not None:
+            if step in BED_STEPS:
+                self.bed['off'] = None
+            else:
+                self._bed_off()
         self.step = step
         self.state = "running"
         self.abort_requested = False
@@ -702,6 +734,8 @@ class AD5XSetup:
                 run = (self.kiln and getattr(self, "_kstep_" + step,
                                              None)) \
                     or getattr(self, "_step_" + step)
+            if not self.kiln and step in MOVE_STEPS:
+                self._leave_box()
             run(params)
             if self.state in ("running", "waiting_user"):
                 self.state = "done"
@@ -744,6 +778,14 @@ class AD5XSetup:
                 self.abort_requested = False
                 self.guard_hit = None
                 self.inline = False
+                if self.bed is not None:
+                    if self.state in ("aborted", "failed"):
+                        self.bed = None     # off with the other heaters
+                    else:
+                        self.bed['off'] = (self.reactor.monotonic()
+                                           + self.user_timeout)
+                        self.bed['set'] = self._heater(
+                            'heater_bed').target_temp
                 if self.kiln:
                     self._kiln_step_ended(step)
     # Abort
@@ -793,7 +835,8 @@ class AD5XSetup:
         self.stubbed = []
     def _make_safe(self, step):
         """After a failed or aborted step: heaters and part fan off; the Z
-        offset step also parks and restores the saved Z offset."""
+        offset step also parks and restores the saved Z offset; the steps
+        that go into the purge box leave it."""
         script = ["TURN_OFF_HEATERS", "M106 S0"]
         if self.kiln:
             script = self._kiln_safe(step) + script
@@ -802,6 +845,8 @@ class AD5XSetup:
             if self.z_saved is not None:
                 script.append('SAVE_VARIABLE VARIABLE=zoffset VALUE="%r"'
                               % (self.z_saved,))
+        elif step in BOX_STEPS:
+            script += self._box_exit()
         for line in script:
             try:
                 self._gcode_raw(line)
@@ -860,6 +905,22 @@ class AD5XSetup:
             self._act("homing")
             self._set("Homing Z")
             self._gcode("G28 Z")
+    def _box_exit(self):
+        """The move out of the purge box with the head in it (homed, Y past
+        the box's front edge), else none: along Y first, as KILN_BED_MESH
+        and _PARK_END do. A diagonal from there swept the head sideways
+        into the waste chute lever (Discord report #7)."""
+        toolhead = self.printer.lookup_object('toolhead')
+        st = toolhead.get_status(self.reactor.monotonic())
+        out = self._purge_box_pos()[1] - 9.
+        # (.5: homing leaves Y a little past 220, and the move is rounded)
+        if not all(a in st['homed_axes'] for a in "xyz") \
+                or st['position'][1] <= out + .5:
+            return []
+        return ["G90\nG1 Y%.1f F3000" % (out,)]
+    def _leave_box(self):
+        for script in self._box_exit():
+            self._gcode(script)
     def _to_centre(self):
         """Over the patch centre at Z10: the bed up first at Z_UP_SPEED
         (after homing it is at the bottom switch), then X/Y."""
@@ -905,6 +966,109 @@ class AD5XSetup:
                 raise self.printer.command_error(
                     "Heating timed out (%s)" % (", ".join(left),))
             self._pause(1.)
+    # The bed kept hot from step to step (AD5X)
+    def _bed_track(self, target):
+        """The bed goes to target now and stays there: from when on it is
+        hot, for the mesh (_settle_bed)."""
+        if self.bed is None or self.bed['target'] != target:
+            self.bed = {'target': target, 'hot': None, 'off': None,
+                        'start': self._temp(self._heater('heater_bed'))}
+            self.reactor.update_timer(self.bed_timer, self.reactor.NOW)
+    def _bed_off(self):
+        self.bed = None
+        self._heater('heater_bed').set_temp(0.)
+    def _bed_tick(self, eventtime):
+        """Once a second while the bed is kept hot. Without a next step for
+        user_timeout (the wizard closed, nobody there) it goes off, unless
+        it is someone else's by then: any command that sets the bed (a
+        print start, a mesh macro, the screen) takes it over, the same
+        temperature too. Klipper stores each command's target as a new
+        number, so "is" tells the step's own from one set later. While the
+        nozzle heats or the printer moves without such a command
+        (BED_MESH_CALIBRATE typed), the time starts again."""
+        bed = self.bed
+        if bed is None:
+            return self.reactor.NEVER
+        st = self._heater('heater_bed').get_status(eventtime)
+        if bed['hot'] is None:
+            bed['start'] = min(bed['start'], st['temperature'])
+            if st['temperature'] >= bed['target'] - 1.:
+                bed['hot'] = eventtime
+        elif st['temperature'] < bed['target'] - BED_DIP:
+            bed['hot'], bed['start'] = None, st['temperature']
+        if bed['off'] is not None:
+            if (st['target'] != bed['target'] or self._printing()
+                    or self._heater('heater_bed').target_temp
+                    is not bed['set']):
+                # Switched off or set by someone else, or a print's now
+                self.bed = None
+                return self.reactor.NEVER
+            if self._in_use(eventtime):
+                bed['off'] = eventtime + self.user_timeout
+            if eventtime >= bed['off']:
+                self._bed_off()
+                self.gcode.respond_info(
+                    "%s: no next step for %.0f min: bed heater off"
+                    % (self.label, self.user_timeout / 60.))
+                return self.reactor.NEVER
+        return eventtime + 1.
+    def _in_use(self, eventtime):
+        """The nozzle is heated, or moves are running (idle_timeout)"""
+        if self._heater('extruder').get_status(eventtime)['target'] > 0.:
+            return True
+        idle = self.printer.lookup_object('idle_timeout', None)
+        return idle is not None \
+            and idle.get_status(eventtime)['state'] == "Printing"
+    def _bed_end(self, params):
+        """A step's end: the bed stays hot for the mesh and the Z offset
+        with KEEP_BED=1 (_bed_tick), else it goes off."""
+        target = 0.
+        if int(params.get('KEEP_BED', 0) or 0) and not self.kiln:
+            target = self.mesh_bed
+            self._bed_track(target)
+        else:
+            self.bed = None
+        self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=%g"
+                        % (target,))
+    def _settle_bed(self):
+        """Before the mesh: wait until the bed has settled at its
+        temperature (ad5x_soak settle_seconds: none with the bed soak
+        switched off), the time it was hot already counts. The nozzle waits
+        in the purge box, as in PRINT_START."""
+        soak = self.printer.lookup_object('ad5x_soak', None)
+        bed, now = self.bed, self.reactor.monotonic()
+        if soak is None or self._batch():
+            return
+        seconds = soak.settle_seconds(bed['target'], bed['start'])
+        # (hot: up to a second behind the heat wait)
+        end = (now if bed['hot'] is None else bed['hot']) + seconds
+        if end - now < 1.:
+            return
+        logging.info("ad5x_setup: bed settling: %.0f s, from %.0f C",
+                     seconds, bed['start'])
+        self._gcode("_PURGE_BOX")
+        self._act("settling")
+        self._set("Waiting for the bed to settle", .3)
+        heater = self._heater('heater_bed')
+        awake = now + 60.
+        while now < end - 1.:
+            left = end - now
+            # (not a log line a second)
+            self.message = "Waiting for the bed to settle at %.0f C: " \
+                "%d:%02d left" % (bed['target'], left // 60, left % 60)
+            self._pause(1.)
+            now = self.reactor.monotonic()
+            if heater.get_status(now)['target'] != bed['target']:
+                raise self.printer.command_error(
+                    "The bed heater was switched off or changed while the "
+                    "bed settled: start the step again")
+            if now >= awake:
+                # Keeps the idle timeout (heaters and motors off) away
+                self._gcode("G4 P1")
+                awake = now + 60.
+        # Out of the box the way it went in
+        self._gcode("G90\nG1 Y%.1f F3000" % (self._purge_box_pos()[1] - 9.,))
+        self._to_centre()
     def _pid_progress(self, name, a, b):
         heater = self._heater(name)
         peaks = getattr(heater.control, 'peaks', None)
@@ -1180,6 +1344,12 @@ class AD5XSetup:
             self._result("pid", "not tuned (Klipper test mode)")
             self._set("PID: not tuned in Klipper test mode", 1.)
             return
+        if not self.kiln and heaters[-1][0] == "heater_bed":
+            # The bed heats while the nozzle is tuned, as in a print
+            self._bed_track(self.pid_bed)
+            if len(heaters) > 1:
+                self._gcode("SET_HEATER_TEMPERATURE HEATER=heater_bed "
+                            "TARGET=%g" % (self.pid_bed,))
         results = []
         n = len(heaters)
         for i, (name, label, target) in enumerate(heaters):
@@ -1203,6 +1373,8 @@ class AD5XSetup:
                     "PID_CALIBRATE gave no result for %s" % (name,))
             results.append("%s Kp=%s Ki=%s Kd=%s" % (
                 label, vals['pid_kp'], vals['pid_ki'], vals['pid_kd']))
+        if self.bed is not None:
+            self._bed_end(params)
         self._result("pid", ", ".join(results))
         self.pending_save = True
         self._set("PID values ready to save", 1.)
@@ -1303,8 +1475,10 @@ class AD5XSetup:
         self._home(z=True)
         self._to_centre()
         try:
+            self._bed_track(self.mesh_bed)
             self._heat_and_wait({'heater_bed': self.mesh_bed,
                                  'extruder': self.mesh_nozzle}, (0., .3))
+            self._settle_bed()
             # As a print's Z check: tare, probe the front edge, scrub the
             # nozzle along it, then the mesh. Plastic left on the tip
             # squashes a little more at every touch, and the probe's
@@ -1334,6 +1508,7 @@ class AD5XSetup:
         finally:
             self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0")
         if not keep_bed:
+            self.bed = None
             self._gcode("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0")
         bm = self.printer.lookup_object('bed_mesh').get_status(
             self.reactor.monotonic())
@@ -1582,6 +1757,8 @@ class AD5XSetup:
         self.z_accept = self.z_reprint = False
         self.z_patched = False
         self.zoffset_plan = None
+        # A bed kept hot stays on: PRINT_START's and PRINT_END's from here
+        self.bed = None
         ifs = self.printer.lookup_object('ifs', None)
         keep = str(params.get('HEAD', '') or '').strip().upper() == 'KEEP' \
             or self.head_how == "keep"
@@ -1747,14 +1924,20 @@ class AD5XSetup:
     def _clear_bed(self):
         """After printing on the bed: wait until the user has taken the test
         print off (ACTION=accept), so the next step doesn't probe or print
-        on it. The heaters are off by now. After user_timeout the step ends
-        anyway (WAIT=1 holds the console until then), saying so. An abort
-        here ends the step as done (what it printed for is saved)."""
+        on it. The heaters are off by now, the bed still hot: the message
+        says so. After user_timeout the step ends anyway (WAIT=1 holds the
+        console until then), saying so. An abort here ends the step as done
+        (what it printed for is saved)."""
         self.z_accept = False
         self.prompt = "clear_bed"
         self.state = "waiting_user"
         self._act("waiting")
-        self._set("Remove the test print from the bed, then continue", .95)
+        text = "Remove the test print from the bed, then continue"
+        temp = 0. if self._batch() or self.kiln \
+            else self._temp(self._heater('heater_bed'))
+        if temp >= COLD_BED:
+            text += ". Careful, the bed is still hot (%.0f C)" % (temp,)
+        self._set(text, .95)
         end = self.reactor.monotonic() + self.user_timeout
         try:
             while not self.z_accept:
@@ -1893,6 +2076,7 @@ class AD5XSetup:
             self._pause(.1)
         self.state = "running"
         self._gcode("G1 Z10 F3000")
+        self._leave_box()
         self._result("trash", "box at X%.1f Y%.1f" % self._purge_box_pos())
         self._set("Purge box checked", 1.)
     def _purge_box_pos(self):
@@ -1908,28 +2092,53 @@ class AD5XSetup:
         v = box.get_status(self.reactor.monotonic())
         return float(v.get('x', 52.5)), float(v.get('y', 229.))
     def _step_soak(self, params):
-        """Bed heat soak calibration (BED_SOAK_CALIBRATE at 60 C, about 15
+        """Bed heat soak calibration (BED_SOAK_CALIBRATE at 60 C, about 30
         minutes). Optional; starts from a cold bed, as the command requires.
-        The Z offset step heats the bed, so a warm bed is cooled first (the
-        heater off), not refused."""
-        bed = self._heater('heater_bed')
-        if self._temp(bed) > 40. and not int(params.get('FORCE', 0) or 0):
-            self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0")
-            end = self.reactor.monotonic() + self.heat_timeout
-            self._act("cooling")
-            while self._temp(bed) > 40.:
-                self._set("Waiting for the bed to cool below 40 C (now %.0f C)"
-                          % (self._temp(bed),), 0.)
-                if self.reactor.monotonic() > end:
-                    raise self.printer.command_error(
-                        "The bed did not cool below 40 C in time")
-                self._pause(1.)
+        A warm bed is cooled first, not refused. KEEP_BED=1: the bed stays
+        hot for the steps that follow, settled."""
+        if not int(params.get('FORCE', 0) or 0):
+            self._cool_bed()
         self._act("soak")
-        self._set("Bed soak calibration at 60 C (about 15 minutes)", .05)
+        self._set("Bed soak calibration at 60 C (about 30 minutes)", .05)
         self._gcode("BED_SOAK_CALIBRATE BED=60")
-        self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0")
+        self._bed_end(params)
+        if self.bed is not None and self.bed['target'] == 60.:
+            # Measured until it had settled
+            self.bed.update(start=60., hot=self.reactor.monotonic())
         self._result("soak", "calibrated at 60 C")
         self._set("Bed soak calibrated", 1.)
+    def _cool_bed(self):
+        """The bed heater off until the bed is below COLD_BED. However long
+        that takes, as long as it gets cooler; it fails when it no longer
+        does (a warm room, a heater stuck on)."""
+        heater = self._heater('heater_bed')
+        temp = self._temp(heater)
+        if temp <= COLD_BED:
+            return
+        self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0")
+        self._act("cooling")
+        low, since = temp, self.reactor.monotonic()
+        while temp > COLD_BED:
+            text = "Waiting for the bed to cool below %.0f C (now %.0f C)" \
+                % (COLD_BED, temp)
+            if text != self.message:
+                self._set(text, 0.)
+            self._pause(1.)
+            now = self.reactor.monotonic()
+            st = heater.get_status(now)
+            temp = st['temperature']
+            if st['target'] > 0.:
+                # Switched on meanwhile (Fluidd, a macro)
+                self._gcode_raw("SET_HEATER_TEMPERATURE HEATER=heater_bed "
+                                "TARGET=0")
+            if temp <= low - COOL_DROP:
+                low, since = temp, now
+            elif now - since > COOL_STALL:
+                raise self.printer.command_error(
+                    "The bed stays at %.0f C and no longer cools; this step "
+                    "needs it below %.0f C. Is the room that warm, or does "
+                    "the bed still heat? Retry later or skip this step"
+                    % (temp, COLD_BED))
     def _step_summary(self, params):
         """Nothing to run: the results so far, for review before Save."""
         done = [k for k in self.results if k != "summary"]

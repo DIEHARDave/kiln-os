@@ -76,8 +76,9 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    box (Y229).
 4. The first colour. Needed when `TOOL`'s slot (through the tool map)
    isn't the slot Kiln knows is loaded: nothing known (after a restart
-   that lost it, or never loaded), another slot, or a slot only guessed
-   at startup (`loaded_source` "adopted"). No `TOOL` (or -1), or Kiln's
+   that lost it, or never loaded), another slot, a slot only guessed
+   at startup (`loaded_source` "adopted"), or no filament in the toolhead
+   (its sensor on; the slot ran out or its spool was changed). No `TOOL` (or -1), or Kiln's
    IFS module off: not needed, the file's own `T<n>` loads.
    - 4a. Needed: nozzle to `EXTRUDER` (220) in the box, "Purging at the
      box", `_PRINT_START_TOOL` (`IFS_SWAP CHANNEL=n`, the print's first

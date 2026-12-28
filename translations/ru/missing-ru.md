@@ -149,8 +149,8 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
   = `Калибровка прогрева стола (необязательно)`
 - `Bed soak`
   = `Прогрев стола`
-- `Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. Skip it if you don't need it.`
-  = `Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 15 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.`
+- `Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don't need it.`
+  = `Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 30 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.`
 - `Check that every part of the printer answers`
   = `Проверка, что все узлы принтера отвечают`
 - `Check the nozzle is over the trash bin`
@@ -171,8 +171,8 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
   = `Быстрая и надёжная смена филамента`
 - `First-layer test print with live adjustment`
   = `Тестовая печать первого слоя с подстройкой на ходу`
-- `Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.`
-  = `Нагревает стол до 60 °C и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся тёплым для следующего теста смещения по Z.`
+- `Heats the bed to 60 °C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.`
+  = `Нагревает стол до 60 °C, даёт ему прогреться (до 25 минут с холодного) и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся горячим для следующего теста смещения по Z.`
 - `IFS tuning`
   = `Настройка IFS`
 - `Input shaping against ringing`
@@ -888,6 +888,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Сохранение`
 - `Letting the bed cool`
   = `Остывание стола`
+- `Letting the bed settle`
+  = `Выдержка стола при температуре`
 - `Calibrating the bed soak`
   = `Калибровка прогрева стола`
 - `Slot {}, {}, {}/{} °C`
@@ -920,6 +922,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».`
 - `Remove the test print from the bed before you retry.`
   = `Перед повтором уберите тестовую печать со стола.`
+- `Careful: the bed is still hot.`
+  = `Осторожно: стол ещё горячий.`
 - `Use the filament in the toolhead as it is`
   = `Использовать филамент в печатающей головке как есть`
 - `Toolhead: strand in the tube, slot unknown`
@@ -930,6 +934,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Слот {} · {}`
 - `A strand is still in the tube: name the slot first`
   = `В трубке остался филамент: сначала укажите его слот`
+- `The printer is not homed. To load filament, cancel the print first.`
+  = `Принтер не запаркован. Чтобы загрузить филамент, сначала отмените печать.`
 - `Which slot is in the toolhead?`
   = `Какой слот в печатающей головке?`
 - `Kiln can't tell which slot's filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.`

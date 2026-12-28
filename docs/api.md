@@ -838,7 +838,7 @@ each step: `docs/setup-wizard.md`.
 | `step` | string | For `start`: `selfcheck`, `pid`, `mesh`, `shaper`, `filament` (v1.0.0), `ifs`, `trash`, `zoffset`, `soak`, `summary`, `finish` |
 | `delta` | number | For `adjust`: mm to move the Z offset (at most 0.5 per call, 1 mm in all from the start) |
 | `heaters` | string | `pid`: `extruder`, `bed` or `both` (default) |
-| `keep_bed` | 0/1 | `mesh`: leave the bed hot for the Z offset step |
+| `keep_bed` | 0/1 | `soak`, `pid`, `mesh`: leave the bed hot for the mesh and Z offset steps (AD5X; `soak` and `pid` since v1.3.1). Without a next step it goes off after `user_timeout` |
 | `channel` | int | `ifs`: tune one slot |
 | `tube` | 0/1 | `ifs`: also test the tube pull-back |
 | `material` | string | `zoffset`: patch temperatures for this material (default: the loaded slot's, else PLA) |
@@ -1413,7 +1413,7 @@ The IFS (4-slot filament unit). Absent when a plugin drives the IFS
 | `version` | string | IFS firmware version |
 | `busy` | bool | An IFS operation runs |
 | `channel` | int | Slot loaded in the toolhead, 0 none |
-| `loaded_source` | string | How Kiln knows `channel`: `kiln` (a load or swap of Kiln's own; also a channel saved before this field), `user` (named: `IFS_SET_CHANNEL CHANNEL=n`, `IFS_FIND_HEAD_SLOT SLOT=n`), `adopted` (only a guess at startup: no slot saved, the toolhead sensor saw filament and the IFS pointed at that slot, e.g. a lane loaded under zMod, issue #13); "" with `channel` 0. Saved (`ifs_loaded_source`), kept across restarts. An `adopted` slot isn't trusted: a swap or print start to it loads it again, its first unload must clear the toolhead sensor (else nothing is recorded as loaded and the error says why), `IFS_FIND_HEAD_SLOT` finds the slot instead of answering "known", and the setup wizard treats it as unknown. Since v1.0.0 |
+| `loaded_source` | string | How Kiln knows `channel`: `kiln` (a load or swap of Kiln's own; also a channel saved before this field), `user` (named: `IFS_SET_CHANNEL CHANNEL=n`, `IFS_FIND_HEAD_SLOT SLOT=n`), `adopted` (only a guess at startup: no slot saved, the toolhead sensor saw filament and the IFS pointed at that slot, e.g. a lane loaded under zMod, issue #13; also an old end that a new spool pushed up to the toolhead, and the slot of a change a power cut stopped, with filament at the toolhead: it may be cut); "" with `channel` 0. Saved (`ifs_loaded_source`), kept across restarts. An `adopted` slot isn't trusted: a swap or print start to it loads it again, its first unload must clear the toolhead sensor (else nothing is recorded as loaded and the error says why), `IFS_FIND_HEAD_SLOT` finds the slot instead of answering "known", and the setup wizard treats it as unknown. Since v1.0.0 |
 | `state` | int or null | The IFS controller's raw state byte (5 = ready); diagnostic |
 | `selected` | int or null | Slot the selector points at |
 | `inserted` | list of 4 bool | A spool was inserted in that slot and not yet fed up (stock behaviour) |
@@ -1537,7 +1537,7 @@ are not API and may change in any release. Commands from plugins
 |---|---|---|---|
 | `PRINT_START` | `BED=` `EXTRUDER=` `TOOL=` (first slicer tool, -1 none) `LEVEL=0\|1` `ADAPTIVE=0\|1` `SOAK=s` | Home, heat, soak, purge, brush, mesh or Z check, first tool or prime line | v0.0.1 |
 | `PRINT_END` | | Retract, lift, park, heaters, fans and motors off | v0.0.1 |
-| `CANCEL_PRINT`, `PAUSE`, `RESUME` | upstream's | Wrapped: park, heaters; `PAUSE`/`RESUME` since v0.0.34 | v0.0.1 |
+| `CANCEL_PRINT`, `PAUSE`, `RESUME` | upstream's | Wrapped: park, heaters; `PAUSE`/`RESUME` since v0.0.34. AD5X: `RESUME` is refused after a failed colour change until its slot is loaded, and (v1.3.1) while the toolhead has no filament; `FORCE=1` resumes anyway | v0.0.1 |
 | `M106`, `M107` | `S` 0-255 | Part fan (`fan_generic fanM106`) | v0.0.1 |
 | `M900` | `K` `[E=extruder]` | Pressure advance, Marlin style | v0.0.1 |
 | `SET_GCODE_OFFSET` | upstream's | Wrapped: `Z`/`Z_ADJUST` are also saved as the print Z offset, each save with the console line "Z offset saved: <z> mm". Since v1.2.0 (API 1.14, issue #111), while a print is printing or paused only `Z_ADJUST` (baby-steps) is saved, as the saved offset plus the step (the live offset moves by the step; a file's `Z=` or the drift is not taken into the saved value, and the -1 to 1 mm range is checked on the value saved); a `Z=` then is applied for that print only ("... applied for this print only, not saved (baby-steps are saved)"), except from the setup wizard's Z offset step. `PRINT_END` and `CANCEL_PRINT` put the live offset back to the saved one, and so does each Klipper start (about 1 s after, only when not printing or paused, not in the setup wizard's Z offset step and Z not homed), so an idle `Z_ADJUST` moves the saved offset by the step | v0.0.1 |
@@ -1548,7 +1548,7 @@ are not API and may change in any release. Commands from plugins
 | `TRASH_OFFSET` | `X=` `Y=` or `RESET=1` | Move the purge box spot | v0.0.17 |
 | `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=]` ... | Measure the bed's settling (abort: `/printer/ad5x_soak/abort`) | v0.0.7 |
 | `BED_SOAK_ENABLE` | `[ENABLE=0\|1]` | Soak on/off for every print | v0.0.8 |
-| `RESUME_INTERRUPTED`, `CLEAR_INTERRUPTED` | `CONFIRM=1` | Continue / forget a print a power cut ended; resuming is refused while `printer.ifs.tube_blocked`, and (unreleased) once Z was homed or moved since the print stopped | v0.0.5 |
+| `RESUME_INTERRUPTED`, `CLEAR_INTERRUPTED` | `CONFIRM=1`, `FORCE=1` | Continue / forget a print a power cut ended; resuming is refused while `printer.ifs.tube_blocked`, (unreleased) while the toolhead has no filament (`FORCE=1` goes on), and (unreleased) once Z was homed or moved since the print stopped | v0.0.5 |
 | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` | | Quick actions | v0.0.1 |
 | `PURGE_FILAMENT` | `[MM=30]` `[TEMP=]` `[COOL=]` | AD5X: purge at the purge box, cool, drop and wipe the strand (Discord report #19) | (unreleased) |
 | `KILN_BED_MESH` | `[PROFILE=default]` `[BED_TEMP=60]` `[ADAPTIVE=0\|1]` | One bed mesh: heat, home, mesh, save (Discord idea #10); `ADAPTIVE=1` only the last print's area, never saved as `default` | (unreleased) |
@@ -1564,11 +1564,11 @@ are not API and may change in any release. Commands from plugins
 | Command | Parameters | | Since |
 |---|---|---|---|
 | `T0`-`T3` | | Load the slot the tool map names | v0.0.1 |
-| `IFS_LOAD` | `SLOT=` `[TEMP=]` `[HOME=1]` | Load a slot (unloads the current one first). Not homed: refused ("home the printer first (G28)"); with `HOME=1` an idle printer homes first, never during a print or a pause (`HOME=1` since v1.0.0; the touch screen sends it) | v0.0.1 |
-| `IFS_UNLOAD` | `[SLOT=]` `[TEMP=]` `[HOME=1]` | Cut and unload the nozzle; refused while `tube_blocked`. Failing after the strand left the toolhead sensor: nothing recorded as loaded, `tube_blocked` set. `HOME=1` as `IFS_LOAD` (`UNLOAD_FILAMENT` sends it) | v0.0.1 |
-| `IFS_FIND_HEAD_SLOT` | `[TEMP=]` `[SLOT=]` `[HOME=1]` | Filament in the toolhead from a slot Kiln doesn't know (or only adopted at startup, `loaded_source` `adopted`: that slot tried first): find the slot (cut, the extruder alone, then short pulls of each slot) and unload it; `SLOT=` names it | (v1.0.0) |
-| `IFS_SWAP` | `CHANNEL=` `[TEMP=] [FLUSH=] [ROUNDS=] [PURGE=0\|1] [HOME=1]` | Colour change with purge (`HOME=1` as `IFS_LOAD`). To the slot already loaded: nothing to do, unless it was only adopted at startup (`loaded_source` `adopted`): then it is loaded again (v1.0.0) | v0.0.1 |
-| `IFS_EJECT` | `SLOT=` `[HOME=1]` | Pull a slot's filament out of the IFS (the loaded slot: unloads the nozzle first; `HOME=1` as `IFS_LOAD`) | v0.0.1 |
+| `IFS_LOAD` | `SLOT=` `[TEMP=]` `[HOME=1]` | Load a slot (unloads the current one first). Not homed: refused ("home the printer first (G28)"); with `HOME=1` an idle printer homes first, never during a print or a pause (`HOME=1` since v1.0.0; the touch screen sends it). The slot already loaded: as `IFS_SWAP` | v0.0.1 |
+| `IFS_UNLOAD` | `[SLOT=]` `[TEMP=]` `[HOME=1]` | Cut and unload the nozzle; refused while `tube_blocked`. Failing after the strand left the toolhead sensor: nothing recorded as loaded, `tube_blocked` set. By hand in a running print: refused, pause first (the print file's own lines pass). A strand whose end has left the IFS feeder goes out through the nozzle at the purge box, not back. `HOME=1` as `IFS_LOAD` (`UNLOAD_FILAMENT` sends it) | v0.0.1 |
+| `IFS_FIND_HEAD_SLOT` | `[TEMP=]` `[SLOT=]` `[HOME=1]` | Filament in the toolhead from a slot Kiln doesn't know (or only adopted at startup, `loaded_source` `adopted`: that slot tried first): find the slot (cut, the extruder alone, then short pulls of each slot) and unload it; `SLOT=` names it (also pulls back a strand a power cut left in the tube) | (v1.0.0) |
+| `IFS_SWAP` | `CHANNEL=` `[TEMP=] [FLUSH=] [ROUNDS=] [PURGE=0\|1] [HOME=1]` | Colour change with purge (`HOME=1` as `IFS_LOAD`). To the slot already loaded: nothing to do, unless it was only adopted at startup (`loaded_source` `adopted`), or the toolhead is empty (its sensor on and read; not in the middle of a print, where the runout's pause comes): then it is loaded again (v1.0.0; the empty toolhead since v1.3.1) | v0.0.1 |
+| `IFS_EJECT` | `SLOT=` `[HOME=1]` | Pull a slot's filament out of the IFS (the loaded slot: unloads the nozzle first, refused by hand in a running print; `HOME=1` as `IFS_LOAD`) | v0.0.1 |
 | `IFS_PREFEED` | `CHANNEL=` | Feed a new spool up to the IFS | v0.0.1 |
 | `IFS_STOP` | | Stop the IFS | v0.0.1 |
 | `IFS_STATUS`, `IFS_MATERIALS` | | Report | v0.0.1 |
@@ -1579,7 +1579,7 @@ are not API and may change in any release. Commands from plugins
 | `IFS_MAP_MODE` | `[MODE=fixed\|loaded]` `[ZMOD=1]` | Tool map mode | v0.0.23 |
 | `IFS_FILE_FIRST_TOOL` | | The printing file's first `T<n>` (first 3000 G-code lines) into `file_first_tool`; zmod-compat's `START_PRINT` without `TOOL=` uses it | v1.3.1 |
 | `IFS_AUTO_REFILL` | `[ENABLE=0\|1] [MATCH=exact\|similar\|any]` | Auto-refill | v0.0.5 |
-| `IFS_RUNOUT` | | The toolhead sensor's runout (its `runout_gcode`, after the pause): an armed auto-refill loads the backup slot and resumes; nothing armed: the print stays paused | v1.2.2 |
+| `IFS_RUNOUT` | | The toolhead sensor's runout (its `runout_gcode`, after the pause): an armed auto-refill loads the backup slot and resumes; nothing armed: the print stays paused, and the console says which slot ran out | v1.2.2 |
 | `IFS_LED` | `[ENABLE=0\|1] [SLEEP=0\|1]` | The IFS's status light on Klipper firmware: `ENABLE` (kept), `SLEEP` (the screen sleeps: off while idle and no print runs; not kept); shows both without parameters (`docs/ad5x/mcu-flashing.md`, "Status light") | v1.0.2 |
 | `IFS_RESET_DRIVER` | | Recover after a fault | v0.0.1 |
 | `IFS_TUNE`, `IFS_TUNE_SPEED`, `IFS_TUNE_LOAD`, `IFS_TUNE_UNLOAD`, `IFS_TUNE_RESET` | `[CHANNEL=]` ... | Swap tuning | v0.0.1 |

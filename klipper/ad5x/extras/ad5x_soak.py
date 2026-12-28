@@ -67,6 +67,11 @@
 #   waiting CANCEL_PRINT then runs as on any cancel (print_stats
 #   "cancelled", heaters off, park). A probe move, the mesh or an IFS swap
 #   isn't cut: the start ends after it.
+# The setup wizard's mesh step (ad5x_setup.py) asks settle_seconds() how long
+#   a bed heated from cold needs before the whole plate is probed: the
+#   calibration's slower one of settle and settle_corners, not capped by a
+#   print's MAX; not calibrated MESH_PER_DEGREE; nothing with the soak off
+#   (BED_SOAK_ENABLE).
 # printer.ad5x_soak: calibration ({"80": {settle, drift, from, date}}),
 #   running, soak (seconds of the current print's soak), last (readings of
 #   the last calibration: [[seconds, z centre, z corners...], ...]).
@@ -83,6 +88,11 @@ CENTRE = (107.5, 107.5)
 # Centre first, then 30 mm in from each corner (bed 0-215 x 0-215)
 POINTS5 = (CENTRE, (30., 30.), (185., 30.), (185., 185.), (30., 185.))
 HOT = 5.        # C: a bed this close to the target at the start needs none
+# s per degree risen before the whole plate is probed, not calibrated: 800 s
+# from 20 to 60 C. The slowest corner took about 13 minutes in both 60 C
+# calibrations at hand (2026-10-20, 2026-12).
+MESH_PER_DEGREE = 20.
+MESH_MAX = 1500.    # s: BED_SOAK_CALIBRATE measures no longer than that
 
 
 def smooth(readings):
@@ -394,6 +404,22 @@ class BedSoak:
                "or less than the centre, the slowest settled after %d s"
                % (warp, corners),
                "" if done else " (not all settled within MAX)", settle))
+
+    # The setup wizard's mesh
+    def settle_seconds(self, bed, start):
+        """Seconds from the bed reaching bed (heated from start) until the
+        whole plate has settled (see header)."""
+        if not self.enabled:
+            return 0.
+        cals = {}
+        for key, cal in self.calibration.items():
+            if isinstance(cal, dict):
+                corners = _finite(cal.get('settle_corners'))
+                if corners is not None and corners > (
+                        _finite(cal.get('settle')) or 0.):
+                    cal = dict(cal, settle=corners)
+            cals[key] = cal
+        return soak_seconds(bed, start, cals, MESH_PER_DEGREE, MESH_MAX)[0]
 
     # Print start
     def cmd_BED_SOAK_START(self, gcmd):

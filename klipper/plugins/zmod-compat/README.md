@@ -53,4 +53,5 @@ and the `SET_PRINT_STATS_INFO` that checks them. Pause at a layer is
 Mainsail's and Fluidd's, not zMod's own, and Kiln OS has it on every
 printer now, with this plugin on or off (plugin API 1.24). 1.7.0 asks for
 plugin API 1.29: `IFS_FILE_FIRST_TOOL`. 1.7.1: `BED_MESH_PROFILE
-LOAD=auto`.
+LOAD=auto`. 1.7.2: `RESUME` after `M600` is refused before the head moves
+while the toolhead has no filament.

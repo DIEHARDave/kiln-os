@@ -123,6 +123,7 @@ test_ad5x_nozzle.py            -
 test_ad5x_plugins.py           -
 test_ad5x_rescue.py            -
 test_ad5x_resume.py            -
+test_resume_layers.py          -
 test_ad5x_setup.py             -
 test_ad5x_soak.py              -
 test_ad5x_soak_cancel.py       -
