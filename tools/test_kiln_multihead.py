@@ -532,6 +532,50 @@ for what, layout, fixed in (("a head twice", ((0, 1), (1, 2)), ()),
         ok = True
     check("CARRIAGES with %s: refused" % (what,), ok)
 
+# One head on one carriage, the plain printer (the AD5X), needs no module of
+# its own, no switches and no docks; nothing it is asked moves
+p = Printer()
+p.objects = {k: v for k, v in p.objects.items() if k in (
+    'gcode', 'toolhead', 'gcode_move', 'extruder', 'save_variables')}
+before = set(p.objects)
+mod = mc.load_config(Config(p, {}))
+check("one head: in use at once, before Klipper has connected",
+      (mod.tool_number(), mod.mounted()) == (0, 0))
+for cb in p.handlers["klippy:connect"]:
+    cb()
+check("one head: no tool changer for the screens (%s)" % (
+    sorted(set(p.objects) - before),), set(p.objects) == before)
+errs = [run(p, "SELECT_TOOL", T="0"), run(p, "UNSELECT_TOOL"),
+        run(p, "TOOLCHANGE_INFO")]
+check("one head: every command answers and nothing moves (%s)" % (errs,),
+      errs == [None] * 3 and not p.moves and not p.ran)
+err = run(p, "SELECT_TOOL", T="1")
+check("one head: there is no T1 (%s)" % (err,), err and not p.moves)
+st = mod.get_status(0.)
+check("one head: the status is the one-carriage one (%s)" % (sorted(st),),
+      'carriages' not in st and st['tool_number'] == 0
+      and st['docks'] == ["carriage"])
+kt = importlib.import_module("extras.kiln_tools")
+tools = object.__new__(kt.KilnTools)
+tools.printer, tools.changer, tools.hotends = p, None, ['extruder']
+tools.count = 1
+p.get_extruder = lambda: types.SimpleNamespace(get_name=lambda: 'extruder')
+check("one head: kiln_tools says the same without a changer",
+      tools.mounted() == mod.mounted() == 0)
+
+
+class OneAlign(ta.U1ToolAlign):
+    TOOLS = 1
+
+
+p.objects.update(homing=p, pins=p)
+align = OneAlign(Config(p, {'enable': True, 'contact_pins': "c0"}))
+p.on = 0
+errs = [run(p, "TOOL_ALIGN_MEASURE", TARGET="T0"), run(p, "TOOL_ALIGN_SAVE")]
+check("one head measured: no offsets, nothing saved (%s)" % (errs,),
+      errs == [None] * 2 and not p.vars and "T0" in align.centers
+      and "one head" in p.said[-1])
+
 # Measuring reads the head in use, on whichever carriage it is
 p, mod = machine(M1D, (0,))
 align = object.__new__(ta.U1ToolAlign)

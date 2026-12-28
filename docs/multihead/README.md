@@ -94,6 +94,26 @@ behind.
 A failed change stops where it is and turns the heaters off. Retrying is off until the owner sets
 `change_retries`, and only happens when `retry_steps` returns steps.
 
+## One head on one carriage
+
+Any ordinary printer is the simplest case of the same model, and the AD5X is one. It needs no module
+of its own: `[kiln_multihead_change]` alone means one head, T0, that is always in use.
+
+- `FIXED` isn't needed: the only head never has a dock. There are no switches or docks to set.
+- `SELECT_TOOL T=0` and `UNSELECT_TOOL` answer, and nothing ever moves.
+- No `toolchanger` object is published, so screens don't show a tool changer. `kiln_tools` then goes
+  by the active extruder and says the same: T0.
+
+The AD5X's `T0` to `T3` are **filaments** for its one head (the IFS), not heads. Heads and filaments are
+counted separately: a printer can have several of both. The AD5X's config doesn't load this section,
+since it has nothing to change; its test in kiln-sim passes the same with it and without it.
+
+| Printer | Heads | `CARRIAGES` | `FIXED` |
+|---|---|---|---|
+| AD5X | 1 | one, the default | always |
+| Creator 5, U1 | 4 | one, the default | none |
+| Sovol M1D | 7 | `((0,), (1, 2, 3, 4, 5, 6))` | `(0,)` |
+
 ## Several carriages
 
 A printer may have any number of carriages, each with its own heads. Say which:

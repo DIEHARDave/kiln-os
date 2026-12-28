@@ -23,6 +23,12 @@
 # carriage (switch_steps) and swaps heads there only when it holds another
 # one. A head without a dock (FIXED) is a carriage of its own.
 #
+# One head on one carriage is the plain case, any ordinary printer (the
+# AD5X; its T0 to T3 are filaments for the one head, not heads). It is what
+# [kiln_multihead_change] itself gives, without a printer's module: T0 is
+# always in use, there are no docks or switches, and nothing ever moves. No
+# `toolchanger` is published then: the screens would show a tool changer.
+#
 # Options here (a printer's module adds its own):
 #   #enable: False        # no change runs at all until True
 #   #dry_run: True        # show the planned steps instead of running them
@@ -104,8 +110,9 @@ class ToolchangerView:
 
 class MultiheadChange:
     """A printer's module: subclass, set NAME, and give at least docks(),
-    in_lane(), lane_return(), drop_steps() and pick_steps(). Steps are
-    tuples:
+    in_lane(), lane_return(), drop_steps() and pick_steps() (a printer
+    whose heads are all FIXED: only in_lane() and lane_return(); with one
+    head: nothing). Steps are tuples:
 
       ('move', x, y, z, speed)   toolhead move, None: that axis stays
       ('check', n, state)        head n's switches must read DOCKED,
@@ -122,14 +129,18 @@ class MultiheadChange:
     # one carriage for all. With several, give active_carriage() and
     # switch_steps() too
     CARRIAGES = None
-    FIXED = ()          # heads without a dock, each alone on its carriage
+    # Heads without a dock, each alone on its carriage. The only head of a
+    # printer is always one
+    FIXED = ()
     RETRIES = False     # the module has retry_steps (option change_retries)
     MOTION_SENSORS = None   # the default of motion_sensors; None: optional
 
     # --- What a printer's module gives -------------------------------------
     def docks(self):
         """The dock positions, in any form its own steps use; None: not
-        set (check_docks then says what is missing)"""
+        set (check_docks then says what is missing), or no docks"""
+        if len(self.fixed) == self.tools:
+            return None
         raise NotImplementedError
 
     def in_lane(self, pos):
@@ -173,7 +184,9 @@ class MultiheadChange:
 
     def check_docks(self):
         """None, or why the docks can't be used"""
-        return None if self.docks() is not None else "dock positions not set"
+        if self.docks() is None and len(self.fixed) < self.tools:
+            return "dock positions not set"
+        return None
 
     def dock_moves(self):
         """A context for the change's moves, for a printer that refuses
@@ -204,12 +217,13 @@ class MultiheadChange:
     # --- The shared part ---------------------------------------------------
     def __init__(self, config):
         self.tools = self.TOOLS
+        self.fixed = (0,) if self.tools == 1 else tuple(self.FIXED)
         self.carriages = tuple(tuple(c) for c in (
             self.CARRIAGES or (range(self.tools),)))
         if (sorted(n for c in self.carriages for n in c)
                 != list(range(self.tools))
                 or any(len(c) != 1 for c in self.carriages
-                       if set(c) & set(self.FIXED))):
+                       if set(c) & set(self.fixed))):
             raise config.error("%s: CARRIAGES must have every head once, a"
                                " FIXED one alone" % (self.NAME,))
         self.printer = config.get_printer()
@@ -243,10 +257,10 @@ class MultiheadChange:
         each = range(self.tools)
         self.dock_buttons = self._names(
             config, 'dock_buttons', ", ".join(
-                "-" if n in self.FIXED else "dock_t%d" % n for n in each))
+                "-" if n in self.fixed else "dock_t%d" % n for n in each))
         self.grip_buttons = self._names(
             config, 'grip_buttons', ", ".join(
-                "-" if n in self.FIXED else "grip_t%d" % n for n in each))
+                "-" if n in self.fixed else "grip_t%d" % n for n in each))
         self.extruders = self._names(
             config, 'extruders', ", ".join("extruder%s" % (n or '')
                                            for n in each))
@@ -260,15 +274,20 @@ class MultiheadChange:
                                           self.MOTION_SENSORS)
         self.sensor_delay = config.getfloat('sensor_delay', 3., minval=0.,
                                             maxval=30.)
+        # None until connected: no switch is known. Without docks nothing
+        # has to be
         self.buttons = None
+        if len(self.fixed) == self.tools:
+            self.buttons = [None] * (2 * self.tools)
         self.status = 'ready'
         self.phase = ''
         self.target_tool = -1
         self.last_error = ''
         self.last_plan = []
-        self.printer.add_object('toolchanger', ToolchangerView(self))
-        for n in range(self.tools):
-            self.printer.add_object('tool T%d' % (n,), ToolView(self, n))
+        if self.tools > 1:
+            self.printer.add_object('toolchanger', ToolchangerView(self))
+            for n in range(self.tools):
+                self.printer.add_object('tool T%d' % (n,), ToolView(self, n))
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
         self.printer.register_event_handler("klippy:ready",
@@ -318,7 +337,7 @@ class MultiheadChange:
     def _handle_connect(self):
         self.buttons = []
         for i, name in enumerate(self.dock_buttons + self.grip_buttons):
-            if i % self.tools in self.FIXED:
+            if i % self.tools in self.fixed:
                 self.buttons.append(None)
                 continue
             obj = self.printer.lookup_object('gcode_button ' + name, None)
@@ -374,7 +393,7 @@ class MultiheadChange:
     def tool_state(self, number):
         if self.buttons is None:
             return AWAY
-        if number in self.FIXED:
+        if number in self.fixed:
             return CARRIAGE
         dock = self._pressed(number)
         grip = self._pressed(self.tools + number)
@@ -740,6 +759,10 @@ class MultiheadChange:
         if put is None and target >= 0 and self.tool_number() == target:
             gcmd.respond_info("%s: T%d already mounted" % (what, target))
             return
+        if put is None and target < 0 and self.tool_number() in self.fixed:
+            gcmd.respond_info("%s: T%d has no dock, it stays on its carriage"
+                              % (what, self.tool_number()))
+            return
         # Putting a tool back needs X and Y only (the recovery after a
         # restart: Z can't home with a tool on the carriage); picking one
         # up needs homed_axes
@@ -762,10 +785,6 @@ class MultiheadChange:
             gcmd.respond_info("%s: %s" % (what, "T%d already mounted"
                                           % (target,) if target >= 0
                                           else "no tool mounted"))
-            return
-        if put is None and target < 0 and current in self.FIXED:
-            gcmd.respond_info("%s: T%d has no dock, it stays on its carriage"
-                              % (what, current))
             return
         steps = self.plan(current, target, back=back, put=put)
         self.last_plan = [self.describe(s) for s in steps]
@@ -840,10 +859,10 @@ class MultiheadChange:
         if len(self.carriages) > 1 and gcmd.get('T', None) is not None:
             n, what = self._tool_param(gcmd), "UNSELECT_TOOL"
             what = "%s T=%d" % (what, n)
-            if n in self.FIXED or self.tool_state(n) == DOCKED:
+            if n in self.fixed or self.tool_state(n) == DOCKED:
                 gcmd.respond_info("%s: %s" % (
                     what, "T%d has no dock, it stays on its carriage" % (n,)
-                    if n in self.FIXED else "in its dock already"))
+                    if n in self.fixed else "in its dock already"))
                 return
             if not self.on_active(n):
                 now = self.tool_number()
@@ -862,7 +881,8 @@ class MultiheadChange:
     cmd_TOOLCHANGE_INFO_help = "Show the tool changer's switches and gates"
 
     def cmd_TOOLCHANGE_INFO(self, gcmd):
-        why = self._gate()
+        # One head: no change, so nothing refuses one
+        why = self._gate() if self.tools > 1 else None
         lines = ["tool on the carriage: %d" % (self.tool_number(),)]
         lines += ["T%d: %s" % (n, self.tool_state(n))
                   for n in range(self.tools)]
@@ -880,3 +900,13 @@ class MultiheadChange:
         if self.last_error:
             lines.append("last error: " + self.last_error)
         gcmd.respond_info("\n".join(lines))
+
+
+class OneHead(MultiheadChange):
+    """[kiln_multihead_change] without a printer's module: one head on one
+    carriage"""
+    TOOLS = 1
+
+
+def load_config(config):
+    return OneHead(config)

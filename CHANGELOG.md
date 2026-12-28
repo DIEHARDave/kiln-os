@@ -13,7 +13,7 @@ the issue: it is closed by hand after the release.
 
 - Creator 5 (experimental): **cleaner corners in PETG at normal speed.** The `Flashforge HS PETG` profile for OrcaSlicer has pressure advance 0.055 instead of 0.095, which was tuned for slow walls and left ragged corners at 200 mm/s. The Slow profile keeps 0.095. Import the profile again to get it.
 
-- For people porting Kiln OS: **printers that swap whole heads share one tool change and one nozzle measurement** (`docs/multihead/`), moved out of the Creator 5's modules. A new printer gives its docks, how a head locks, and its touch sensor. It works for any number of carriages, such as a fixed head beside one that changes. A starting point for the Snapmaker U1 is there, not tried on one. The Creator 5's commands and moves are the same.
+- For people porting Kiln OS: **printers that swap whole heads share one tool change and one nozzle measurement** (`docs/multihead/`), moved out of the Creator 5's modules. A new printer gives its docks, how a head locks, and its touch sensor. It works for any number of carriages, from one with a single fixed head (an ordinary printer) to a fixed head beside one that changes. A starting point for the Snapmaker U1 is there, not tried on one. The Creator 5's commands and moves are the same.
 
 - Creator 5 (experimental): **a main board with older Kiln firmware keeps the lower holding current.** Holding X and Y at full current needs the newer main board firmware; without it a fast move could stop with "Motor overcurrent". The console says so at the start.
 

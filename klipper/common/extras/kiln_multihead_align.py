@@ -191,6 +191,8 @@ class MultiheadAlign:
 
     def check_carriage(self, target):
         """An error unless the carriage holds what is measured"""
+        if self.TOOLS == 1:
+            return      # its only head, always on
         changer = self.printer.lookup_object('toolchanger', None)
         want = -1 if target == PROBE else int(target[1:])
         if changer is None or changer.mounted() != want:
@@ -490,6 +492,9 @@ class MultiheadAlign:
             self._save_xy(gcmd)
             return
         off = offsets(self.centers)
+        if not off and self.TOOLS == 1 and "T0" in self.centers:
+            gcmd.respond_info("%s: one head, no offsets to save" % (name,))
+            return
         if not off:
             raise gcmd.error("%s: measure T0 and at least one other target"
                              " first" % (name,))
