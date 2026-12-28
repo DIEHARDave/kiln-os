@@ -65,9 +65,12 @@
 # lane_data, so Kiln writes nothing and deletes the lane1..lane4 records it
 # wrote (own_record), as with AFC; the plugin's own records, or any other,
 # stay. Checked again at each klippy ready (a plugin comes or goes with a
-# Klipper restart). Only that says so: a plugin that drives the IFS
-# without it (Happy Hare, [ifs] enable: False) still gets Kiln's lanes,
-# empty ones when Klipper has no slots to read.
+# Klipper restart).
+#
+# A printer without lanes: Klipper has neither ifs_materials nor
+# kiln_materials (one extruder and no IFS, as the Neptune 4 Max, or an
+# IFS with [ifs] enable: False). Kiln writes nothing and deletes the
+# records it wrote (own_record); any other record stays.
 #
 # Tool changers: without [ifs], the same records come from Klipper's
 # kiln_materials ([kiln_materials], each tool's material: KILN_SET_MATERIAL
@@ -301,6 +304,15 @@ def tool_view(km: Dict[str, Any]
     return {"slots": slots}, ifs
 
 
+def has_lanes(objects: Any) -> bool:
+    """False when Klipper's object list has neither ifs_materials nor
+    kiln_materials: Kiln keeps no lanes there. True without a list (not
+    known: the subscription decides)."""
+    if not isinstance(objects, (list, tuple)):
+        return True
+    return "ifs_materials" in objects or "kiln_materials" in objects
+
+
 def uses_tools(objects: Any, status: Dict[str, Any]) -> bool:
     """True on a tool changer: Klipper has kiln_materials and no
     ifs_materials. Klipper's object list decides (a subscription answers
@@ -382,6 +394,17 @@ class KilnLanes:
             else:
                 logging.info(f"kiln_lanes: plugin {self.off} provides the "
                              "lanes, lane_data left to it")
+            await self._remove_own()
+            return
+        if not has_lanes(objects):
+            # Asked of the object list: a subscription answers a missing
+            # object with empty fields, which read as four empty slots
+            logging.info("kiln_lanes: no [ifs] or [kiln_materials] in "
+                         "Klipper, lane_data left to others")
+            self.materials = {}
+            self.ifs = {}
+            self.content = None
+            self.stored = None
             await self._remove_own()
             return
         objs = {"ifs_materials": None,
@@ -487,8 +510,9 @@ class KilnLanes:
                            for k in KEYS}
 
     async def _remove_own(self) -> None:
-        """Delete the lane<n> records Kiln wrote (own_record),
-        so AFC's are the only ones; any other record stays."""
+        """Delete the lane<n> records Kiln wrote (own_record):
+        AFC's or a plugin's are then the only ones, or none on a printer
+        without lanes; any other record stays."""
         async with self.lock:
             try:
                 records = await self.db.get_batch(NAMESPACE, KEYS)
@@ -503,7 +527,7 @@ class KilnLanes:
             except Exception:
                 logging.exception("kiln_lanes: lane_data not deleted")
                 return
-            logging.info(f"kiln_lanes: removed its records {own} (AFC)")
+            logging.info(f"kiln_lanes: removed its records {own}")
 
 
 def load_component(config: ConfigHelper) -> KilnLanes:
