@@ -69,7 +69,10 @@ def read_cfg(path):
                     text.append("\n" + g.read() + "\n")
             else:
                 text.append(line)
-    cfg.read_string("".join(text))
+    # Klipper cuts a line at its first '#', wherever it is (configparser only
+    # after a space): a '#' in a macro's text breaks it on the printer
+    cfg.read_string("\n".join(ln.split('#')[0]
+                              for ln in "".join(text).split("\n")))
     return cfg
 
 
@@ -177,6 +180,9 @@ class Sim:
         self.mesh = None
         self.objects = []
         self.state = 'printing'
+        self.sd = None              # a file's print: the line's position
+        self.materials = [('PLA', '#FF8800'), ('PETG', None), (None, None),
+                          ('ABS', '101010')]
         self.tc_status = 'ready'
         self.active_extruder = 0
         self.paused = False
@@ -240,6 +246,12 @@ class Sim:
                          'mesh_matrix': self.mesh or [[]]}
         p['exclude_object'] = {'objects': self.objects}
         p['print_stats'] = {'state': self.state}
+        p['virtual_sdcard'] = {'is_active': self.sd is not None
+                               and self.state == 'printing',
+                               'file_position': self.sd or 0}
+        p['kiln_materials'] = {'tools': {str(n): {
+            'type': t, 'color': c} for n, (t, c) in enumerate(
+                self.materials)}}
         p['pause_resume'] = {'is_paused': self.paused}
         p['purge_box'] = {'x': PURGE[0], 'y': PURGE[1]}
         p['kiln_travel'] = {'speed': self.travel,
@@ -682,6 +694,14 @@ class Sim:
             self.move(x=PURGE[0], manual=True)
 
     # pause_resume and the print
+    def do_M26(self, p):
+        if self.state == 'printing':
+            raise CommandError("SD busy")
+        self.sd = int(float(p['S']))
+
+    def do_M24(self, p):
+        self.state = 'printing'
+
     def do_BASE_PAUSE(self, p):
         if self.paused:
             return
@@ -702,7 +722,9 @@ class Sim:
         self.state = 'printing'
 
     def do__CANCEL_PRINT_BASE(self, p):
-        self.state = 'cancelled'
+        # As Klipper: a file held by M25 alone (not PAUSE) isn't canceled
+        if self.state != 'paused' or self.paused:
+            self.state = 'cancelled'
         self.paused = False
 
 
@@ -909,11 +931,86 @@ s = Sim()
 err = attempt(s, "PRINT_START BED=60 TOOL=0 T0_TEMP=230")
 check("EXTRUDER left out: the first tool's T0_TEMP (230)",
       err is None and s.targets['extruder'] == 230.)
+
+
+def asked(sim):
+    """The question's buttons: {label: command and style}"""
+    return dict(m.split("prompt_button ")[1].split("|", 1)
+                for m in sim.said if "prompt_button " in m)
+
+
+# --- A file that doesn't name its tool --------------------------------------
+NO_TOOL = "PRINT_START BED=60 EXTRUDER=220"
+s = Sim()
+s.sd, s.mounted, s.homed = 1234, 2, 'xyz'
+s.pos['z'] = 20.
+err = attempt(s, NO_TOOL)
+check("no TOOL= in a file: held at that line, nothing moves or heats, asked"
+      " (%s, %s)" % (err, asked(s)), err is None and s.state == 'paused'
+      and not moved_or_heated(s) and asked(s) == {
+          "T0: PLA": "KILN_PRINT_TOOL T=0|FF8800",
+          "T1: PETG": "KILN_PRINT_TOOL T=1", "T2": "KILN_PRINT_TOOL T=2",
+          "T3: ABS": "KILN_PRINT_TOOL T=3|101010"})
+n = len(s.said)
+err = attempt(s, "RESUME")
+check("RESUME without an answer: asked again", err is None
+      and s.state == 'paused' and any("prompt_show" in m
+                                      for m in s.said[n:]))
+err = attempt(s, "KILN_PRINT_TOOL T=1")
+check("the answer: the print goes on from the same line (%s)" % (err,),
+      err is None and s.state == 'printing' and s.sd == 1234
+      and any("prompt_end" in m for m in s.said) and not moved_or_heated(s))
+err = attempt(s, NO_TOOL)
+check("... with the tool chosen (%s)" % (err,), err is None
+      and s.mounted == 1 and s.targets['extruder1'] == 220.)
+check("... which counts for that print alone",
+      s.var('_KILN_TOOL_QUESTION', 'tool') == -1
+      and s.var('_KILN_TOOL_QUESTION', 'pos') == -1)
+err = attempt(s, "KILN_PRINT_TOOL T=1")
+check("an answer nobody waits for: refused (%s)" % (err,),
+      err is not None and "no print" in err)
+s = Sim()
+s.sd, s.filament = 9, [False, False, True, False]
+err = attempt(s, NO_TOOL)
+check("filament in one tool alone: that one, not asked", err is None
+      and s.mounted == 2 and not asked(s))
+s = Sim()
+s.sd, s.filament = 9, [True, False, True, False]
+err = attempt(s, NO_TOOL)
+check("only tools with filament are offered (%s)" % (list(asked(s)),),
+      list(asked(s)) == ["T0: PLA", "T2"])
+s = Sim()
+s.sd, s.filament = 9, [False] * 4
+err = attempt(s, NO_TOOL)
+check("no filament anywhere: refused as before (%s)" % (err,),
+      err is not None and "LOAD_FILAMENT" in err and not asked(s))
+s = Sim()
+s.sd = 9
+err = attempt(s, "PRINT_START BED=60 T3_TEMP=240")
+check("T3_TEMP alone names the tool", err is None and s.mounted == 3
+      and not asked(s) and s.targets['extruder3'] == 240.)
+s = Sim()
+s.sd = 9
+attempt(s, NO_TOOL)
+err = attempt(s, "CANCEL_PRINT")
+check("a cancel ends the question and the print (%s, %s)" % (err, s.state),
+      err is None and s.state == 'cancelled'
+      and s.var('_KILN_TOOL_QUESTION', 'pos') == -1
+      and any("prompt_end" in m for m in s.said))
+s = Sim()
+s.sd = 9
+attempt(s, NO_TOOL)
+s.state = 'printing'
+err = attempt(s, START)
+check("another file started instead: its own tool, the question gone (%s)"
+      % (err,), err is None and s.mounted == 1
+      and s.var('_KILN_TOOL_QUESTION', 'pos') == -1)
 s = Sim()
 s.mounted, s.homed = 3, 'xyz'
 s.pos['z'] = 20.
 err = attempt(s, "PRINT_START BED=60")
-check("TOOL left out: the tool on the carriage, with a console line",
+check("TOOL left out, typed in the console (no file to hold): the tool on"
+      " the carriage, with a console line",
       err is None and s.mounted == 3
       and any("no TOOL=" in m for m in s.said))
 s = Sim()

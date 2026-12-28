@@ -1109,13 +1109,21 @@ Machine end G-code: `PRINT_END`. Leave the slicer's own `M104`/`M109`/`M190` bef
 off). The `is_extruder_used` and `chamber_temperature` placeholders are to be checked against
 the Orca version in use; a file without them still prints with `TOOL` and `EXTRUDER`.
 
-Parameters: `BED` (default 60), `TOOL` 0-3 (default the tool on the carriage, else 0),
+Parameters: `BED` (default 60), `TOOL` 0-3 (left out: see below),
 `EXTRUDER` (default its `T<n>_TEMP`, else 220; within `min_extrude_temp` .. `max_temp` - 10),
 `T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up), `CHAMBER`
 (heated only when the config has `[heater_generic chamber_heater]`; none yet, so a console line),
 `CHAMBER_WAIT=1`, `LEVEL=1|0` (new mesh / the saved `default`), `ADAPTIVE=1|0`, `SOAK=<s>`,
 `BRIM=<mm>`, `PURGE=<mm>` (0-100). The macro's variables hold the defaults (`mesh_every_print`,
 `adaptive_mesh`, `soak_per_degree` 3 s/C up to `soak_max` 600 s, `travel_z` 10, `purge` 0).
+
+**A file that doesn't name its tool.** Without `TOOL=` the print uses the only tool the file has
+a temperature for (`T<n>_TEMP`), else the only one with filament. When it could be several, the
+print waits at its `PRINT_START` line, before that line heats or moves anything, and the screen,
+Fluidd and Mainsail ask "Which toolhead?", with a button for each tool that has filament, its
+material and color. The answer (`KILN_PRINT_TOOL T=<n>`) runs the line again with that tool and
+counts for that print alone. Resume asks again, Cancel ends the print. Typed in the console there is
+no file to hold: the tool on the carriage, else T0.
 
 No purge by default: each tool keeps its own filament, so there is no color to flush, and the
 prime line primes the nozzle. `PURGE=<mm>` purges at the purge spot first, for old plastic after a
