@@ -389,6 +389,30 @@ r = try_reg(w, "my_step", "Mine", p_step, after="mesh")
 check("a plugin's own step as before (%s)" % (w.steps,), r is True
       and w.steps.index("my_step") == w.steps.index("mesh") + 1)
 
+# The Creator 5's motor ripple: before the input shaper, which wants smooth
+# motors, and it can be skipped
+sys.path.insert(0, os.path.join(ROOT, "klipper", "creator5", "extras"))
+import creator5_ripple_calibrate as rc  # noqa: E402
+w = reg_world()
+rip = rc.__dict__[[n for n, c in vars(rc).items() if isinstance(c, type)
+                   and hasattr(c, "cmd_CALIBRATE")][0]]
+rip = rip.__new__(rip)
+rip.setup = None
+rip.printer = types.SimpleNamespace(
+    lookup_object=lambda n, d=None: w if n == 'kiln_setup' else object())
+rip._handle_connect()
+check("motor ripple right before the shaper (%s)" % (w.steps,),
+      w.steps.index("motor_ripple") + 1 == w.steps.index("shaper"))
+log = []
+rip.setup = types.SimpleNamespace(
+    ask=lambda t, text, answers: log.append([k[1] for k in answers]) or "skip",
+    result=lambda r: log.append(r), step_done=lambda r: log.append(r),
+    status=lambda *a, **k: log.append("moved"),
+    run_gcode=lambda g: log.append("moved"))
+rip._step({})
+check("... skipped: nothing moves (%s)" % (log,), log[0] == ["ok", "skip"]
+      and "moved" not in log and log[-1] == "Motor ripple: skipped")
+
 # A question whose prompt was closed unanswered (Fluidd's X closes it on the
 # screen too): the step still waits, and shows it again when asked
 w = World(None).wizard

@@ -134,7 +134,9 @@ class World:
 
     def ask(self, title, text, buttons):
         self.log.append("? " + title)
-        for key, answer in self.answers.items():
+        # The docks were checked before, unless a test says otherwise
+        answers = dict({"docks still right": "ok"}, **self.answers)
+        for key, answer in answers.items():
             if key in title:
                 if isinstance(answer, list):
                     answer = answer.pop(0)
@@ -335,10 +337,12 @@ w, m, err = go(answers={"nozzles clean": "ok"}, fail="HEIGHT TARGET=T1", **H)
 check("a failed touch: that tool goes back, nothing saved",
       err and "UNSELECT" in w.log[-1] and w.cleared == "z"
       and not any("SAVE" in x for x in w.log))
-w, m, err = go(answers={"Before a tool": "yes"}, step="nozzle_heights")
-check("the carriage was off: sent to Tool docks, nothing moved",
-      "Tool docks" in (err or "") and not any(
-          "G28" in x or "SELECT_TOOL" in x or "TARGET" in x for x in w.log))
+w, m, err = go(answers={"docks still right": "check",
+                        "Measure the nozzle heights": "skip"},
+               step="nozzle_heights", center=(28.6, 213.8))
+check("not sure of the docks: they are checked first, then the tools (%s)"
+      % (err,), err is None and at(w, "Check the carriage")
+      < at(w, "TOOL_DOCK_SHIFT SAVE=1") < at(w, "SELECT_TOOL"))
 RIM = ["TOOL_ALIGN_MEASURE TARGET=T%d" % n for n in range(4)]
 w, m, err = go(answers={"nozzles clean": "ok"}, **H)
 check("saved: X and Y on the bowl next, the plate still off, then saved too",

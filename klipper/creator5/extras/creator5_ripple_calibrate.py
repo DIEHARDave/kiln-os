@@ -349,9 +349,12 @@ class RippleCalibrate:
 
     def _handle_connect(self):
         setup = self.printer.lookup_object('kiln_setup', None)
+        # In the wizard before the input shaper, which measures vibration:
+        # the motors' own should be gone by then
         if setup is not None and setup.register_step(
                 "motor_ripple", "Motor ripple", self._step,
-                available=self._step_available, kiln=True, on_request=True):
+                after=("mesh", "pid"),
+                available=self._step_available, kiln=True):
             self.setup = setup
 
     def _step_available(self):
@@ -364,14 +367,18 @@ class RippleCalibrate:
             s.result("X and Y calibrated, saved")
             s.step_done("Motor ripple: saved and in use")
             return
-        s.ask("Smooth the X and Y motors", [
+        if s.ask("Smooth the X and Y motors", [
             "The printer moves the empty carriage back and forth at several"
             " speeds, listens with the toolhead's accelerometer and corrects"
             " each motor. About 10 minutes, loud at times. Nothing heats.",
             "Kiln ships corrections that suit most printers: this is for"
             " fine, even lines on walls that they don't remove. Take"
             " everything off the bed and keep your hands out."],
-            [("Start", "ok", "primary")])
+            [("Start", "ok", "primary"),
+             ("Skip: keep Kiln's", "skip")]) == "skip":
+            s.result("skipped, the corrections in use stay")
+            s.step_done("Motor ripple: skipped")
+            return
         s.status("Homing", progress=.02, action="homing")
         tc = self.printer.lookup_object('creator5_toolchange', None)
         if tc is not None and tc.mounted() >= 0:

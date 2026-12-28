@@ -237,6 +237,8 @@ class Creator5Carriage:
         finally:
             self._idle_again()
         self.last = "docks corrected by X %+.2f Y %+.2f mm" % shift
+        if saved:
+            self.last += "; nozzle heights " + self.last_heights
         s.result(self.last)
         if saved:
             # No paper test: it would replace the heights just saved
@@ -380,7 +382,8 @@ class Creator5Carriage:
             " it did. All four docks are corrected by that." % shift,
             "Next the empty carriage goes slowly up to each dock and stops"
             " short of it, the last time at %g mm. Nothing is picked up yet."
-            " Watch from the front; Abort stops it after the move it is on."
+            " Watch from the front; Stop (or Abort) ends it after the move it"
+            " is on."
             % (self.looks[-1],)],
             [("Go to the docks", "ok", "primary")])
         return shift
@@ -438,6 +441,8 @@ class Creator5Carriage:
             s.result("nozzles cleaned")
             s.step_done("Nozzles cleaned")
             return
+        if not self._docks_right():
+            return self._step(params)
         self._on_bowl(self._heights_and_xy)
         s.result(self.last_heights)
         s.step_done("Nozzle heights: %s" % (self.last_heights,))
@@ -446,21 +451,23 @@ class Creator5Carriage:
         if self._measure_heights():
             self._offer_xy()
 
+    def _docks_right(self):
+        """Asked before a tool is picked up. False: the docks are checked
+        first (_step, which goes on to the nozzle heights)"""
+        return self.setup.ask("Are the docks still right?", [
+            "The printer is about to pick up the toolheads. One that isn't"
+            " where it expects it can be damaged.",
+            "Has the carriage been off, or did anything hit it or a toolhead,"
+            " since the docks were last checked? If you don't know, or they"
+            " never were, check them: slowly, with you watching."],
+            [("Check the docks", "check"),
+             ("Nothing changed", "ok")]) == "ok"
+
     def _on_bowl(self, measure):
-        """The way to the bowl and back: the docks trusted, the nozzles
-        clean and cold, the plate off, the pin on the bowl, measure(), the
-        plate on"""
+        """The way to the bowl and back: the docks trusted (_docks_right),
+        the nozzles clean and cold, the plate off, the pin on the bowl,
+        measure(), the plate on"""
         s = self.setup
-        if s.ask("Before a tool is picked up", [
-                "Was the carriage taken off, or did anything hit it or the"
-                " tools, since the last calibration?",
-                "Then the docks have to be checked first: a tool picked up"
-                " off its place can be damaged."],
-                [("No, nothing changed", "no"),
-                 ("Yes, or not sure", "yes")]) == "yes":
-            s.step_failed("Nothing was moved. Run Calibration, Tool docks"
-                          " (CALIBRATE_TOOLS) first: it checks the docks and"
-                          " can measure the nozzle heights at its end")
         try:
             if s.ask("Are the nozzles clean?", [
                     "The bowl needs perfectly clean nozzles: a little filament"
@@ -501,6 +508,8 @@ class Creator5Carriage:
         self.last_xy = "nothing saved"
         if how == "bowl":
             self._docked()
+            if not self._docks_right():
+                return self._step(params)
 
             def measure():
                 if self._until_kept(self._xy_once):
@@ -710,6 +719,8 @@ class Creator5Carriage:
             lines.append("%s changed a lot. That is usually filament on the"
                          " tip: clean it and measure again before you save."
                          % (" and ".join(far),))
+        else:
+            lines.append("Small differences like these are normal. Save them.")
         save, clean = ("Save", "save"), ("Clean first", "clean")
         again, keep = ("Repeat", "again"), ("Keep old", "keep")
         return self.setup.ask(title, lines,

@@ -11,6 +11,10 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Creator 5 (experimental): **an easier first setup, all in one run.** Where the alignment bowl and the tool change are switched on, the setup's calibration checks the docks, measures all four nozzles on the bowl instead of asking for the paper test, corrects the motors' ripple (can be skipped), then does the bed mesh and the input shaper. Elsewhere it does the mesh and the shaper and names the Z offset page for the nozzles. The Calibration page shows each of them as done, with its date, and Guided calibration there runs the same way. At the end it suggests pressure advance tuning for each kind of filament, and the result says where to enter it in OrcaSlicer.
+
+- The emergency stop button on the screen says STOP instead of showing a "!", and no longer covers the Back button of the calibration pages.
+
 - Creator 5 (experimental): **quieter board fans, and a setting for each.** The fan over the motor drivers now runs at 40 % (`SET_BOARD_FAN`) and the one over the power supply at 30 % (`SET_PSU_FAN`), more by itself when the board gets hot (its temperature now shows as `mainboard`) or the heaters draw more; both ran at 100 %. Settings, Printing on the screen has a speed and a test button for each. A speed you had saved stays.
 
 - Creator 5 (experimental): **cleaner corners in PETG at normal speed.** The `Flashforge HS PETG` profile for OrcaSlicer has pressure advance 0.055 instead of 0.095, which was tuned for slow walls and left ragged corners at 200 mm/s. The Slow profile keeps 0.095. Import the profile again to get it.
