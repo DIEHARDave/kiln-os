@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Hunter Laux <hunterlaux@gmail.com>
-Date: Mon, 28 Dec 2026 03:15:00 -0700
+Date: Mon, 28 Dec 2026 12:30:00 -0700
 Subject: [PATCH] creator5: the first setup measures the nozzles on the bowl
 
 The setup's calibration, and Calibration > Guided calibration, start with
@@ -18,28 +18,36 @@ says to enter it in OrcaSlicer's filament: the printer has one value for four
 toolheads. The tools are T0 to T3 on every page, as in Kiln's messages and
 the slicer.
 
+Clean on the Filament page and Clean the nozzles under Advanced open Kiln's
+run that heats each nozzle to wipe it; it was only on the Z offset page.
+
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
  include/calibration_catalog.h                     |   6 ++
- include/printer_discovery.h                       |  15 +++
+ include/printer_discovery.h                       |   6 ++
  include/ui_calibration_run_overlay.h              |   1 +
  include/ui_kiln_run_overlay.h                     |  19 ++++
  include/ui_overlay_pa_tuning.h                    |   2 +
+ include/ui_panel_filament.h                       |   1 +
  include/ui_wizard_calibration.h                   |   2 +-
  src/calibration/calibration_run.cpp               |   2 +-
  src/printer/ams_backend_toolchanger.cpp           |  14 +++
  src/printer/calibration_catalog.cpp               |   4 +
  src/printer/calibration_catalog_inputs.cpp        |   3 +
+ src/printer/printer_discovery_parse.cpp           |   4 +
  src/printer/toolchanger_addon.cpp                 |   4 +-
- src/ui/calibration/ui_calibration_hub_overlay.cpp |  35 ++++++-
+ src/ui/calibration/ui_calibration_hub_overlay.cpp |  39 +++++++-
  src/ui/calibration/ui_calibration_run_overlay.cpp |   5 +
  src/ui/calibration/ui_kiln_run_overlay.cpp        | 112 +++++++++++++++++++++-
  src/ui/calibration/ui_overlay_pa_tuning.cpp       |   5 +
+ src/ui/controls/ui_panel_advanced.cpp             |   6 ++
+ src/ui/filament/ui_panel_filament.cpp             |  12 ++-
  src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++++-
+ ui_xml/advanced_panel.xml                         |   6 ++
  ui_xml/calibration_run_overlay.xml                |   6 ++
  ui_xml/kiln_run_overlay.xml                       |   2 +-
  ui_xml/pa_tuning_overlay.xml                      |  18 +++-
- 19 files changed, 295 insertions(+), 15 deletions(-)
+ 24 files changed, 317 insertions(+), 17 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
@@ -66,41 +74,25 @@ index e1a17d9..eed68cf 100644
      ZOffsetCalibrationStrategy z_strategy{};
      /// The probe measures with the nozzle itself (see probe_contacts_nozzle()).
 diff --git a/include/printer_discovery.h b/include/printer_discovery.h
-index e278468..a1e9826 100644
+index 8f14659..467c524 100644
 --- a/include/printer_discovery.h
 +++ b/include/printer_discovery.h
-@@ -876,6 +876,16 @@ class PrinterDiscovery {
-     void parse_calibration_in_config(const nlohmann::json& settings) {
-         calibration_in_config_ = calibration::results_in_config(settings);
-         heater_controls_in_config_ = calibration::heater_controls_in_config(settings);
-+        // Kiln's Creator 5: the alignment bowl works only with its sensor and the
-+        // tool change switched on; its macro is there either way
-+        const auto on = [&settings](const char* section, const char* key) {
-+            const auto s = settings.find(section);
-+            return s != settings.end() && s->is_object() && s->contains(key) &&
-+                   (*s)[key].is_boolean() && (*s)[key].template get<bool>();
-+        };
-+        kiln_bowl_ready_ = on("creator5_tool_align", "enable") &&
-+                           on("creator5_toolchange", "enable") &&
-+                           !on("creator5_toolchange", "dry_run");
+@@ -892,6 +892,11 @@ class PrinterDiscovery {
+         return kiln_sensor_in_nozzle_;
      }
  
-     /// Step id to the result its config holds; empty before discovery.
-@@ -884,6 +894,10 @@ class PrinterDiscovery {
-     }
- 
-     /// Heater name to the tuned control its config runs; empty before discovery.
 +    /// Kiln's Creator 5 can measure its nozzles on the alignment bowl.
 +    [[nodiscard]] bool kiln_bowl_ready() const {
 +        return kiln_bowl_ready_;
 +    }
++
+     /// Heater name to the tuned control its config runs; empty before discovery.
      [[nodiscard]] const calibration::HeaterControls& heater_controls_in_config() const {
          return heater_controls_in_config_;
-     }
-@@ -1348,6 +1362,7 @@ class PrinterDiscovery {
-     std::optional<ProbeXYOffset> probe_xy_offset_;          ///< Z probe x_offset/y_offset
+@@ -1358,6 +1363,7 @@ class PrinterDiscovery {
      calibration::ConfigResults calibration_in_config_;      ///< From configfile.settings
      calibration::HeaterControls heater_controls_in_config_; ///< From configfile.settings
+     bool kiln_sensor_in_nozzle_ = false;                    ///< From configfile.settings
 +    bool kiln_bowl_ready_ = false;                          ///< From configfile.settings
      std::optional<double> z_position_endstop_;              ///< stepper_z position_endstop (mm)
      bool firmware_runs_start_macro_before_file_ = false;    ///< start_macro_injection.h
@@ -195,6 +187,18 @@ index 82b4377..367d2ba 100644
      /// The result is a classic K, which Save for <material> stores.
      helix::Subject can_save_material_{};
  
+diff --git a/include/ui_panel_filament.h b/include/ui_panel_filament.h
+index 85f5a59..4be13a4 100644
+--- a/include/ui_panel_filament.h
++++ b/include/ui_panel_filament.h
+@@ -427,6 +427,7 @@ class FilamentPanel : public PanelBase {
+     // resolves to something this printer runs, re-read whenever StandardMacros
+     // re-resolves its slots.
+     helix::Subject clean_nozzle_shown_subject_{};
++    bool clean_nozzle_guided_ = false; ///< Kiln OS: the button opens the guided run
+     ObserverGuard macros_version_observer_;
+     helix::ui::WidgetRef clean_nozzle_confirmation_;
+ 
 diff --git a/include/ui_wizard_calibration.h b/include/ui_wizard_calibration.h
 index c1d4ccb..a2efbb4 100644
 --- a/include/ui_wizard_calibration.h
@@ -275,6 +279,21 @@ index 43695a1..f5cef5e 100644
      in.scanning_probe = z_probe_scans();
      if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
          in.mesh_points = mesh_points_of(api->advanced().get_active_bed_mesh());
+diff --git a/src/printer/printer_discovery_parse.cpp b/src/printer/printer_discovery_parse.cpp
+index bdb8631..af002e6 100644
+--- a/src/printer/printer_discovery_parse.cpp
++++ b/src/printer/printer_discovery_parse.cpp
+@@ -1037,6 +1037,10 @@ void PrinterDiscovery::parse_kiln_features(const nlohmann::json& settings) {
+         const auto value = s->find(key);
+         return value != s->end() && value->is_boolean() && value->get<bool>();
+     };
++    // The alignment bowl works only with its sensor and the tool change switched
++    // on; its macro is there either way
++    kiln_bowl_ready_ = on("creator5_tool_align", "enable") && on("creator5_toolchange", "enable") &&
++                       !on("creator5_toolchange", "dry_run");
+     kiln_sensor_in_nozzle_ = on("creator5_temp_guard", "sensor_in_nozzle");
+ }
+ 
 diff --git a/src/printer/toolchanger_addon.cpp b/src/printer/toolchanger_addon.cpp
 index 7adcc0c..4da814a 100644
 --- a/src/printer/toolchanger_addon.cpp
@@ -291,7 +310,7 @@ index 7adcc0c..4da814a 100644
      }
      return helix::ui::ToolNumberStyle::Physical;
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index 4e5b1b2..ed3fb2a 100644
+index f64ab2f..ee1ff3f 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 @@ -63,6 +63,10 @@ bool same_object(const std::string& name, const char* lower) {
@@ -305,7 +324,22 @@ index 4e5b1b2..ed3fb2a 100644
  } // namespace
  #endif
  
-@@ -218,7 +222,14 @@ void CalibrationHubOverlay::refresh() {
+@@ -142,6 +146,14 @@ int calibration_steps_due() {
+             due += history.entry(s.id) ? 0 : 1;
+         }
+     }
++#if defined(HELIX_KILN_CREATOR5)
++    // The guided run starts with the bowl and the motors there (as the first setup)
++    if (get_printer_state().get_discovery().kiln_bowl_ready()) {
++        for (const char* step : {"tool_offsets", "z_offset", "nozzle_xy", "motor_ripple"}) {
++            due += history.entry(step) ? 0 : 1;
++        }
++    }
++#endif
+     return due;
+ }
+ 
+@@ -230,7 +242,14 @@ void CalibrationHubOverlay::refresh() {
              return same_object(o, kKilnRuns[i].object);
          });
          lv_subject_set_int(&kiln_shown_[i], there ? 1 : 0);
@@ -321,19 +355,15 @@ index 4e5b1b2..ed3fb2a 100644
      }
  #endif
      std::vector<calibration::StepInfo> picked;
-@@ -232,10 +243,19 @@ void CalibrationHubOverlay::refresh() {
+@@ -243,10 +262,15 @@ void CalibrationHubOverlay::refresh() {
  #if defined(HELIX_PLATFORM_ESP32)
      // The guided run is not in the firmware: its steps drive excluded panels.
      picked.clear();
 +#endif
 +    int minutes = calibration::total_minutes(picked);
 +#if defined(HELIX_KILN_CREATOR5)
-+    // The guided run starts with the bowl and the motors there (as the first setup)
 +    if (get_printer_state().get_discovery().kiln_bowl_ready()) {
 +        minutes += kKilnFirstMinutes;
-+        for (const char* step : {"tool_offsets", "z_offset", "nozzle_xy", "motor_ripple"}) {
-+            due += history.entry(step) ? 0 : 1;
-+        }
 +    }
  #endif
      lv_subject_set_int(&banner_shown_, picked.empty() ? 0 : 1);
@@ -343,7 +373,7 @@ index 4e5b1b2..ed3fb2a 100644
      spdlog::debug("[{}] {} calibration step(s)", get_name(), steps.size());
  }
  
-@@ -256,8 +276,7 @@ void init_calibration_hub_row_handler() {
+@@ -267,8 +291,7 @@ void init_calibration_hub_row_handler() {
           [](lv_event_t* e) {
               const char* step = static_cast<const char*>(lv_event_get_user_data(e));
               for (const KilnRunTile& run : kKilnRuns) {
@@ -353,7 +383,7 @@ index 4e5b1b2..ed3fb2a 100644
                       get_kiln_run_overlay().start(run.macro, lv_tr(run.title));
                   }
               }
-@@ -265,6 +284,12 @@ void init_calibration_hub_row_handler() {
+@@ -276,6 +299,12 @@ void init_calibration_hub_row_handler() {
  #endif
          {"on_guided_calibration_clicked",
           [](lv_event_t*) {
@@ -617,6 +647,63 @@ index 71eff7b..62b950b 100644
      if (stage_ == SETUP) {
          // Direct drive or Bowden is a fact of the printer: only an unknown one is asked for it
          const std::string drive =
+diff --git a/src/ui/controls/ui_panel_advanced.cpp b/src/ui/controls/ui_panel_advanced.cpp
+index 571b086..413a36d 100644
+--- a/src/ui/controls/ui_panel_advanced.cpp
++++ b/src/ui/controls/ui_panel_advanced.cpp
+@@ -4,6 +4,7 @@
+ #include "ui_panel_advanced.h"
+ 
+ #include "ui_callback_helpers.h"
++#include "ui_kiln_run_overlay.h"
+ #include "ui_modal.h"
+ 
+ #include "printer_discovery.h"
+@@ -120,6 +121,11 @@ void AdvancedPanel::init_subjects() {
+         {"on_timelapse_setup_clicked", on_timelapse_setup_clicked},
+         {"on_advanced_shutdown_clicked", on_advanced_shutdown_clicked},
+         {"on_advanced_reboot_clicked", on_advanced_reboot_clicked},
++        {"on_nozzle_clean_run_clicked",
++         [](lv_event_t*) {
++             helix::ui::get_kiln_run_overlay().start("KILN_NOZZLE_CLEAN",
++                                                     lv_tr("Clean the nozzles"));
++         }},
+         {"on_cold_pull_row_clicked", [](lv_event_t*) { helix::ui::open_cold_pull_overlay(); }},
+     });
+ 
+diff --git a/src/ui/filament/ui_panel_filament.cpp b/src/ui/filament/ui_panel_filament.cpp
+index c12cf9e..03dfa19 100644
+--- a/src/ui/filament/ui_panel_filament.cpp
++++ b/src/ui/filament/ui_panel_filament.cpp
+@@ -10,6 +10,7 @@
+ #include "ui_event_safety.h"
+ #include "ui_guided_load_modal.h"
+ #include "ui_icon.h"
++#include "ui_kiln_run_overlay.h"
+ #include "ui_manual_pull_prompt.h"
+ #include "ui_nav.h"
+ #include "ui_overlay_temp_graph.h"
+@@ -1967,11 +1968,18 @@ void FilamentPanel::execute_extrude() {
+ 
+ void FilamentPanel::sync_clean_nozzle_shown() {
+     const auto& info = StandardMacros::instance().get(StandardMacroSlot::CleanNozzle);
+-    lv_subject_set_int(&clean_nozzle_shown_subject_,
+-                       helix::macro_button_state(info) == helix::MacroButtonState::Ready ? 1 : 0);
++    const bool macro = helix::macro_button_state(info) == helix::MacroButtonState::Ready;
++    // Kiln OS: with no wiping macro of its own the printer's guided run is the button
++    const bool guided = !macro && get_printer_state().get_discovery().has_macro("KILN_NOZZLE_CLEAN");
++    clean_nozzle_guided_ = guided;
++    lv_subject_set_int(&clean_nozzle_shown_subject_, macro || guided ? 1 : 0);
+ }
+ 
+ void FilamentPanel::handle_clean_nozzle_button() {
++    if (clean_nozzle_guided_) {
++        helix::ui::get_kiln_run_overlay().start("KILN_NOZZLE_CLEAN", lv_tr("Clean the nozzles"));
++        return;
++    }
+     helix::run_macro_button(StandardMacroSlot::CleanNozzle, api_, object_lifetime_.token(),
+                             clean_nozzle_confirmation_);
+ }
 diff --git a/src/ui/wizard/ui_wizard_calibration.cpp b/src/ui/wizard/ui_wizard_calibration.cpp
 index 64f067d..3a0e012 100644
 --- a/src/ui/wizard/ui_wizard_calibration.cpp
@@ -710,6 +797,23 @@ index 64f067d..3a0e012 100644
               complete_then([]() { helix::ui::get_calibration_run_overlay().open(); });
           }},
      });
+diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
+index edb8556..d958d70 100644
+--- a/ui_xml/advanced_panel.xml
++++ b/ui_xml/advanced_panel.xml
+@@ -55,6 +55,12 @@
+       <!-- ================================================================== -->
+       <setting_group name="group_maintenance">
+         <setting_group_header title="MAINTENANCE" icon="wrench" hide_icon="false"/>
++        <!-- Kiln OS: each nozzle heated in turn, to wipe it -->
++        <setting_action_row name="row_nozzle_clean_run"
++                            label="Clean the nozzles" icon="heater"
++                            description="Heats each nozzle in turn so you can wipe it" callback="on_nozzle_clean_run_clicked">
++          <bind_flag_if_eq subject="printer_has_nozzle_clean_run" flag="hidden" ref_value="0"/>
++        </setting_action_row>
+         <!-- Guided cold pull (#2011) -->
+         <setting_action_row name="row_cold_pull"
+                             label="Cold Pull" icon="nozzle" description="Clean a clogged nozzle, step by step">
 diff --git a/ui_xml/calibration_run_overlay.xml b/ui_xml/calibration_run_overlay.xml
 index 9a4c912..43380b4 100644
 --- a/ui_xml/calibration_run_overlay.xml

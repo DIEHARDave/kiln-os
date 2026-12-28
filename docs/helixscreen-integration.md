@@ -1411,3 +1411,16 @@ Patch 0146:
 - The sidebar's Load, which loads the slot of T0, works for that slot after it
   ran out. It is still the active slot then, and the button took it for loaded.
 - Unload in a pause stays refused. Loading another slot changes the filament.
+
+## Tutorials (implemented: HelixScreen patch 0153)
+
+The setup's question sets `/guide_level` in settings.json (`helix::guide::Level`): 0 off, 1 what is
+special about this printer, 2 a first 3D printer. A printer set up before the question has no key
+and shows nothing. The explanations are one list, `topics()` in `src/ui/tour/beginner_guide.cpp`:
+a page (its root's name), the text, the level, and what the printer must have (`PrinterFacts`:
+several toolheads, docks with the bowl, a filament system, the sensor in the nozzle, a nozzle
+cleaning run). For another printer add a fact and its topics, never a printer's name.
+
+Rules: a card never covers the E-stop or a page's Cancel (`at_top`); no print, move or command waits
+for one; "Don't explain again" ends all of them; the usual 3D printing terms stay and are explained.
+What was shown is under `/guide/seen/`. Turning the tutorials on again in Settings, Help & About starts over.

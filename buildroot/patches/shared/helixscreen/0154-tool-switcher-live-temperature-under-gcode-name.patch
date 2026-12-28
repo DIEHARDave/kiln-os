@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] tool_switcher: the temperature under a G-code-style name
+ follows the nozzle
+
+With tools named T0, T1, ... a wide tile shows the temperature as the second
+line, but took it only when the heads changed: after a tool change on a hot
+nozzle the line stayed at that value, or stayed hidden because it had been too
+wide.
+
+Upstream-Status: Pending
+---
+ src/ui/panel_widgets/tool_switcher_widget.cpp | 36 +++++++++++++++------------
+ src/ui/panel_widgets/tool_switcher_widget.h   |  3 +++
+ tests/unit/test_tool_switcher_widget.cpp      | 28 +++++++++++++++++++++
+ 3 files changed, 51 insertions(+), 16 deletions(-)
+
+diff --git a/src/ui/panel_widgets/tool_switcher_widget.cpp b/src/ui/panel_widgets/tool_switcher_widget.cpp
+index 1cf6d2b..19dcbf4 100644
+--- a/src/ui/panel_widgets/tool_switcher_widget.cpp
++++ b/src/ui/panel_widgets/tool_switcher_widget.cpp
+@@ -211,6 +211,24 @@ std::string ToolSwitcherWidget::segment_sub_text(const HeadIdentity& head,
+     return with_lane(head, temp);
+ }
+ 
++std::pair<std::string, std::string>
++ToolSwitcherWidget::segment_lines(const HeadIdentity& head, const std::string& temp) const {
++    // Full: the configured name or "Tool 1", over "T0", or over the lane
++    // a head of several holds. Short: "1" (or "T0" in Gcode style) over
++    // the temperature, shown where the segment is tall enough.
++    std::string label = short_text(head);
++    std::string sub = segment_sub_text(head, temp);
++    // A generated name in G-code style is its code already: one line says it.
++    if (label_form_ == ui::ToolLabelForm::Full) {
++        if (std::string name = name_text(head); name != label) {
++            label = std::move(name);
++        } else if (head.lane_code.empty()) {
++            sub = temp;
++        }
++    }
++    return {std::move(label), std::move(sub)};
++}
++
+ ToolSwitcherWidget::~ToolSwitcherWidget() {
+     hide_mount_picker();
+     forget_heads_listener();
+@@ -508,19 +526,7 @@ void ToolSwitcherWidget::publish_heads() {
+ 
+     for (int i = 0; i < heads; ++i) {
+         const HeadIdentity head = model.head_identity(i);
+-        // Full: the configured name or "Tool 1", over "T0", or over the lane
+-        // a head of several holds. Short: "1" (or "T0" in Gcode style) over
+-        // the temperature, shown where the segment is tall enough.
+-        std::string label = short_text(head);
+-        std::string sub = segment_sub_text(head, head_temp_text(i));
+-        // A generated name in G-code style is its code already: one line says it.
+-        if (label_form_ == ui::ToolLabelForm::Full) {
+-            if (std::string name = name_text(head); name != label) {
+-                label = std::move(name);
+-            } else if (head.lane_code.empty()) {
+-                sub = head_temp_text(i);
+-            }
+-        }
++        const auto [label, sub] = segment_lines(head, head_temp_text(i));
+         ui::copy_string_if_changed(seg_label_->at(i), label.c_str());
+         ui::copy_string_if_changed(seg_sub_->at(i), sub.c_str());
+     }
+@@ -614,9 +620,7 @@ void ToolSwitcherWidget::publish_head_temp(int i) {
+ 
+     const std::string temp = head_temp_text(i);
+     const HeadIdentity head = model.head_identity(i);
+-    if (label_form_ == ui::ToolLabelForm::Short) {
+-        ui::copy_string_if_changed(seg_sub_->at(i), segment_sub_text(head, temp).c_str());
+-    }
++    ui::copy_string_if_changed(seg_sub_->at(i), segment_lines(head, temp).second.c_str());
+ 
+     const std::vector<int> order = tool_switcher_detail_order(heads, active);
+     const int rows = static_cast<int>(std::min(order.size(), detail_text_->size()));
+diff --git a/src/ui/panel_widgets/tool_switcher_widget.h b/src/ui/panel_widgets/tool_switcher_widget.h
+index 1f466e8..ba0f162 100644
+--- a/src/ui/panel_widgets/tool_switcher_widget.h
++++ b/src/ui/panel_widgets/tool_switcher_widget.h
+@@ -182,6 +182,9 @@ class ToolSwitcherWidget : public PanelWidget {
+     /// A segment's second line under @p head's own: in Full the lane it holds
+     /// or the G-code name, in Short the lane and @p temp.
+     std::string segment_sub_text(const HeadIdentity& head, const std::string& temp) const;
++    /// A segment's two lines: its label, and what stands under it.
++    std::pair<std::string, std::string> segment_lines(const HeadIdentity& head,
++                                                      const std::string& temp) const;
+     void on_active_tool_changed(int tool_index);
+ 
+     /**
+diff --git a/tests/unit/test_tool_switcher_widget.cpp b/tests/unit/test_tool_switcher_widget.cpp
+index 3ed71b0..f50fe2e 100644
+--- a/tests/unit/test_tool_switcher_widget.cpp
++++ b/tests/unit/test_tool_switcher_widget.cpp
+@@ -1583,6 +1583,34 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     CHECK(gcode.second != "T0");
+ }
+ 
++TEST_CASE_METHOD(LVGLUITestFixture,
++                 "tool_switcher: the temperature under a G-code-style name follows the nozzle",
++                 "[tool_switcher][tool_style]") {
++    using helix::ui::ToolNumberStyleSetting;
++    auto& settings = helix::SettingsManager::instance();
++    settings.init_subjects();
++    settings.set_tool_number_style_setting(ToolNumberStyleSetting::Gcode);
++    {
++        ToolChangerRig rig(4);
++        state().temperature_state().init_extruders(
++            {"extruder", "extruder1", "extruder2", "extruder3"});
++        process_lvgl(30);
++        PanelWidgetHarness<ToolSwitcherWidget> h(test_screen(), "tool_switcher", state());
++        process_lvgl(30);
++        resize_content(h, 600, 60);
++        const auto sub = [&](double celsius) {
++            state().update_from_status(
++                nlohmann::json{{"extruder", {{"temperature", celsius}}}});
++            process_lvgl(30);
++            return std::string(
++                lv_subject_get_string(lv_xml_get_subject(nullptr, "tool_switcher_seg_0_sub")));
++        };
++        CHECK(sub(170.0).find("170") != std::string::npos);
++        CHECK(sub(25.0).find("25") != std::string::npos);
++    }
++    settings.set_tool_number_style_setting(ToolNumberStyleSetting::Auto);
++}
++
+ // Every span the tile allows draws whole words
+ 
+ namespace {

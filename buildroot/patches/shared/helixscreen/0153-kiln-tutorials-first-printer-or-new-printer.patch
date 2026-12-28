@@ -1,0 +1,2012 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] kiln: tutorials for a first 3D printer or a new one, off for
+ everyone else
+
+The setup asks once how much the screen should explain. "This is my first 3D
+printer": a page explains itself the first time it opens, Home carries a card
+to the first print's checklist until that print is done, a print start asks
+whether the build plate is empty, and the Preferences page is left out. "I
+know 3D printing, but not this printer": only what is special about this one
+(toolheads and docks, the alignment bowl, the sensor in the nozzle, several
+spools on one nozzle), chosen by what the printer has, not by its name. "No
+tutorials": nothing, the Welcome Tour included; that is also the default of a
+printer set up before the question.
+
+The explanations never block: the E-stop and Cancel stay free, and no print,
+move or command waits for them. "Don't explain again" ends all of it; Settings
+> Help & About has the switch and the whole list to read again.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/beginner_guide.h                          | 165 ++++++++
+ include/print_start_checks.h                      |   2 +
+ include/printer_capabilities_state.h              |   1 +
+ include/printer_discovery.h                       |  10 +
+ include/system_settings_manager.h                 |  19 +
+ include/ui_calibration_hub_overlay.h              |   2 +
+ include/ui_settings_system.h                      |   1 +
+ include/ui_wizard_experience.h                    |  39 ++
+ include/ui_wizard_preferences.h                   |   4 +
+ include/wizard_step.h                             |   3 +-
+ src/application/application_startup.cpp           |   3 +
+ src/printer/print_start_checks.cpp                |  15 +
+ src/printer/printer_capabilities_state.cpp        |   2 +
+ src/printer/printer_discovery_parse.cpp           |  12 +
+ src/settings/system_settings_manager.cpp          |   3 +
+ src/settings/wizard_step.cpp                      |   2 +
+ src/ui/calibration/ui_calibration_hub_overlay.cpp |  15 +-
+ src/ui/print/ui_print_start_controller.cpp        |   2 +
+ src/ui/settings/ui_settings_help.cpp              |   8 +
+ src/ui/settings/ui_settings_system.cpp            |  14 +
+ src/ui/tour/beginner_guide.cpp                    | 458 ++++++++++++++++++++++
+ src/ui/tour/first_run_tour.cpp                    |   7 +
+ src/ui/wizard/ui_wizard_experience.cpp            |  63 +++
+ src/ui/wizard/ui_wizard_preferences.cpp           |   5 +
+ src/ui/wizard/wizard_step_registry.cpp            |   2 +
+ tests/unit/test_android_platform.cpp              |  26 +-
+ tests/unit/test_beginner_guide.cpp                | 107 +++++
+ tests/unit/test_print_start_gates.cpp             |   5 +-
+ tests/unit/test_wizard_appearance.cpp             |   2 +-
+ tests/unit/test_wizard_step_logic.cpp             |  30 +-
+ translations/en.yml                               |  55 +++
+ translations/ru.yml                               |  55 +++
+ ui_xml/app_layout.xml                             |   1 +
+ ui_xml/components/guide_home_card.xml             |  21 +
+ ui_xml/components/guide_step_row.xml              |  39 ++
+ ui_xml/components/guide_word_row.xml              |  16 +
+ ui_xml/first_print_overlay.xml                    |  31 ++
+ ui_xml/guide_tip_card.xml                         |  29 ++
+ ui_xml/guide_words_overlay.xml                    |  12 +
+ ui_xml/settings_help_overlay.xml                  |  10 +
+ ui_xml/wizard_experience.xml                      |  83 ++++
+ 41 files changed, 1348 insertions(+), 31 deletions(-)
+
+diff --git a/include/beginner_guide.h b/include/beginner_guide.h
+new file mode 100644
+index 0000000..a59043c
+--- /dev/null
++++ b/include/beginner_guide.h
+@@ -0,0 +1,165 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++// Kiln OS: the tutorials. The setup asks once how much to explain (Level). A
++// page then explains itself the first time it opens, and Home carries a card:
++// to the first print's checklist for a beginner, to what is different about
++// this printer for someone who only doesn't know this one. A beginner's print
++// start also asks whether the build plate is empty. Off (the default), nothing
++// of it ever appears and nothing here runs. It only ever shows things: no
++// print, move or command waits for it, apart from that one question on this
++// screen.
++
++#include "core/observer_guard.h"
++#include "core/subject.h"
++#include "core/timer_guard.h"
++#include "lvgl/lvgl.h"
++#include "overlay_base.h"
++#include "subject_managed_panel.h"
++
++#include <string>
++#include <vector>
++
++namespace helix::guide {
++
++/// How much to explain. Stored as its number.
++enum class Level {
++    Off = 0,
++    ThisPrinter = 1, ///< Knows 3D printing, not this printer
++    Beginner = 2,    ///< A first 3D printer: everything
++};
++
++/// What the explanations depend on. What the printer has, never its name.
++struct PrinterFacts {
++    bool several_tools = false;    ///< Toolheads T0, T1, ...
++    bool docks = false;            ///< Kiln's tool docks with the alignment bowl
++    bool filament_system = false;  ///< Several spools feed one nozzle
++    bool nozzle_clean_run = false; ///< Heats each nozzle in turn to wipe it
++    bool sensor_in_nozzle = false; ///< The hotend's thermistor comes out with the nozzle
++};
++[[nodiscard]] PrinterFacts printer_facts();
++
++/// One explanation: shown the first time its page opens, and listed under
++/// Settings > Help & About > This printer and 3D printing words.
++struct Topic {
++    const char* id;    ///< Its key in settings.json
++    const char* page;  ///< The page's root name; a main panel's is panel_page()'s
++    const char* title; ///< The usual 3D printing term, untranslated
++    const char* body;
++    /// The least that shows it: ThisPrinter for what is special about a printer
++    Level level = Level::Beginner;
++    bool (*applies)(const PrinterFacts&) = nullptr; ///< nullptr: on any printer
++    /// The page's E-stop or Cancel is at the bottom, where the card would be
++    bool at_top = false;
++};
++
++[[nodiscard]] const std::vector<Topic>& topics();
++/// The explanations @p page has on this printer at @p level, in order.
++[[nodiscard]] std::vector<const Topic*> topics_for(const std::string& page, Level level,
++                                                   const PrinterFacts& has);
++
++/// What decides whether Home shows the card.
++struct CardFacts {
++    bool on = false;
++    bool closed = false;
++    bool first_print_done = false;
++    bool on_home = false;
++    bool printing = false;
++    bool setup_running = false;
++};
++[[nodiscard]] bool card_shown(const CardFacts& f);
++
++class BeginnerGuide {
++  public:
++    static BeginnerGuide& instance();
++
++    /// Publish the subjects app_layout binds and follow the setting. Before the
++    /// app layout is built, after SystemSettingsManager::init_subjects().
++    void init();
++    void shutdown();
++
++    [[nodiscard]] static Level level();
++    [[nodiscard]] static bool on() {
++        return level() != Level::Off;
++    }
++    [[nodiscard]] static bool beginner() {
++        return level() == Level::Beginner;
++    }
++    /// The setup's question was answered (or the setting was ever touched).
++    [[nodiscard]] static bool answered();
++    /// Answered "no tutorials": the Welcome Tour stays away as well.
++    [[nodiscard]] static bool declined() {
++        return answered() && !on();
++    }
++    /// Any level but Off starts over: its explanations and the card come back.
++    void set_level(Level level);
++
++    void open_card();
++    void close_card();
++    /// Refresh the checklist's marks (calibrated, filament loaded).
++    void refresh_steps();
++
++  private:
++    BeginnerGuide() = default;
++    void follow(Level level);
++    void tick();
++    void show_tip(const Topic& topic);
++    void hide_tip();
++    void mark_seen();
++    [[nodiscard]] static std::string current_page();
++
++    static void on_tip_ok(lv_event_t* e);
++    static void on_tip_stop(lv_event_t* e);
++
++    bool inited_ = false;
++    bool print_seen_ = false; ///< A print ran since the start of this session
++    std::string page_;        ///< The page the last tick saw
++    std::string tip_id_;      ///< The topic on screen, empty: none
++    std::string tip_page_;    ///< The page it belongs to
++    uint32_t tip_since_ = 0;
++    lv_obj_t* tip_ = nullptr;
++
++    SubjectManager subjects_;
++    helix::Subject card_shown_{};
++    helix::Subject card_text_{};
++    helix::Subject calibrated_{};
++    helix::Subject loaded_{};
++    helix::Subject never_{}; ///< A step without a mark of its own: always 0
++    helix::Subject tip_title_{};
++    helix::Subject tip_body_{};
++    char card_text_buf_[128] = {};
++    char tip_title_buf_[96] = {};
++    char tip_body_buf_[640] = {};
++    ui::LvglTimerGuard timer_;
++    ObserverGuard setting_observer_;
++};
++
++/// The first print's checklist, opened from the home card.
++class FirstPrintOverlay : public OverlayBase {
++  public:
++    const char* get_name() const override {
++        return "Your first print";
++    }
++    const char* xml_component() const override {
++        return "first_print_overlay";
++    }
++    void register_callbacks() override;
++    void before_show() override;
++    void on_activate() override;
++};
++FirstPrintOverlay& get_first_print_overlay();
++
++/// Every explanation in one list, this printer's first; for anyone, at any time.
++class WordsOverlay : public OverlayBase {
++  public:
++    const char* get_name() const override {
++        return "This printer and 3D printing words";
++    }
++    const char* xml_component() const override {
++        return "guide_words_overlay";
++    }
++    void before_show() override;
++};
++WordsOverlay& get_words_overlay();
++
++} // namespace helix::guide
+diff --git a/include/print_start_checks.h b/include/print_start_checks.h
+index 9b91571..4dce8ad 100644
+--- a/include/print_start_checks.h
++++ b/include/print_start_checks.h
+@@ -196,6 +196,8 @@ struct PrintStartContext {
+     /// The last sweep's bands of speed to avoid, every motor; empty without one.
+     std::vector<calibration::ripple::RippleBand> ripple_bands;
+     std::optional<float> outer_wall_speed_mm_s; ///< from the footer; unset when unknown
++    /// Kiln OS: beginner mode asks whether the last print is off the plate.
++    bool ask_plate_empty = false;
+     // timelapse (pre-print option, moonraker-timelapse mode, the file scan)
+     /// The plugin records this print: its pre-print option is on.
+     bool timelapse_on = false;
+diff --git a/include/printer_capabilities_state.h b/include/printer_capabilities_state.h
+index 5fa6d19..428a46a 100644
+--- a/include/printer_capabilities_state.h
++++ b/include/printer_capabilities_state.h
+@@ -40,6 +40,7 @@ enum class Capability : uint8_t {
+     SupportsBeltCompare,    ///< corexy/limited_corexy: the two diagonals are the two belt paths
+     BedMoves,               ///< 0 = gantry moves on Z, 1 = bed moves on Z
+     IsEnclosed,             ///< enclosure, after the user override
++    HasNozzleCleanRun,      ///< Kiln: a guided run that heats each nozzle to wipe it
+     CanBedDry,              ///< drying on the heated bed is offered: heated bed, enclosed, enough Z
+     HasChamberSensor,       ///< chamber temperature sensor
+     HasChamberHeater,       ///< active chamber heater
+diff --git a/include/printer_discovery.h b/include/printer_discovery.h
+index e278468..8f14659 100644
+--- a/include/printer_discovery.h
++++ b/include/printer_discovery.h
+@@ -871,11 +871,15 @@ class PrinterDiscovery {
+         return z_position_endstop_;
+     }
+ 
++    /// What Kiln's own sections in the config have switched on
++    void parse_kiln_features(const nlohmann::json& settings);
++
+     /// Record the calibration results the config already holds
+     /// (calibration::results_in_config).
+     void parse_calibration_in_config(const nlohmann::json& settings) {
+         calibration_in_config_ = calibration::results_in_config(settings);
+         heater_controls_in_config_ = calibration::heater_controls_in_config(settings);
++        parse_kiln_features(settings);
+     }
+ 
+     /// Step id to the result its config holds; empty before discovery.
+@@ -883,6 +887,11 @@ class PrinterDiscovery {
+         return calibration_in_config_;
+     }
+ 
++    /// Taking a nozzle out takes the hotend's thermistor out.
++    [[nodiscard]] bool kiln_sensor_in_nozzle() const {
++        return kiln_sensor_in_nozzle_;
++    }
++
+     /// Heater name to the tuned control its config runs; empty before discovery.
+     [[nodiscard]] const calibration::HeaterControls& heater_controls_in_config() const {
+         return heater_controls_in_config_;
+@@ -1348,6 +1357,7 @@ class PrinterDiscovery {
+     std::optional<ProbeXYOffset> probe_xy_offset_;          ///< Z probe x_offset/y_offset
+     calibration::ConfigResults calibration_in_config_;      ///< From configfile.settings
+     calibration::HeaterControls heater_controls_in_config_; ///< From configfile.settings
++    bool kiln_sensor_in_nozzle_ = false;                    ///< From configfile.settings
+     std::optional<double> z_position_endstop_;              ///< stepper_z position_endstop (mm)
+     bool firmware_runs_start_macro_before_file_ = false;    ///< start_macro_injection.h
+     int chamber_fan_resting_deci_ = 0; ///< Cooling fan's configured resting/off target
+diff --git a/include/system_settings_manager.h b/include/system_settings_manager.h
+index 8492368..f5ac1d0 100644
+--- a/include/system_settings_manager.h
++++ b/include/system_settings_manager.h
+@@ -146,6 +146,19 @@ class SystemSettingsManager {
+         settings_.set(Key::AdvancedSettings, enabled);
+     }
+ 
++    // TUTORIALS (Kiln OS): helix::guide::Level; set it through BeginnerGuide::set_level()
++
++    int get_guide_level() const {
++        return settings_.get(Key::GuideLevel);
++    }
++    void set_guide_level(int level) {
++        settings_.set(Key::GuideLevel, level);
++    }
++    /// Someone chose: the setup's question or the switch in Settings
++    bool guide_level_stored() const {
++        return settings_.stored(Key::GuideLevel);
++    }
++
+     // WIFI SETTINGS
+ 
+     /**
+@@ -262,6 +275,11 @@ class SystemSettingsManager {
+         return settings_.subject(Key::AdvancedSettings);
+     }
+ 
++    /** @brief Tutorials subject (integer: helix::guide::Level) */
++    lv_subject_t* subject_guide_level() {
++        return settings_.subject(Key::GuideLevel);
++    }
++
+     /** @brief Log level subject (integer: 0=Warn, 1=Info, 2=Debug, 3=Trace) */
+     lv_subject_t* subject_log_level() {
+         return &log_level_subject_;
+@@ -277,6 +295,7 @@ class SystemSettingsManager {
+         WifiEnabled,
+         AutoUpdateMode,
+         AdvancedSettings,
++        GuideLevel,
+         COUNT
+     };
+ 
+diff --git a/include/ui_calibration_hub_overlay.h b/include/ui_calibration_hub_overlay.h
+index 8837cd2..436f16a 100644
+--- a/include/ui_calibration_hub_overlay.h
++++ b/include/ui_calibration_hub_overlay.h
+@@ -87,6 +87,8 @@ class CalibrationHubOverlay : public OverlayBase {
+ [[nodiscard]] std::string guided_banner_text(int due, int minutes);
+ 
+ CalibrationHubOverlay& get_calibration_hub_overlay();
++/// Steps of the guided run that never ran on this printer
++[[nodiscard]] int calibration_steps_due();
+ 
+ /// Registers the Advanced panel's Calibration row callback. Startup, before XML.
+ void init_calibration_hub_row_handler();
+diff --git a/include/ui_settings_system.h b/include/ui_settings_system.h
+index 91efbbc..5efd7c1 100644
+--- a/include/ui_settings_system.h
++++ b/include/ui_settings_system.h
+@@ -61,6 +61,7 @@ class SystemSettingsOverlay : public OverlayBase {
+ 
+   private:
+     void handle_restart_helix_clicked();
++    void restart_helix();
+     void handle_factory_reset_clicked();
+     void perform_factory_reset();
+     void handle_restore_stock_screen_clicked();
+diff --git a/include/ui_wizard_experience.h b/include/ui_wizard_experience.h
+new file mode 100644
+index 0000000..65d93b9
+--- /dev/null
++++ b/include/ui_wizard_experience.h
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++#include "core/subject.h"
++#include "lvgl/lvgl.h"
++#include "subject_managed_panel.h"
++#include "wizard_step.h"
++
++namespace helix::wizard {
++
++/// Kiln OS: "How much should the screen explain?", the one question the tutorials
++/// ask (beginner_guide.h). Tapping an answer saves it and goes on.
++class WizardExperienceStep : public Step {
++  public:
++    StepId id() const override {
++        return StepId::Experience;
++    }
++    const char* component_name() const override {
++        return "wizard_experience";
++    }
++    const char* log_name() const override {
++        return "WizardExperience";
++    }
++    bool should_skip(const StepContext& ctx) const override {
++        return ctx.is_subsequent_printer;
++    }
++    void init_subjects() override;
++    void register_callbacks() override;
++    lv_obj_t* create(lv_obj_t* parent) override;
++    void cleanup() override {}
++
++  private:
++    SubjectManager subjects_;
++    helix::Subject choice_{}; ///< The answer so far, -1: none
++};
++
++WizardExperienceStep* get_wizard_experience_step();
++
++} // namespace helix::wizard
+diff --git a/include/ui_wizard_preferences.h b/include/ui_wizard_preferences.h
+index 0d3b3c1..faff4e7 100644
+--- a/include/ui_wizard_preferences.h
++++ b/include/ui_wizard_preferences.h
+@@ -37,6 +37,10 @@ class WizardPreferencesStep : public Step {
+         return "WizardPreferences";
+     }
+ 
++    /// Kiln OS: nothing here means anything on a first 3D printer yet, and the
++    /// defaults suit it.
++    bool should_skip(const StepContext& ctx) const override;
++
+     WizardPreferencesStep() = default;
+     WizardPreferencesStep(const WizardPreferencesStep&) = delete;
+     WizardPreferencesStep& operator=(const WizardPreferencesStep&) = delete;
+diff --git a/include/wizard_step.h b/include/wizard_step.h
+index 63cd4b8..ff141e3 100644
+--- a/include/wizard_step.h
++++ b/include/wizard_step.h
+@@ -17,6 +17,7 @@ namespace helix::wizard {
+ enum class StepId {
+     TouchCalibration = 0,
+     Language,
++    Experience, ///< Kiln OS: beginner mode's one question
+     Appearance,
+     ScreenPower,
+     Wifi,
+@@ -32,7 +33,7 @@ enum class StepId {
+     Telemetry,
+     Calibration,
+ };
+-inline constexpr int STEP_COUNT = 16;
++inline constexpr int STEP_COUNT = 17;
+ 
+ // Plain data needed to decide skips — no LVGL, constructible in tests.
+ struct StepContext {
+diff --git a/src/application/application_startup.cpp b/src/application/application_startup.cpp
+index 239a9af..7c0e503 100644
+--- a/src/application/application_startup.cpp
++++ b/src/application/application_startup.cpp
+@@ -24,6 +24,7 @@
+ #include "app_globals.h"
+ #include "application.h"
+ #include "audio_settings_manager.h"
++#include "beginner_guide.h"
+ #include "cjk_filename_glyphs.h"
+ #include "config.h"
+ #include "core/data_root_resolver.h"
+@@ -331,6 +332,8 @@ void Application::init_process_services() {
+     // /upgrade_nudge/intensity setting defaults to 'off'; flipped to
+     // 'aggressive' for the 1.0 rollout (no code change needed).
+     m_upgrade_banner.init();
++    // Kiln OS: the home card of beginner mode binds its subjects
++    helix::guide::BeginnerGuide::instance().init();
+ 
+     // Initialize CrashReporter (independent of telemetry)
+     // Write mock crash file first if --mock-crash flag is set (requires --test)
+diff --git a/src/printer/print_start_checks.cpp b/src/printer/print_start_checks.cpp
+index 71d26ef..857d33e 100644
+--- a/src/printer/print_start_checks.cpp
++++ b/src/printer/print_start_checks.cpp
+@@ -571,6 +571,19 @@ CheckResult gate_door_open(const PrintStartContext& ctx) {
+                     alerts::Alert::DoorOpenBeforePrint);
+ }
+ 
++/// Kiln OS, beginner mode only
++CheckResult gate_plate_empty(const PrintStartContext& ctx) {
++    if (!ctx.ask_plate_empty) {
++        return pass_result();
++    }
++    CheckResult r = warn_result(
++        lv_tr("Is the build plate empty?"),
++        lv_tr("Take off the last print and anything else on the plate. The nozzle would hit it."),
++        lv_tr("It's empty, print"));
++    r.severity = GateSeverity::Info;
++    return r;
++}
++
+ CheckResult gate_timelapse_frames(const PrintStartContext& ctx) {
+     if (!ctx.timelapse_on || !ctx.timelapse_layer_mode ||
+         ctx.timelapse_frames != timelapse::FrameCalls::Missing) {
+@@ -1194,6 +1207,8 @@ const std::vector<PrintStartGate>& default_print_start_gates() {
+         {"outer_wall_speed", gate_outer_wall_speed},
+         // Last: a timelapse only costs the video.
+         {"timelapse_frames", gate_timelapse_frames},
++        // Kiln OS: right before the printer moves
++        {"plate_empty", gate_plate_empty},
+     };
+     return gates;
+ }
+diff --git a/src/printer/printer_capabilities_state.cpp b/src/printer/printer_capabilities_state.cpp
+index b7bff62..4691e2c 100644
+--- a/src/printer/printer_capabilities_state.cpp
++++ b/src/printer/printer_capabilities_state.cpp
+@@ -56,6 +56,7 @@ constexpr CapabilityDef kCapabilityDefs[] = {
+     {Capability::SupportsBeltCompare, "printer_supports_belt_compare", 0},
+     {Capability::BedMoves, "printer_bed_moves", 0},
+     {Capability::IsEnclosed, "printer_is_enclosed", 0},
++    {Capability::HasNozzleCleanRun, "printer_has_nozzle_clean_run", 0},
+     {Capability::CanBedDry, "printer_can_bed_dry", 0},
+     {Capability::HasChamberSensor, "printer_has_chamber_sensor", 0},
+     {Capability::HasChamberHeater, "printer_has_chamber_heater", 0},
+@@ -225,6 +226,7 @@ void PrinterCapabilitiesState::set_hardware(const PrinterDiscovery& hardware,
+     set_capability(Capability::HasBedMesh, overrides.has_bed_mesh() ? 1 : 0);
+     set_capability(Capability::HasNozzleClean, overrides.has_nozzle_clean() ? 1 : 0);
+     set_capability(Capability::HasHeatSoak, overrides.has_heat_soak() ? 1 : 0);
++    set_capability(Capability::HasNozzleCleanRun, hardware.has_macro("KILN_NOZZLE_CLEAN") ? 1 : 0);
+     set_led(hardware, overrides);
+ 
+     // Hardware capabilities (no user override support yet - set directly from detection)
+diff --git a/src/printer/printer_discovery_parse.cpp b/src/printer/printer_discovery_parse.cpp
+index b3b2167..bdb8631 100644
+--- a/src/printer/printer_discovery_parse.cpp
++++ b/src/printer/printer_discovery_parse.cpp
+@@ -1028,6 +1028,18 @@ bool PrinterDiscovery::parse_build_volume(const nlohmann::json& settings) {
+     return true;
+ }
+ 
++void PrinterDiscovery::parse_kiln_features(const nlohmann::json& settings) {
++    const auto on = [&settings](const char* section, const char* key) {
++        const auto s = settings.find(section);
++        if (s == settings.end() || !s->is_object()) {
++            return false;
++        }
++        const auto value = s->find(key);
++        return value != s->end() && value->is_boolean() && value->get<bool>();
++    };
++    kiln_sensor_in_nozzle_ = on("creator5_temp_guard", "sensor_in_nozzle");
++}
++
+ std::optional<double> PrinterDiscovery::read_z_position_endstop(const nlohmann::json& settings) {
+     if (!settings.is_object()) {
+         return std::nullopt;
+diff --git a/src/settings/system_settings_manager.cpp b/src/settings/system_settings_manager.cpp
+index 7829102..1381201 100644
+--- a/src/settings/system_settings_manager.cpp
++++ b/src/settings/system_settings_manager.cpp
+@@ -72,6 +72,9 @@ static constexpr settings::PersistedSetting kSystemSettings[] = {
+     // from before the setting keeps every row; the first-install seed and a
+     // factory reset store it off.
+     {"settings_advanced", "/advanced_settings", Scope::Global, true, 1, 0, 1, "advanced_settings"},
++    // Kiln OS: helix::guide::Level (beginner_guide.h). Stored once the setup's
++    // question is answered; a printer from before the question has it off.
++    {"settings_guide_level", "/guide_level", Scope::Global, false, 0, 0, 2, "guide_level"},
+ };
+ 
+ SystemSettingsManager& SystemSettingsManager::instance() {
+diff --git a/src/settings/wizard_step.cpp b/src/settings/wizard_step.cpp
+index e12a5ed..12050f2 100644
+--- a/src/settings/wizard_step.cpp
++++ b/src/settings/wizard_step.cpp
+@@ -11,6 +11,8 @@ const char* to_string(StepId id) {
+         return "TouchCalibration";
+     case StepId::Language:
+         return "Language";
++    case StepId::Experience:
++        return "Experience";
+     case StepId::Appearance:
+         return "Appearance";
+     case StepId::ScreenPower:
+diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
+index ca097a6..7e0eddd 100644
+--- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
++++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
+@@ -92,6 +92,18 @@ std::string guided_banner_text(int due, int minutes) {
+     return fmt::format(lv_tr("Nothing due · about {} min"), minutes);
+ }
+ 
++int calibration_steps_due() {
++    const auto& history = calibration::CalibrationHistory::instance();
++    int due = 0;
++    for (const auto& s :
++         calibration::guided_run_steps(calibration::current_printer_steps(get_printer_state()))) {
++        if (calibration::picked_by_default(s)) {
++            due += history.entry(s.id) ? 0 : 1;
++        }
++    }
++    return due;
++}
++
+ CalibrationHubOverlay& get_calibration_hub_overlay() {
+     return helix::lazy_global<CalibrationHubOverlay>("CalibrationHubOverlay");
+ }
+@@ -163,11 +175,10 @@ void CalibrationHubOverlay::refresh() {
+         lv_subject_set_string(&status_[i], status.text.c_str());
+     }
+     std::vector<calibration::StepInfo> picked;
+-    int due = 0;
++    const int due = calibration_steps_due();
+     for (const auto& s : calibration::guided_run_steps(steps)) {
+         if (calibration::picked_by_default(s)) {
+             picked.push_back(s);
+-            due += history.entry(s.id) ? 0 : 1;
+         }
+     }
+ #if defined(HELIX_PLATFORM_ESP32)
+diff --git a/src/ui/print/ui_print_start_controller.cpp b/src/ui/print/ui_print_start_controller.cpp
+index 35cd1ec..59310a3 100644
+--- a/src/ui/print/ui_print_start_controller.cpp
++++ b/src/ui/print/ui_print_start_controller.cpp
+@@ -25,6 +25,7 @@
+ #include "ams_state.h"
+ #include "app_constants.h"
+ #include "app_globals.h"
++#include "beginner_guide.h"
+ #include "config.h"
+ #include "core/data_root_resolver.h"
+ #include "core/file_io.h"
+@@ -1129,6 +1130,7 @@ helix::PrintStartContext PrintStartController::gather_print_start_context() cons
+     auto& inputs = helix::sensors::InputSensorManager::instance();
+     ctx.door_check_enabled = inputs.door_check_enabled();
+     ctx.open_doors = inputs.open_doors();
++    ctx.ask_plate_empty = helix::guide::BeginnerGuide::beginner();
+     return ctx;
+ }
+ 
+diff --git a/src/ui/settings/ui_settings_help.cpp b/src/ui/settings/ui_settings_help.cpp
+index 8e12fd9..1bc08c1 100644
+--- a/src/ui/settings/ui_settings_help.cpp
++++ b/src/ui/settings/ui_settings_help.cpp
+@@ -15,6 +15,7 @@
+ #include "ui_next_tick.h"
+ #include "ui_settings_about.h"
+ 
++#include "beginner_guide.h"
+ #include "first_run_tour.h"
+ #include "helix_version.h"
+ #include "lvgl.h"
+@@ -37,6 +38,13 @@ void HelpSettingsOverlay::register_callbacks() {
+              // and only touches the immortal FirstRunTour function-local static.
+              helix::ui::run_next_tick([]() { helix::tour::FirstRunTour::instance().start(); });
+          }},
++        {"on_guide_level_changed",
++         [](lv_event_t* e) {
++             helix::guide::BeginnerGuide::instance().set_level(
++                 static_cast<helix::guide::Level>(helix::ui::event_selected(e)));
++         }},
++        {"on_guide_words_clicked",
++         [](lv_event_t*) { helix::guide::get_words_overlay().show(lv_screen_active()); }},
+         {"on_debug_bundle_clicked",
+          [](lv_event_t*) {
+              spdlog::info("[HelpSettingsOverlay] Upload Debug Bundle clicked");
+diff --git a/src/ui/settings/ui_settings_system.cpp b/src/ui/settings/ui_settings_system.cpp
+index 3286b5e..051a6e9 100644
+--- a/src/ui/settings/ui_settings_system.cpp
++++ b/src/ui/settings/ui_settings_system.cpp
+@@ -28,6 +28,7 @@
+ #include "ui_utils.h"
+ 
+ #include "app_globals.h"
++#include "beginner_guide.h"
+ #include "config.h"
+ #include "core/update_queue.h"
+ #include "lvgl.h"
+@@ -178,6 +179,19 @@ void SystemSettingsOverlay::open_performance() {
+ }
+ 
+ void SystemSettingsOverlay::handle_restart_helix_clicked() {
++    // Kiln OS: a newcomer doesn't know what goes away; everyone else keeps one tap
++    if (helix::guide::BeginnerGuide::beginner()) {
++        helix::ui::modal_confirm(
++            lv_tr("Restart the screen?"),
++            lv_tr("The screen goes dark for a moment. The printer and a running print go on."),
++            ModalSeverity::Info, lv_tr("Restart"),
++            []() { get_system_settings_overlay().restart_helix(); });
++        return;
++    }
++    restart_helix();
++}
++
++void SystemSettingsOverlay::restart_helix() {
+     spdlog::info("[{}] Restart HelixScreen requested", get_name());
+     ToastManager::instance().show(ToastSeverity::INFO, lv_tr("Restarting HelixScreen..."), 1500);
+ 
+diff --git a/src/ui/tour/beginner_guide.cpp b/src/ui/tour/beginner_guide.cpp
+new file mode 100644
+index 0000000..aa2e668
+--- /dev/null
++++ b/src/ui/tour/beginner_guide.cpp
+@@ -0,0 +1,458 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "beginner_guide.h"
++
++#include "ui_calibration_hub_overlay.h"
++#include "ui_callback_helpers.h"
++#include "ui_keyboard_manager.h"
++#include "ui_modal.h"
++#include "ui_nav_manager.h"
++#include "ui_next_tick.h"
++#include "ui_toast_manager.h"
++
++#include "ams_state.h"
++#include "app_globals.h"
++#include "config.h"
++#include "core/observer_factory.h"
++#include "core/static_panel_registry.h"
++#include "filament_sensor_manager.h"
++#include "first_run_tour.h"
++#include "printer_discovery.h"
++#include "printer_print_state.h"
++#include "printer_state.h"
++#include "system_settings_manager.h"
++#include "tool_state.h"
++#include "translation_loader.h"
++
++#include <spdlog/spdlog.h>
++
++#include <cstring>
++
++namespace helix::guide {
++
++namespace {
++constexpr const char* kSeen = "/guide/seen/";
++constexpr const char* kCardClosed = "/guide/card_closed";
++constexpr const char* kFirstPrintDone = "/guide/first_print_done";
++constexpr uint32_t kTickMs = 500;
++/// An explanation this long on screen was read, however it went away.
++constexpr uint32_t kReadMs = 5000;
++
++bool flag(const std::string& key) {
++    auto* config = Config::get_instance();
++    return config && config->get<bool>(key, false);
++}
++void set_flag(const std::string& key, bool value) {
++    if (auto* config = Config::get_instance()) {
++        config->set<bool>(key, value);
++        config->save();
++    }
++}
++
++/// A main panel's page name; the overlays use their root's name.
++const char* panel_page(PanelId id) {
++    switch (id) {
++    case PanelId::Home:
++        return "home";
++    case PanelId::PrintSelect:
++        return "print_select";
++    case PanelId::Controls:
++        return "controls";
++    case PanelId::Filament:
++        return "filament";
++    case PanelId::Advanced:
++        return "advanced";
++    default:
++        return "";
++    }
++}
++} // namespace
++
++const std::vector<Topic>& topics() {
++    static const std::vector<Topic> list = {
++        {"home_all", "controls", TR_NOOP("Home All"),
++         TR_NOOP("The printer finds its zero point by moving each axis to its end. Do this after "
++                 "switching it on, before you move anything by hand. Keep your hands out of the "
++                 "printer while it moves.")},
++        {"tools", "filament", TR_NOOP("T0, T1, T2, T3"),
++         TR_NOOP("This printer has several toolheads, counted from 0: T0 is the first. Each one "
++                 "holds its own filament. Your slicer uses the same names, so load the color where "
++                 "the print expects it."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.several_tools; }},
++        {"dock_unload", "filament", TR_NOOP("Unload"),
++         TR_NOOP("The motor that moves the filament sits on the carriage, so it only pulls the "
++                 "filament out of the toolhead. Pull the rest out of the tube by hand."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.docks; }},
++        {"filament_system", "filament", TR_NOOP("Several spools, one nozzle"),
++         TR_NOOP("For another color the printer pulls one filament back, feeds the next and "
++                 "flushes out what is left of the old color. Every change takes time and leaves "
++                 "some waste, so a print with few color changes is quicker."),
++         Level::ThisPrinter,
++         [](const PrinterFacts& has) { return has.filament_system && !has.several_tools; }},
++        {"load", "filament", TR_NOOP("Load and unload"),
++         TR_NOOP("Load heats the nozzle and pushes new filament in until plastic comes out. Unload "
++                 "pulls it back out. Pick the material first: each one needs its own temperature."),
++         Level::Beginner, [](const PrinterFacts& has) { return !has.several_tools; }},
++        {"clean_run", "advanced", TR_NOOP("Cleaning the nozzles"),
++         TR_NOOP("Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here "
++                 "and on the Filament page, heats one after the other so you can wipe it. For a "
++                 "clog inside, use Cold Pull."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.nozzle_clean_run; },
++         /*at_top=*/true},
++        {"docks", "controls", TR_NOOP("Toolheads and docks"),
++         TR_NOOP("The carriage carries one toolhead at a time; the others wait in their docks. The "
++                 "printer changes them by itself. Don't pull a toolhead off the carriage by hand, "
++                 "and keep the docks clear."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.docks; }},
++        {"bowl", "calibration_hub_overlay", TR_NOOP("Alignment bowl"),
++         TR_NOOP("The printer touches each nozzle in a small bowl to measure where it is, so that "
++                 "every toolhead prints in the same place. Plastic on a nozzle spoils the "
++                 "measurement, so clean the nozzles first. Run it again after you change one."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.docks; }},
++        {"nozzle_sensor", "temp_graph_overlay", TR_NOOP("The sensor is in the nozzle"),
++         TR_NOOP("On this printer the temperature sensor is part of the nozzle. With a nozzle "
++                 "taken out or not pushed in all the way, the printer can't read its temperature "
++                 "and stops with an error."),
++         Level::ThisPrinter, [](const PrinterFacts& has) { return has.sensor_in_nozzle; }},
++        {"slicer", "print_select", TR_NOOP("Slicer"),
++         TR_NOOP("A printer can't print a 3D model as it is. A slicer, a program on your computer "
++                 "such as OrcaSlicer, turns the model into a G-code file. Files you send from it "
++                 "appear under Print Files.")},
++        {"first_layer", "print_status_panel", TR_NOOP("First layer"),
++         TR_NOOP("Watch the first layer: everything else stands on it. The lines should lie flat, "
++                 "touch each other and stick to the plate. If they come loose, tap Cancel, let the "
++                 "plate cool and clean it."),
++         Level::Beginner, nullptr, /*at_top=*/true},
++        {"z_offset", "calibration_zoffset_panel", TR_NOOP("Z offset"),
++         TR_NOOP("How far the nozzle is from the plate for the first layer. Too far: the lines "
++                 "don't stick. Too close: they are pressed thin, and the nozzle can scrape the "
++                 "plate. Go in small steps.")},
++        {"bed_mesh", "bed_mesh_panel", TR_NOOP("Bed mesh"),
++         TR_NOOP("No plate is perfectly flat. The printer measures its height in many places and "
++                 "follows that shape while it prints the first layers. A few tenths of a "
++                 "millimeter between the highest and lowest point is normal.")},
++        {"input_shaper", "input_shaper_panel", TR_NOOP("Input shaper"),
++         TR_NOOP("Fast moves make the printer shake, which shows as faint waves next to corners. "
++                 "The printer measures how it shakes and moves so that the waves cancel out. It is "
++                 "loud for a few minutes: that is normal.")},
++        {"pressure_advance", "pa_tuning_overlay", TR_NOOP("Pressure advance"),
++         TR_NOOP("Melted plastic keeps flowing for a moment after the printer slows down, so "
++                 "corners bulge. Pressure advance slows the flow a little earlier. Each filament "
++                 "has its own best value.")},
++    };
++    return list;
++}
++
++std::vector<const Topic*> topics_for(const std::string& page, Level level,
++                                     const PrinterFacts& has) {
++    std::vector<const Topic*> found;
++    for (const Topic& t : topics()) {
++        if (page == t.page && level >= t.level && (!t.applies || t.applies(has))) {
++            found.push_back(&t);
++        }
++    }
++    return found;
++}
++
++PrinterFacts printer_facts() {
++    const auto& printer = get_printer_state().get_discovery();
++    PrinterFacts has;
++    has.several_tools = ToolState::instance().has_multiple_toolheads();
++    has.docks = has.several_tools && printer.has_macro("KILN_NOZZLE_BOWL");
++    has.nozzle_clean_run = printer.has_macro("KILN_NOZZLE_CLEAN");
++    has.sensor_in_nozzle = printer.kiln_sensor_in_nozzle();
++    if (auto* backend = AmsState::instance().get_backend()) {
++        has.filament_system =
++            backend->get_system_info().presents_filament_system() && !has.several_tools;
++    }
++    return has;
++}
++
++bool card_shown(const CardFacts& f) {
++    return f.on && f.on_home && !f.closed && !f.first_print_done && !f.printing && !f.setup_running;
++}
++
++BeginnerGuide& BeginnerGuide::instance() {
++    static BeginnerGuide guide;
++    return guide;
++}
++
++Level BeginnerGuide::level() {
++    return static_cast<Level>(SystemSettingsManager::instance().get_guide_level());
++}
++
++bool BeginnerGuide::answered() {
++    return SystemSettingsManager::instance().guide_level_stored();
++}
++
++void BeginnerGuide::init() {
++    if (inited_) {
++        return;
++    }
++    inited_ = true;
++    UI_MANAGED_SUBJECT_INT(card_shown_, 0, "guide_card_shown", subjects_);
++    UI_MANAGED_SUBJECT_STRING(card_text_, card_text_buf_, "", "guide_card_text", subjects_);
++    UI_MANAGED_SUBJECT_INT(calibrated_, 0, "guide_calibrated", subjects_);
++    UI_MANAGED_SUBJECT_INT(loaded_, 0, "guide_loaded", subjects_);
++    UI_MANAGED_SUBJECT_INT(never_, 0, "guide_never", subjects_);
++    UI_MANAGED_SUBJECT_STRING(tip_title_, tip_title_buf_, "", "guide_tip_title", subjects_);
++    UI_MANAGED_SUBJECT_STRING(tip_body_, tip_body_buf_, "", "guide_tip_body", subjects_);
++    register_xml_callbacks({
++        {"on_guide_tip_ok", on_tip_ok},
++        {"on_guide_tip_stop", on_tip_stop},
++        {"on_guide_card_open", [](lv_event_t*) { BeginnerGuide::instance().open_card(); }},
++        {"on_guide_card_close", [](lv_event_t*) { BeginnerGuide::instance().close_card(); }},
++    });
++    auto& settings = SystemSettingsManager::instance();
++    if (settings.subjects_initialized()) {
++        setting_observer_ = helix::ui::observe<int>(
++            settings.subject_guide_level(), this,
++            [](BeginnerGuide* self, int level) { self->follow(static_cast<Level>(level)); },
++            settings.get_subjects_lifetime());
++    }
++    // Before lv_deinit: the timer, the card on the top layer and the subjects
++    StaticPanelRegistry::instance().register_destroy(
++        "BeginnerGuide", []() { BeginnerGuide::instance().shutdown(); });
++}
++
++void BeginnerGuide::shutdown() {
++    if (!inited_) {
++        return;
++    }
++    setting_observer_.reset();
++    timer_.reset();
++    if (tip_ && lv_is_initialized()) {
++        lv_obj_delete(tip_);
++    }
++    tip_ = nullptr;
++    tip_id_.clear();
++    subjects_.deinit_all();
++    inited_ = false;
++}
++
++/// The timer runs only while there is something to explain.
++void BeginnerGuide::follow(Level level) {
++    const bool on = level != Level::Off;
++    if (on && !timer_) {
++        timer_.reset(lv_timer_create(
++            [](lv_timer_t* t) { static_cast<BeginnerGuide*>(lv_timer_get_user_data(t))->tick(); },
++            kTickMs, this));
++    } else if (!on) {
++        timer_.reset();
++        hide_tip();
++        lv_subject_set_int(&card_shown_, 0);
++    }
++}
++
++void BeginnerGuide::set_level(Level level) {
++    if (level != Level::Off) {
++        if (auto* config = Config::get_instance()) {
++            for (const Topic& t : topics()) {
++                config->set<bool>(kSeen + std::string(t.id), false);
++            }
++            config->set<bool>(kCardClosed, false);
++            config->set<bool>(kFirstPrintDone, false);
++        }
++    }
++    spdlog::info("[BeginnerGuide] Level {}", static_cast<int>(level));
++    SystemSettingsManager::instance().set_guide_level(static_cast<int>(level)); // saves the config
++}
++
++void BeginnerGuide::open_card() {
++    if (beginner()) {
++        get_first_print_overlay().show(lv_screen_active()); // stays until the print is done
++        return;
++    }
++    // The list says it all at once: the pages don't say it again
++    auto* config = Config::get_instance();
++    for (const Topic& t : topics()) {
++        if (config && t.level == Level::ThisPrinter) {
++            config->set<bool>(kSeen + std::string(t.id), true);
++        }
++    }
++    close_card(); // saves the config
++    get_words_overlay().show(lv_screen_active());
++}
++
++void BeginnerGuide::close_card() {
++    set_flag(kCardClosed, true);
++    lv_subject_set_int(&card_shown_, 0);
++}
++
++void BeginnerGuide::refresh_steps() {
++    if (!inited_) {
++        return;
++    }
++    lv_subject_set_int(&calibrated_, helix::ui::calibration_steps_due() == 0 ? 1 : 0);
++    auto& sensors = FilamentSensorManager::instance();
++    const bool loaded = sensors.runout_sensor_reports_filament() ||
++                        sensors.is_filament_detected(FilamentSensorRole::TOOLHEAD) ||
++                        lv_subject_get_int(AmsState::instance().get_filament_loaded_subject()) != 0;
++    lv_subject_set_int(&loaded_, loaded ? 1 : 0);
++}
++
++std::string BeginnerGuide::current_page() {
++    auto& nav = NavigationManager::instance();
++    const auto overlays = nav.overlay_stack_names();
++    return overlays.empty() ? panel_page(nav.get_active()) : overlays.back();
++}
++
++void BeginnerGuide::tick() {
++    auto& print = get_printer_state().print_state();
++    const bool printing = lv_subject_get_int(print.get_print_active_subject()) != 0;
++    const bool setup = is_wizard_active();
++    if (printing) {
++        print_seen_ = true;
++    } else if (print_seen_ && lv_subject_get_int(print.get_print_outcome_subject()) ==
++                                  static_cast<int>(PrintOutcome::COMPLETE)) {
++        print_seen_ = false;
++        if (!flag(kFirstPrintDone)) {
++            spdlog::info("[BeginnerGuide] First print done");
++            set_flag(kFirstPrintDone, true);
++        }
++    }
++
++    const std::string page = current_page();
++    const bool settled = page == page_;
++    page_ = page;
++    // In the language of the moment; nothing changes for the same text
++    const char* text = beginner() ? lv_tr("Your first print, step by step")
++                                  : lv_tr("New to this printer? See what is different");
++    if (std::strcmp(card_text_buf_, text) != 0) {
++        lv_subject_set_string(&card_text_, text);
++    }
++    lv_subject_set_int(&card_shown_, card_shown({true, flag(kCardClosed), flag(kFirstPrintDone),
++                                                 page == "home", printing, setup})
++                                         ? 1
++                                         : 0);
++
++    const bool covered = setup || !ModalStack::instance().empty() ||
++                         tour::FirstRunTour::instance().is_running() ||
++                         KeyboardManager::instance().is_visible();
++    if (tip_) {
++        if (lv_tick_elaps(tip_since_) >= kReadMs) {
++            mark_seen();
++        }
++        if (covered || page != tip_page_) {
++            hide_tip();
++        }
++        return;
++    }
++    if (!settled || covered) {
++        return;
++    }
++    for (const Topic* topic : topics_for(page, level(), printer_facts())) {
++        // The print page also shows the last print, where there is no first layer to watch
++        if (flag(kSeen + std::string(topic->id)) ||
++            (std::strcmp(topic->id, "first_layer") == 0 && !printing)) {
++            continue;
++        }
++        show_tip(*topic);
++        return;
++    }
++}
++
++void BeginnerGuide::show_tip(const Topic& topic) {
++    lv_subject_set_string(&tip_title_, lv_tr(topic.title));
++    lv_subject_set_string(&tip_body_, lv_tr(topic.body));
++    tip_ = static_cast<lv_obj_t*>(lv_xml_create(lv_layer_top(), "guide_tip_card", nullptr));
++    if (!tip_) {
++        spdlog::error("[BeginnerGuide] Failed to create guide_tip_card");
++        return;
++    }
++    if (topic.at_top) {
++        // DECLARATIVE_OK: one card for every page
++        lv_obj_align(tip_, LV_ALIGN_TOP_RIGHT, -12, 12);
++    }
++    tip_id_ = topic.id;
++    tip_page_ = topic.page;
++    tip_since_ = lv_tick_get();
++    spdlog::debug("[BeginnerGuide] Explaining '{}'", topic.id);
++}
++
++void BeginnerGuide::mark_seen() {
++    const std::string key = kSeen + tip_id_;
++    if (!tip_id_.empty() && !flag(key)) {
++        set_flag(key, true);
++    }
++}
++
++void BeginnerGuide::hide_tip() {
++    if (tip_ && lv_is_initialized()) {
++        lv_obj_set_hidden(tip_, true); // DECLARATIVE_OK: going away on the next pass
++        lv_obj_delete_async(tip_);     // may run from the card's own button
++    }
++    tip_ = nullptr;
++    tip_id_.clear();
++}
++
++void BeginnerGuide::on_tip_ok(lv_event_t* /*e*/) {
++    auto& self = instance();
++    self.mark_seen();
++    self.hide_tip();
++}
++
++void BeginnerGuide::on_tip_stop(lv_event_t* /*e*/) {
++    instance().set_level(Level::Off);
++    ToastManager::instance().show(
++        ToastSeverity::INFO,
++        lv_tr("Tutorials are off. Turn them on again under Settings, Help & About."), 6000);
++}
++
++// The checklist
++
++FirstPrintOverlay& get_first_print_overlay() {
++    return helix::lazy_global<FirstPrintOverlay>("FirstPrintOverlay");
++}
++
++void FirstPrintOverlay::register_callbacks() {
++    register_xml_callbacks({
++        {"on_guide_step_info", [](lv_event_t*) {}},
++        {"on_guide_step_calibrate",
++         [](lv_event_t*) {
++             helix::ui::get_calibration_hub_overlay().show(lv_screen_active());
++         }},
++        {"on_guide_step_load",
++         [](lv_event_t*) {
++             NavigationManager::instance().request_panel(PanelId::Filament,
++                                                         NavigationManager::SwitchDispatch::Queued);
++         }},
++        {"on_guide_step_print",
++         [](lv_event_t*) {
++             NavigationManager::instance().request_panel(PanelId::PrintSelect,
++                                                         NavigationManager::SwitchDispatch::Queued);
++         }},
++    });
++}
++
++void FirstPrintOverlay::before_show() {
++    BeginnerGuide::instance().refresh_steps();
++}
++
++void FirstPrintOverlay::on_activate() {
++    OverlayBase::on_activate();
++    BeginnerGuide::instance().refresh_steps();
++}
++
++WordsOverlay& get_words_overlay() {
++    return helix::lazy_global<WordsOverlay>("GuideWordsOverlay");
++}
++
++void WordsOverlay::before_show() {
++    lv_obj_t* list = overlay_root_ ? lv_obj_find_by_name(overlay_root_, "guide_words") : nullptr;
++    if (!list) {
++        return;
++    }
++    lv_obj_clean(list);
++    const PrinterFacts has = printer_facts();
++    for (const Level level : {Level::ThisPrinter, Level::Beginner}) {
++        for (const Topic& t : topics()) {
++            if (t.level != level || (t.applies && !t.applies(has))) {
++                continue;
++            }
++            const char* attrs[] = {"title", lv_tr(t.title), "body", lv_tr(t.body), nullptr};
++            lv_xml_create(list, "guide_word_row", attrs);
++        }
++    }
++}
++
++} // namespace helix::guide
+diff --git a/src/ui/tour/first_run_tour.cpp b/src/ui/tour/first_run_tour.cpp
+index e4af190..e3e385d 100644
+--- a/src/ui/tour/first_run_tour.cpp
++++ b/src/ui/tour/first_run_tour.cpp
+@@ -9,6 +9,7 @@
+ #include "ui_panel_ams_overview.h"
+ 
+ #include "app_globals.h"
++#include "beginner_guide.h"
+ #include "config.h"
+ #include "core/observer_factory.h"
+ #include "core/static_panel_registry.h"
+@@ -69,6 +70,12 @@ bool FirstRunTour::should_auto_start() {
+         return false;
+     }
+ 
++    // Kiln OS: "No tutorials" in the setup, or tutorials turned off
++    if (guide::BeginnerGuide::declined()) {
++        spdlog::debug("[FirstRunTour] gate: tutorials_off");
++        return false;
++    }
++
+     if (instance().held_) {
+         spdlog::debug("[FirstRunTour] gate: held_for_handoff");
+         return false;
+diff --git a/src/ui/wizard/ui_wizard_experience.cpp b/src/ui/wizard/ui_wizard_experience.cpp
+new file mode 100644
+index 0000000..c85c892
+--- /dev/null
++++ b/src/ui/wizard/ui_wizard_experience.cpp
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "ui_wizard_experience.h"
++
++#include "ui_callback_helpers.h"
++#include "ui_wizard.h"
++#include "ui_wizard_helpers.h"
++
++#include "beginner_guide.h"
++#include "core/static_panel_registry.h"
++#include "core/subject.h"
++#include "wizard_step_registry.h"
++
++#include <spdlog/spdlog.h>
++
++#include <cstdlib>
++
++/// 0 disables Next (ui_wizard.cpp)
++extern helix::Subject connection_test_passed;
++
++namespace helix::wizard {
++
++WizardExperienceStep* get_wizard_experience_step() {
++    return &lazy_global<WizardExperienceStep>("WizardExperienceStep");
++}
++
++void WizardExperienceStep::init_subjects() {
++    using helix::guide::BeginnerGuide;
++    subjects_.deinit_all();
++    helix::ui::wizard::init_int_subject(
++        subjects_, choice_,
++        BeginnerGuide::answered() ? static_cast<int>(BeginnerGuide::level()) : -1,
++        "wizard_experience_choice");
++}
++
++void WizardExperienceStep::register_callbacks() {
++    register_xml_callbacks({
++        {"on_wizard_experience",
++         [](lv_event_t* e) {
++             const char* answer = static_cast<const char*>(lv_event_get_user_data(e));
++             const int level = answer ? std::atoi(answer) : 0; // helix::guide::Level
++             helix::guide::BeginnerGuide::instance().set_level(
++                 static_cast<helix::guide::Level>(level));
++             lv_subject_set_int(&connection_test_passed, 1);
++             if (const auto next =
++                     wizard_next(StepId::Experience, skip_vector(build_context()))) {
++                 ui_wizard_request_step(*next);
++             }
++         }},
++    });
++}
++
++lv_obj_t* WizardExperienceStep::create(lv_obj_t* parent) {
++    // Next waits for an answer; coming Back to an answered page doesn't.
++    lv_subject_set_int(&connection_test_passed,
++                       helix::guide::BeginnerGuide::answered() ? 1 : 0);
++    auto* root = static_cast<lv_obj_t*>(lv_xml_create(parent, "wizard_experience", nullptr));
++    if (!root) {
++        spdlog::error("[{}] Failed to create screen from XML", log_name());
++    }
++    return root;
++}
++
++} // namespace helix::wizard
+diff --git a/src/ui/wizard/ui_wizard_preferences.cpp b/src/ui/wizard/ui_wizard_preferences.cpp
+index f9016e4..1c9866c 100644
+--- a/src/ui/wizard/ui_wizard_preferences.cpp
++++ b/src/ui/wizard/ui_wizard_preferences.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include "ams_backend.h"
+ #include "ams_state.h"
++#include "beginner_guide.h"
+ #include "core/observer_factory.h"
+ #include "core/static_panel_registry.h"
+ #include "sound_manager.h"
+@@ -36,6 +37,10 @@ WizardPreferencesStep* get_wizard_preferences_step() {
+     return &lazy_global<WizardPreferencesStep>("WizardPreferencesStep");
+ }
+ 
++bool WizardPreferencesStep::should_skip(const StepContext& ctx) const {
++    return !ctx.is_subsequent_printer && helix::guide::BeginnerGuide::beginner();
++}
++
+ void WizardPreferencesStep::init_subjects() {
+     subjects_.deinit_all();
+ 
+diff --git a/src/ui/wizard/wizard_step_registry.cpp b/src/ui/wizard/wizard_step_registry.cpp
+index 9a716aa..286aeba 100644
+--- a/src/ui/wizard/wizard_step_registry.cpp
++++ b/src/ui/wizard/wizard_step_registry.cpp
+@@ -5,6 +5,7 @@
+ #include "ui_wizard_appearance.h"
+ #include "ui_wizard_calibration.h"
+ #include "ui_wizard_connection.h"
++#include "ui_wizard_experience.h"
+ #include "ui_wizard_fan_select.h"
+ #include "ui_wizard_filament_sensor_select.h"
+ #include "ui_wizard_heater_select.h"
+@@ -36,6 +37,7 @@ std::vector<Step*> steps() {
+     v.reserve(STEP_COUNT);
+     v.push_back(get_wizard_touch_calibration_step());           // TouchCalibration = 0
+     v.push_back(get_wizard_language_chooser_step());            // Language
++    v.push_back(helix::wizard::get_wizard_experience_step());   // Experience
+     v.push_back(helix::wizard::get_wizard_appearance_step());   // Appearance
+     v.push_back(helix::wizard::get_wizard_screen_power_step()); // ScreenPower
+     v.push_back(get_wizard_wifi_step());                        // Wifi
+diff --git a/tests/unit/test_android_platform.cpp b/tests/unit/test_android_platform.cpp
+index f31c2ac..fe8f728 100644
+--- a/tests/unit/test_android_platform.cpp
++++ b/tests/unit/test_android_platform.cpp
+@@ -135,14 +135,14 @@ TEST_CASE("Display step calculation with wifi skipped", "[android][wizard]") {
+     REQUIRE(wizard_display_number(StepId::TouchCalibration, v) == 1);
+     // language: touch_cal not skipped -> display 2
+     REQUIRE(wizard_display_number(StepId::Language, v) == 2);
+-    // appearance: touch_cal,language not skipped -> display 3
+-    REQUIRE(wizard_display_number(StepId::Appearance, v) == 3);
+-    // screen_power: touch_cal,language,appearance not skipped -> display 4
+-    REQUIRE(wizard_display_number(StepId::ScreenPower, v) == 4);
+-    // connection: the four before it shown, wifi skipped -> display 5
+-    REQUIRE(wizard_display_number(StepId::Connection, v) == 5);
+-    // printer_identify: the five before it shown, wifi skipped -> display 6
+-    REQUIRE(wizard_display_number(StepId::PrinterIdentify, v) == 6);
++    // appearance: touch_cal,language,experience not skipped -> display 4
++    REQUIRE(wizard_display_number(StepId::Appearance, v) == 4);
++    // screen_power: the four before it not skipped -> display 5
++    REQUIRE(wizard_display_number(StepId::ScreenPower, v) == 5);
++    // connection: the five before it shown, wifi skipped -> display 6
++    REQUIRE(wizard_display_number(StepId::Connection, v) == 6);
++    // printer_identify: the six before it shown, wifi skipped -> display 7
++    REQUIRE(wizard_display_number(StepId::PrinterIdentify, v) == 7);
+ }
+ 
+ TEST_CASE("Display step at calibration (last) with wifi skipped is the last number",
+@@ -198,6 +198,7 @@ TEST_CASE("wizard_prev(Connection, wifi through language skipped) returns TouchC
+     skip(v, StepId::Wifi);
+     skip(v, StepId::ScreenPower);
+     skip(v, StepId::Appearance);
++    skip(v, StepId::Experience);
+     skip(v, StepId::Language);
+     REQUIRE(wizard_prev(StepId::Connection, v) == StepId::TouchCalibration);
+ }
+@@ -207,6 +208,7 @@ TEST_CASE("wizard_prev(Connection, every earlier step skipped) returns none", "[
+     skip(v, StepId::Wifi);
+     skip(v, StepId::ScreenPower);
+     skip(v, StepId::Appearance);
++    skip(v, StepId::Experience);
+     skip(v, StepId::Language);
+     skip(v, StepId::TouchCalibration);
+     REQUIRE_FALSE(wizard_prev(StepId::Connection, v).has_value());
+@@ -236,10 +238,10 @@ TEST_CASE("Multiple skips: wifi + ams + led, display number at FilamentSensor",
+     skip(v, StepId::AmsIdentify);
+     skip(v, StepId::LedSelect);
+ 
+-    // Steps before FilamentSensor (idx 11): 0..10
+-    // Skipped: wifi(4), ams(9), led(10) = 3 skipped
+-    // Non-skipped before FilamentSensor: 8 -> display = 1 + 8 = 9
+-    REQUIRE(wizard_display_number(StepId::FilamentSensor, v) == 9);
++    // Steps before FilamentSensor (idx 12): 0..11
++    // Skipped: wifi(5), ams(10), led(11) = 3 skipped
++    // Non-skipped before FilamentSensor: 9 -> display = 1 + 9 = 10
++    REQUIRE(wizard_display_number(StepId::FilamentSensor, v) == 10);
+ 
+     REQUIRE(wizard_visible_count(v) == helix::wizard::STEP_COUNT - 3);
+ }
+diff --git a/tests/unit/test_beginner_guide.cpp b/tests/unit/test_beginner_guide.cpp
+new file mode 100644
+index 0000000..026fcc3
+--- /dev/null
++++ b/tests/unit/test_beginner_guide.cpp
+@@ -0,0 +1,107 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "beginner_guide.h"
++#include "first_run_tour.h"
++
++#include "../lvgl_ui_test_fixture.h"
++#include "config.h"
++#include "system_settings_manager.h"
++
++#include <algorithm>
++#include <set>
++#include <string>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix::guide;
++
++namespace {
++std::string ids(const std::string& page, Level level, const PrinterFacts& has) {
++    std::string out;
++    for (const Topic* t : topics_for(page, level, has)) {
++        out += out.empty() ? t->id : std::string(" ") + t->id;
++    }
++    return out;
++}
++PrinterFacts tool_changer() {
++    PrinterFacts has;
++    has.several_tools = has.docks = has.sensor_in_nozzle = has.nozzle_clean_run = true;
++    return has;
++}
++PrinterFacts spool_switcher() {
++    PrinterFacts has;
++    has.filament_system = true;
++    return has;
++}
++} // namespace
++
++TEST_CASE("Tutorials: off explains nothing on any page", "[guide]") {
++    for (const Topic& t : topics()) {
++        CHECK(topics_for(t.page, Level::Off, tool_changer()).empty());
++        CHECK(topics_for(t.page, Level::Off, spool_switcher()).empty());
++    }
++}
++
++TEST_CASE("Tutorials: someone new to this printer sees only what is special about it", "[guide]") {
++    CHECK(ids("filament", Level::ThisPrinter, tool_changer()) == "tools dock_unload");
++    CHECK(ids("controls", Level::ThisPrinter, tool_changer()) == "docks");
++    CHECK(ids("calibration_hub_overlay", Level::ThisPrinter, tool_changer()) == "bowl");
++    CHECK(ids("temp_graph_overlay", Level::ThisPrinter, tool_changer()) == "nozzle_sensor");
++    CHECK(ids("advanced", Level::ThisPrinter, tool_changer()) == "clean_run");
++    CHECK(ids("bed_mesh_panel", Level::ThisPrinter, tool_changer()).empty());
++
++    CHECK(ids("filament", Level::ThisPrinter, spool_switcher()) == "filament_system");
++    CHECK(ids("controls", Level::ThisPrinter, spool_switcher()).empty());
++    CHECK(ids("temp_graph_overlay", Level::ThisPrinter, spool_switcher()).empty());
++
++    // One nozzle, one spool: nothing special
++    for (const Topic& t : topics()) {
++        CHECK(topics_for(t.page, Level::ThisPrinter, PrinterFacts{}).empty());
++    }
++}
++
++TEST_CASE("Tutorials: a beginner sees both kinds", "[guide]") {
++    CHECK(ids("controls", Level::Beginner, tool_changer()) == "home_all docks");
++    CHECK(ids("filament", Level::Beginner, spool_switcher()) == "filament_system load");
++    CHECK(ids("filament", Level::Beginner, PrinterFacts{}) == "load");
++    CHECK(ids("somewhere_else", Level::Beginner, tool_changer()).empty());
++}
++
++TEST_CASE("Tutorials: every topic has its own key", "[guide]") {
++    std::set<std::string> seen;
++    for (const Topic& t : topics()) {
++        CHECK(seen.insert(t.id).second);
++        CHECK(std::string(t.body).size() < 320); // fits the card at 800x480
++    }
++}
++
++TEST_CASE("Tutorials: when Home shows the card", "[guide]") {
++    CardFacts f;
++    f.on = f.on_home = true;
++    CHECK(card_shown(f));
++    for (bool CardFacts::* off : {&CardFacts::closed, &CardFacts::first_print_done,
++                                  &CardFacts::printing, &CardFacts::setup_running}) {
++        CardFacts g = f;
++        g.*off = true;
++        CHECK_FALSE(card_shown(g));
++    }
++    f.on = false;
++    CHECK_FALSE(card_shown(f));
++}
++
++TEST_CASE_METHOD(LVGLUITestFixture, "Tutorials: \"No tutorials\" keeps the Welcome Tour away",
++                 "[guide][tour]") {
++    auto* config = helix::Config::get_instance();
++    config->set<bool>("/wizard_completed", true);
++    config->set<bool>(config->df() + "wizard_completed", true);
++    config->set<bool>("/tour/completed", false);
++    helix::tour::FirstRunTour::instance().set_printer_ready(true);
++
++    BeginnerGuide::instance().set_level(Level::ThisPrinter);
++    CHECK_FALSE(BeginnerGuide::declined());
++    CHECK(helix::tour::FirstRunTour::should_auto_start());
++
++    BeginnerGuide::instance().set_level(Level::Off);
++    CHECK(BeginnerGuide::declined());
++    CHECK_FALSE(helix::tour::FirstRunTour::should_auto_start());
++}
+diff --git a/tests/unit/test_print_start_gates.cpp b/tests/unit/test_print_start_gates.cpp
+index 86ae80d..ec2dfc0 100644
+--- a/tests/unit/test_print_start_gates.cpp
++++ b/tests/unit/test_print_start_gates.cpp
+@@ -546,7 +546,7 @@ TEST_CASE("material_mismatches_in: bypass falls back to palette materials",
+ 
+ TEST_CASE("default gate list: names in behavior-preserving order", "[print-start][gate-pipeline]") {
+     auto& gates = default_print_start_gates();
+-    REQUIRE(gates.size() == 14);
++    REQUIRE(gates.size() == 15);
+     CHECK(gates[0].name == "printer_stopping_command");
+     CHECK(gates[1].name == "fit_check");
+     CHECK(gates[2].name == "mixed_temperature_materials");
+@@ -563,12 +563,13 @@ TEST_CASE("default gate list: names in behavior-preserving order", "[print-start
+     CHECK(gates[11].name == "door_open");
+     CHECK(gates[12].name == "outer_wall_speed");
+     CHECK(gates[13].name == "timelapse_frames");
++    CHECK(gates[14].name == "plate_empty");
+ }
+ 
+ TEST_CASE("default gate list: the two new gates keep their relative order",
+           "[print-start][gate-pipeline]") {
+     auto& gates = default_print_start_gates();
+-    REQUIRE(gates.size() == 14);
++    REQUIRE(gates.size() == 15);
+     CHECK(gates[5].name == "bypass_engaged_lane_print");
+     CHECK(gates[6].name == "unaccounted_toolhead_filament");
+     CHECK(gates[7].name == "required_filament_present");
+diff --git a/tests/unit/test_wizard_appearance.cpp b/tests/unit/test_wizard_appearance.cpp
+index 27e4875..005b1a3 100644
+--- a/tests/unit/test_wizard_appearance.cpp
++++ b/tests/unit/test_wizard_appearance.cpp
+@@ -21,7 +21,7 @@ using helix::TimeFormat;
+ using helix::wizard::StepId;
+ 
+ TEST_CASE("Appearance step follows Language and precedes Screen & Power", "[wizard][appearance]") {
+-    CHECK(static_cast<int>(StepId::Appearance) == static_cast<int>(StepId::Language) + 1);
++    CHECK(static_cast<int>(StepId::Appearance) == static_cast<int>(StepId::Experience) + 1);
+     CHECK(static_cast<int>(StepId::ScreenPower) == static_cast<int>(StepId::Appearance) + 1);
+ 
+     helix::wizard::Step* step = helix::wizard::step_by_id(StepId::Appearance);
+diff --git a/tests/unit/test_wizard_step_logic.cpp b/tests/unit/test_wizard_step_logic.cpp
+index a5e0a80..0615219 100644
+--- a/tests/unit/test_wizard_step_logic.cpp
++++ b/tests/unit/test_wizard_step_logic.cpp
+@@ -72,16 +72,16 @@ TEST_CASE("Preset mode: skip hardware steps", "[wizard][step_logic][preset]") {
+     skip_step(v, StepId::Calibration); // no printer to calibrate
+     // telemetry NOT skipped (shown in preset mode)
+ 
+-    // Steps shown: TouchCalibration, Language, Appearance, ScreenPower, Connection,
+-    // Preferences, Telemetry
+-    REQUIRE(helix::wizard_visible_count(v) == 7);
++    // Steps shown: TouchCalibration, Language, Experience, Appearance, ScreenPower,
++    // Connection, Preferences, Telemetry
++    REQUIRE(helix::wizard_visible_count(v) == 8);
+     REQUIRE(helix::wizard_display_number(StepId::TouchCalibration, v) == 1);
+     REQUIRE(helix::wizard_display_number(StepId::Language, v) == 2);
+-    REQUIRE(helix::wizard_display_number(StepId::Appearance, v) == 3);
+-    REQUIRE(helix::wizard_display_number(StepId::ScreenPower, v) == 4);
+-    REQUIRE(helix::wizard_display_number(StepId::Connection, v) == 5);
+-    REQUIRE(helix::wizard_display_number(StepId::Preferences, v) == 6);
+-    REQUIRE(helix::wizard_display_number(StepId::Telemetry, v) == 7);
++    REQUIRE(helix::wizard_display_number(StepId::Appearance, v) == 4);
++    REQUIRE(helix::wizard_display_number(StepId::ScreenPower, v) == 5);
++    REQUIRE(helix::wizard_display_number(StepId::Connection, v) == 6);
++    REQUIRE(helix::wizard_display_number(StepId::Preferences, v) == 7);
++    REQUIRE(helix::wizard_display_number(StepId::Telemetry, v) == 8);
+ }
+ 
+ TEST_CASE("Preset mode: next skips hardware", "[wizard][step_logic][preset]") {
+@@ -97,7 +97,8 @@ TEST_CASE("Preset mode: next skips hardware", "[wizard][step_logic][preset]") {
+     skip_step(v, StepId::Calibration); // no printer to calibrate
+ 
+     REQUIRE(helix::wizard_next(StepId::TouchCalibration, v) == StepId::Language);
+-    REQUIRE(helix::wizard_next(StepId::Language, v) == StepId::Appearance);
++    REQUIRE(helix::wizard_next(StepId::Language, v) == StepId::Experience);
++    REQUIRE(helix::wizard_next(StepId::Experience, v) == StepId::Appearance);
+     REQUIRE(helix::wizard_next(StepId::Appearance, v) == StepId::ScreenPower);
+     REQUIRE(helix::wizard_next(StepId::ScreenPower, v) == StepId::Connection);
+     REQUIRE(helix::wizard_next(StepId::Connection, v) == StepId::Preferences);
+@@ -130,7 +131,8 @@ TEST_CASE("Preset mode: prev works", "[wizard][step_logic][preset]") {
+     REQUIRE(helix::wizard_prev(StepId::Preferences, v) == StepId::Connection);
+     REQUIRE(helix::wizard_prev(StepId::Connection, v) == StepId::ScreenPower);
+     REQUIRE(helix::wizard_prev(StepId::ScreenPower, v) == StepId::Appearance);
+-    REQUIRE(helix::wizard_prev(StepId::Appearance, v) == StepId::Language);
++    REQUIRE(helix::wizard_prev(StepId::Appearance, v) == StepId::Experience);
++    REQUIRE(helix::wizard_prev(StepId::Experience, v) == StepId::Language);
+     REQUIRE(helix::wizard_prev(StepId::Language, v) == StepId::TouchCalibration);
+     REQUIRE_FALSE(helix::wizard_prev(StepId::TouchCalibration, v).has_value());
+ }
+@@ -149,8 +151,9 @@ TEST_CASE("Preset mode: connection also skipped", "[wizard][step_logic][preset]"
+     skip_step(v, StepId::Calibration); // no printer to calibrate
+     // telemetry NOT skipped
+ 
+-    // Steps: TouchCalibration, Language, Appearance, ScreenPower, Preferences, Telemetry = 6
+-    REQUIRE(helix::wizard_visible_count(v) == 6);
++    // Steps: TouchCalibration, Language, Experience, Appearance, ScreenPower, Preferences,
++    // Telemetry = 7
++    REQUIRE(helix::wizard_visible_count(v) == 7);
+     // screen & power -> preferences (skip conn + all hw)
+     REQUIRE(helix::wizard_next(StepId::ScreenPower, v) == StepId::Preferences);
+ }
+@@ -212,6 +215,7 @@ TEST_CASE(
+     // every step before Connection is skipped for any subsequent printer
+     skip_step(v, StepId::TouchCalibration);
+     skip_step(v, StepId::Language);
++    skip_step(v, StepId::Experience);
+     skip_step(v, StepId::Appearance);
+     skip_step(v, StepId::ScreenPower);
+     skip_step(v, StepId::Wifi);
+@@ -278,7 +282,7 @@ TEST_CASE("id-nav: display number counts visible predecessors", "[wizard][step_l
+     auto v = all_visible();
+     for (auto& s : v)
+         if (s.id == StepId::TouchCalibration || s.id == StepId::Language ||
+-            s.id == StepId::Appearance || s.id == StepId::ScreenPower)
++            s.id == StepId::Experience || s.id == StepId::Appearance || s.id == StepId::ScreenPower)
+             s.skipped = true;
+     REQUIRE(helix::wizard_display_number(StepId::Wifi, v) == 1);
+     REQUIRE(helix::wizard_display_number(StepId::Connection, v) == 2);
+diff --git a/translations/en.yml b/translations/en.yml
+index 0457652..287bf2c 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7931,3 +7931,58 @@ translations:
+   'Shutting down. Wait 30 seconds, then switch the printer off.': 'Shutting down. Wait 30 seconds, then switch the printer off.'
+   'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.'
+   'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.'
++  "The printer finds its zero point by moving each axis to its end. Do this after switching it on, before you move anything by hand. Keep your hands out of the printer while it moves.": "The printer finds its zero point by moving each axis to its end. Do this after switching it on, before you move anything by hand. Keep your hands out of the printer while it moves."
++  "T0, T1, T2, T3": "T0, T1, T2, T3"
++  "This printer has several toolheads, counted from 0: T0 is the first. Each one holds its own filament. Your slicer uses the same names, so load the color where the print expects it.": "This printer has several toolheads, counted from 0: T0 is the first. Each one holds its own filament. Your slicer uses the same names, so load the color where the print expects it."
++  "The motor that moves the filament sits on the carriage, so it only pulls the filament out of the toolhead. Pull the rest out of the tube by hand.": "The motor that moves the filament sits on the carriage, so it only pulls the filament out of the toolhead. Pull the rest out of the tube by hand."
++  "Several spools, one nozzle": "Several spools, one nozzle"
++  "For another color the printer pulls one filament back, feeds the next and flushes out what is left of the old color. Every change takes time and leaves some waste, so a print with few color changes is quicker.": "For another color the printer pulls one filament back, feeds the next and flushes out what is left of the old color. Every change takes time and leaves some waste, so a print with few color changes is quicker."
++  "Load heats the nozzle and pushes new filament in until plastic comes out. Unload pulls it back out. Pick the material first: each one needs its own temperature.": "Load heats the nozzle and pushes new filament in until plastic comes out. Unload pulls it back out. Pick the material first: each one needs its own temperature."
++  "Toolheads and docks": "Toolheads and docks"
++  "The carriage carries one toolhead at a time; the others wait in their docks. The printer changes them by itself. Don't pull a toolhead off the carriage by hand, and keep the docks clear.": "The carriage carries one toolhead at a time; the others wait in their docks. The printer changes them by itself. Don't pull a toolhead off the carriage by hand, and keep the docks clear."
++  "Alignment bowl": "Alignment bowl"
++  "The printer touches each nozzle in a small bowl to measure where it is, so that every toolhead prints in the same place. Plastic on a nozzle spoils the measurement, so clean the nozzles first. Run it again after you change one.": "The printer touches each nozzle in a small bowl to measure where it is, so that every toolhead prints in the same place. Plastic on a nozzle spoils the measurement, so clean the nozzles first. Run it again after you change one."
++  "The sensor is in the nozzle": "The sensor is in the nozzle"
++  "On this printer the temperature sensor is part of the nozzle. With a nozzle taken out or not pushed in all the way, the printer can't read its temperature and stops with an error.": "On this printer the temperature sensor is part of the nozzle. With a nozzle taken out or not pushed in all the way, the printer can't read its temperature and stops with an error."
++  "A printer can't print a 3D model as it is. A slicer, a program on your computer such as OrcaSlicer, turns the model into a G-code file. Files you send from it appear under Print Files.": "A printer can't print a 3D model as it is. A slicer, a program on your computer such as OrcaSlicer, turns the model into a G-code file. Files you send from it appear under Print Files."
++  "First layer": "First layer"
++  "Watch the first layer: everything else stands on it. The lines should lie flat, touch each other and stick to the plate. If they come loose, tap Cancel, let the plate cool and clean it.": "Watch the first layer: everything else stands on it. The lines should lie flat, touch each other and stick to the plate. If they come loose, tap Cancel, let the plate cool and clean it."
++  "How far the nozzle is from the plate for the first layer. Too far: the lines don't stick. Too close: they are pressed thin, and the nozzle can scrape the plate. Go in small steps.": "How far the nozzle is from the plate for the first layer. Too far: the lines don't stick. Too close: they are pressed thin, and the nozzle can scrape the plate. Go in small steps."
++  "No plate is perfectly flat. The printer measures its height in many places and follows that shape while it prints the first layers. A few tenths of a millimeter between the highest and lowest point is normal.": "No plate is perfectly flat. The printer measures its height in many places and follows that shape while it prints the first layers. A few tenths of a millimeter between the highest and lowest point is normal."
++  "Fast moves make the printer shake, which shows as faint waves next to corners. The printer measures how it shakes and moves so that the waves cancel out. It is loud for a few minutes: that is normal.": "Fast moves make the printer shake, which shows as faint waves next to corners. The printer measures how it shakes and moves so that the waves cancel out. It is loud for a few minutes: that is normal."
++  "Melted plastic keeps flowing for a moment after the printer slows down, so corners bulge. Pressure advance slows the flow a little earlier. Each filament has its own best value.": "Melted plastic keeps flowing for a moment after the printer slows down, so corners bulge. Pressure advance slows the flow a little earlier. Each filament has its own best value."
++  "Your first print, step by step": "Your first print, step by step"
++  "New to this printer? See what is different": "New to this printer? See what is different"
++  "Tutorials are off. Turn them on again under Settings, Help & About.": "Tutorials are off. Turn them on again under Settings, Help & About."
++  "Don't explain again": "Don't explain again"
++  "Your first print": "Your first print"
++  "The printer measures itself. You do this once.": "The printer measures itself. You do this once."
++  "PLA is the easiest to start with. Pick the material, then tap Load.": "PLA is the easiest to start with. Pick the material, then tap Load."
++  "Print something small": "Print something small"
++  "Take off anything left on the build plate, then choose a file. Under an hour is a good first print.": "Take off anything left on the build plate, then choose a file. Under an hour is a good first print."
++  "Watch the first layer": "Watch the first layer"
++  "The lines should lie flat and stick. If they come loose, tap Cancel.": "The lines should lie flat and stick. If they come loose, tap Cancel."
++  "Take it off when it is cool": "Take it off when it is cool"
++  "Lift off the build plate and bend it a little: the print comes loose. Put the plate back.": "Lift off the build plate and bend it a little: the print comes loose. Put the plate back."
++  "This printer and 3D printing words": "This printer and 3D printing words"
++  "How much should the screen explain?": "How much should the screen explain?"
++  "You can change this later in Settings, Help & About.": "You can change this later in Settings, Help & About."
++  "This is my first 3D printer": "This is my first 3D printer"
++  "Explains each page once and takes you through your first print.": "Explains each page once and takes you through your first print."
++  "I know 3D printing, but not this printer": "I know 3D printing, but not this printer"
++  "Explains only what is different about this printer.": "Explains only what is different about this printer."
++  "No tutorials": "No tutorials"
++  "No tour and no explanations.": "No tour and no explanations."
++  "Tutorials": "Tutorials"
++  "Explain a page the first time it opens": "Explain a page the first time it opens"
++  "Off\nThis printer only\nEverything": "Off\nThis printer only\nEverything"
++  "What is special here, and what Z offset, slicer and others mean": "What is special here, and what Z offset, slicer and others mean"
++  "Is the build plate empty?": "Is the build plate empty?"
++  "Take off the last print and anything else on the plate. The nozzle would hit it.": "Take off the last print and anything else on the plate. The nozzle would hit it."
++  "It's empty, print": "It's empty, print"
++  "Restart the screen?": "Restart the screen?"
++  "The screen goes dark for a moment. The printer and a running print go on.": "The screen goes dark for a moment. The printer and a running print go on."
++  "Cleaning the nozzles": "Cleaning the nozzles"
++  "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull.": "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull."
++  "Heats each nozzle in turn so you can wipe it": "Heats each nozzle in turn so you can wipe it"
++  "Clean the nozzles": "Clean the nozzles"
+diff --git a/translations/ru.yml b/translations/ru.yml
+index acefa97..70fef0b 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7979,3 +7979,58 @@ translations:
+   'Shutting down. Wait 30 seconds, then switch the printer off.': 'Выключение. Подождите 30 секунд, затем выключите принтер.'
+   'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Снимите печатную пластину и слегка согните её: деталь отделится. Верните пластину перед следующей печатью.'
+   'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Печатная пластина ещё {}. Дайте ей остыть примерно до {}, затем снимите её и слегка согните: деталь отделится. Верните пластину перед следующей печатью.'
++  "The printer finds its zero point by moving each axis to its end. Do this after switching it on, before you move anything by hand. Keep your hands out of the printer while it moves.": "Принтер находит нулевую точку, подводя каждую ось к её краю. Делайте это после включения, прежде чем двигать что-либо вручную. Не держите руки в принтере, пока он движется."
++  "T0, T1, T2, T3": "T0, T1, T2, T3"
++  "This printer has several toolheads, counted from 0: T0 is the first. Each one holds its own filament. Your slicer uses the same names, so load the color where the print expects it.": "У этого принтера несколько печатающих головок, счёт идёт от 0: T0 — первая. В каждой свой филамент. Слайсер использует те же имена, поэтому загружайте цвет туда, где его ждёт печать."
++  "The motor that moves the filament sits on the carriage, so it only pulls the filament out of the toolhead. Pull the rest out of the tube by hand.": "Мотор, который двигает филамент, стоит на каретке, поэтому он вытягивает филамент только из головки. Остаток вытяните из трубки рукой."
++  "Several spools, one nozzle": "Несколько катушек, одно сопло"
++  "For another color the printer pulls one filament back, feeds the next and flushes out what is left of the old color. Every change takes time and leaves some waste, so a print with few color changes is quicker.": "Чтобы сменить цвет, принтер убирает один филамент, подаёт следующий и вымывает остатки старого цвета. Каждая смена занимает время и оставляет отходы, поэтому печать с малым числом смен цвета быстрее."
++  "Load heats the nozzle and pushes new filament in until plastic comes out. Unload pulls it back out. Pick the material first: each one needs its own temperature.": "Загрузка нагревает сопло и подаёт филамент, пока не пойдёт пластик. Выгрузка вытягивает его обратно. Сначала выберите материал: каждому нужна своя температура."
++  "Toolheads and docks": "Головки и доки"
++  "The carriage carries one toolhead at a time; the others wait in their docks. The printer changes them by itself. Don't pull a toolhead off the carriage by hand, and keep the docks clear.": "Каретка несёт одну головку, остальные ждут в доках. Принтер меняет их сам. Не снимайте головку с каретки рукой и не загораживайте доки."
++  "Alignment bowl": "Чаша выравнивания"
++  "The printer touches each nozzle in a small bowl to measure where it is, so that every toolhead prints in the same place. Plastic on a nozzle spoils the measurement, so clean the nozzles first. Run it again after you change one.": "Принтер касается каждым соплом небольшой чаши, чтобы измерить его положение: тогда все головки печатают в одном месте. Пластик на сопле портит измерение, поэтому сначала очистите сопла. Повторите после замены сопла."
++  "The sensor is in the nozzle": "Датчик находится в сопле"
++  "On this printer the temperature sensor is part of the nozzle. With a nozzle taken out or not pushed in all the way, the printer can't read its temperature and stops with an error.": "В этом принтере датчик температуры — часть сопла. Если сопло снято или вставлено не до конца, принтер не может измерить температуру и останавливается с ошибкой."
++  "A printer can't print a 3D model as it is. A slicer, a program on your computer such as OrcaSlicer, turns the model into a G-code file. Files you send from it appear under Print Files.": "Принтер не может напечатать 3D-модель как есть. Слайсер, программа на компьютере, например OrcaSlicer, превращает модель в файл G-code. Отправленные из него файлы появляются в разделе «Файлы Gcode»."
++  "First layer": "Первый слой"
++  "Watch the first layer: everything else stands on it. The lines should lie flat, touch each other and stick to the plate. If they come loose, tap Cancel, let the plate cool and clean it.": "Следите за первым слоем: на нём держится всё остальное. Линии должны лежать ровно, касаться друг друга и держаться на пластине. Если они отстают, нажмите «Отмена», дайте пластине остыть и очистите её."
++  "How far the nozzle is from the plate for the first layer. Too far: the lines don't stick. Too close: they are pressed thin, and the nozzle can scrape the plate. Go in small steps.": "Расстояние от сопла до пластины на первом слое. Слишком далеко: линии не держатся. Слишком близко: они раздавлены, а сопло может царапать пластину. Меняйте малыми шагами."
++  "No plate is perfectly flat. The printer measures its height in many places and follows that shape while it prints the first layers. A few tenths of a millimeter between the highest and lowest point is normal.": "Идеально ровных пластин не бывает. Принтер измеряет высоту во многих точках и повторяет эту форму на первых слоях. Несколько десятых миллиметра между высшей и низшей точкой — это нормально."
++  "Fast moves make the printer shake, which shows as faint waves next to corners. The printer measures how it shakes and moves so that the waves cancel out. It is loud for a few minutes: that is normal.": "При быстрых движениях принтер трясётся, и возле углов видны слабые волны. Принтер измеряет свои колебания и движется так, чтобы волны гасли. Несколько минут будет шумно: это нормально."
++  "Melted plastic keeps flowing for a moment after the printer slows down, so corners bulge. Pressure advance slows the flow a little earlier. Each filament has its own best value.": "Расплавленный пластик ещё немного течёт, когда принтер замедляется, и углы вздуваются. Pressure Advance уменьшает подачу чуть раньше. У каждого филамента своё лучшее значение."
++  "Your first print, step by step": "Ваша первая печать, шаг за шагом"
++  "New to this printer? See what is different": "Впервые с этим принтером? Посмотрите, чем он отличается"
++  "Tutorials are off. Turn them on again under Settings, Help & About.": "Подсказки выключены. Включить их снова: Настройки, «Помощь и о программе»."
++  "Don't explain again": "Больше не объяснять"
++  "Your first print": "Ваша первая печать"
++  "The printer measures itself. You do this once.": "Принтер измеряет себя сам. Это делается один раз."
++  "PLA is the easiest to start with. Pick the material, then tap Load.": "Начать проще всего с PLA. Выберите материал и нажмите «Загрузить»."
++  "Print something small": "Напечатайте что-нибудь небольшое"
++  "Take off anything left on the build plate, then choose a file. Under an hour is a good first print.": "Уберите всё с печатной пластины и выберите файл. Для первой печати хорошо подходит модель меньше чем на час."
++  "Watch the first layer": "Следите за первым слоем"
++  "The lines should lie flat and stick. If they come loose, tap Cancel.": "Линии должны лежать ровно и держаться. Если они отстают, нажмите «Отмена»."
++  "Take it off when it is cool": "Снимите деталь, когда остынет"
++  "Lift off the build plate and bend it a little: the print comes loose. Put the plate back.": "Снимите пластину и слегка согните её: деталь отделится. Верните пластину на место."
++  "This printer and 3D printing words": "Этот принтер и слова 3D-печати"
++  "How much should the screen explain?": "Сколько должен объяснять экран?"
++  "You can change this later in Settings, Help & About.": "Это можно изменить позже: Настройки, «Помощь и о программе»."
++  "This is my first 3D printer": "Это мой первый 3D-принтер"
++  "Explains each page once and takes you through your first print.": "Объясняет каждую страницу один раз и ведёт через первую печать."
++  "I know 3D printing, but not this printer": "Я знаю 3D-печать, но не этот принтер"
++  "Explains only what is different about this printer.": "Объясняет только то, чем отличается этот принтер."
++  "No tutorials": "Без подсказок"
++  "No tour and no explanations.": "Без обзора и объяснений."
++  "Tutorials": "Подсказки"
++  "Explain a page the first time it opens": "Объяснять страницу при первом открытии"
++  "Off\nThis printer only\nEverything": "Выкл\nТолько этот принтер\nВсё"
++  "What is special here, and what Z offset, slicer and others mean": "Что здесь особенного и что значат смещение по Z, слайсер и другие слова"
++  "Is the build plate empty?": "Печатная пластина пуста?"
++  "Take off the last print and anything else on the plate. The nozzle would hit it.": "Уберите прошлую деталь и всё остальное с пластины. Сопло заденет их."
++  "It's empty, print": "Пуста, печатать"
++  "Restart the screen?": "Перезапустить экран?"
++  "The screen goes dark for a moment. The printer and a running print go on.": "Экран ненадолго погаснет. Принтер и текущая печать продолжат работу."
++  "Cleaning the nozzles": "Очистка сопел"
++  "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull.": "Прилипший пластик снимается с сопла, только пока оно горячее. «Очистить сопла», здесь и на странице филамента, нагревает их по очереди, чтобы вы их протёрли. Если засор внутри, используйте «Холодная протяжка»."
++  "Heats each nozzle in turn so you can wipe it": "Нагревает сопла по очереди, чтобы их протереть"
++  "Clean the nozzles": "Очистить сопла"
+diff --git a/ui_xml/app_layout.xml b/ui_xml/app_layout.xml
+index 0db469d..292b0a9 100644
+--- a/ui_xml/app_layout.xml
++++ b/ui_xml/app_layout.xml
+@@ -32,6 +32,7 @@
+             width="100%" height="100%" flex_grow="1" style_bg_opa="0%" style_pad_all="0" flex_flow="column">
+       <bed_drying_banner name="bed_drying_banner"/>
+       <firmware_activity_banner name="firmware_activity_banner"/>
++      <guide_home_card name="guide_home_card"/>
+       <!-- Panel container (grows to fill remaining space) -->
+       <!-- All panels are stacked here, navigation controls visibility -->
+       <lv_obj name="panel_container" width="100%" flex_grow="1" style_bg_opa="0%" style_pad_all="0">
+diff --git a/ui_xml/components/guide_home_card.xml b/ui_xml/components/guide_home_card.xml
+new file mode 100644
+index 0000000..1439f78
+--- /dev/null
++++ b/ui_xml/components/guide_home_card.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- Tutorials: above Home until the first print is done or the card is closed -->
++  <view name="guide_home_card"
++        extends="lv_obj" width="100%" height="content" flex_flow="row" style_pad_all="#space_xs"
++        style_pad_left="#space_md" style_pad_gap="#space_sm" style_radius="0" style_bg_color="#elevated_bg"
++        style_bg_opa="255" style_border_width="#border_width" style_border_side="bottom" style_border_color="#border"
++        style_flex_cross_place="center" scrollable="false" hidden="true">
++    <bind_flag_if_eq subject="guide_card_shown" flag="hidden" ref_value="0"/>
++    <icon src="help_circle" size="sm" variant="info"/>
++    <text_body width="0" flex_grow="1" bind_text="guide_card_text" long_mode="dots"/>
++    <ui_button name="guide_card_open" variant="primary" text="Show me">
++      <event_cb trigger="clicked" callback="on_guide_card_open"/>
++    </ui_button>
++    <ui_button name="guide_card_close" variant="ghost" icon="xmark">
++      <event_cb trigger="clicked" callback="on_guide_card_close"/>
++    </ui_button>
++  </view>
++</component>
+diff --git a/ui_xml/components/guide_step_row.xml b/ui_xml/components/guide_step_row.xml
+new file mode 100644
+index 0000000..433903d
+--- /dev/null
++++ b/ui_xml/components/guide_step_row.xml
+@@ -0,0 +1,39 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- One step of the first print: its number until done says 1, then a check mark -->
++  <api>
++    <prop name="number" type="string" default="1"/>
++    <prop name="title" type="string" default=""/>
++    <prop name="body" type="string" default=""/>
++    <prop name="done" type="string" default=""/>
++    <prop name="callback" type="string" default=""/>
++    <prop name="opens" type="bool" default="true"/>
++    <prop name="no_chevron" type="bool" default="false"/>
++  </api>
++  <view name="guide_step_row"
++        extends="lv_button" width="100%" height="content" clickable="$opens" flex_flow="row" style_pad_all="#space_md"
++        style_pad_gap="#space_md" style_bg_opa="0" style_border_width="0" style_shadow_width="0" style_radius="0"
++        style_flex_cross_place="center" scrollable="false">
++    <style name="styles.press_wash" selector="pressed"/>
++    <lv_obj width="28"
++            height="28" style_pad_all="0" style_bg_opa="0" style_border_width="0" scrollable="false" clickable="false"
++            event_bubble="true">
++      <text_heading name="step_number" text="$number" translation_tag="" align="center" clickable="false">
++        <bind_flag_if_eq subject="$done" flag="hidden" ref_value="1"/>
++      </text_heading>
++      <icon name="step_done" src="check_circle" size="sm" variant="success" align="center" clickable="false">
++        <bind_flag_if_eq subject="$done" flag="hidden" ref_value="0"/>
++      </icon>
++    </lv_obj>
++    <lv_obj width="0"
++            height="content" flex_grow="1" flex_flow="column" style_pad_all="0" style_pad_gap="#space_xxs"
++            style_bg_opa="0" style_border_width="0" scrollable="false" clickable="false" event_bubble="true">
++      <text_body width="100%" text="$title" long_mode="wrap"/>
++      <text_small width="100%" text="$body" long_mode="wrap" style_text_color="#text_muted"/>
++    </lv_obj>
++    <icon src="chevron_right" size="xs" variant="muted" clickable="false" event_bubble="true" hidden="$no_chevron"/>
++    <event_cb trigger="clicked" callback="$callback"/>
++  </view>
++</component>
+diff --git a/ui_xml/components/guide_word_row.xml b/ui_xml/components/guide_word_row.xml
+new file mode 100644
+index 0000000..156ab63
+--- /dev/null
++++ b/ui_xml/components/guide_word_row.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <api>
++    <prop name="title" type="string" default=""/>
++    <prop name="body" type="string" default=""/>
++  </api>
++  <!-- Already translated by its owner -->
++  <view name="guide_word_row"
++        extends="lv_obj" width="100%" height="content" flex_flow="column" style_pad_all="#space_md"
++        style_pad_gap="#space_xxs" style_bg_opa="0" style_border_width="0" scrollable="false">
++    <text_body width="100%" text="$title" translation_tag="" long_mode="wrap"/>
++    <text_small width="100%" text="$body" translation_tag="" long_mode="wrap" style_text_color="#text_muted"/>
++  </view>
++</component>
+diff --git a/ui_xml/first_print_overlay.xml b/ui_xml/first_print_overlay.xml
+new file mode 100644
+index 0000000..650db10
+--- /dev/null
++++ b/ui_xml/first_print_overlay.xml
+@@ -0,0 +1,31 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- Beginner mode: the first print in order. Each step opens the page that does it. -->
++  <view name="first_print_overlay" extends="overlay_panel" title="Your first print" bg_color="#screen_bg">
++    <overlay_panel-overlay_content style_pad_all="#space_sm" scrollable="true" flex_flow="column">
++      <ui_card width="100%" height="content" style_pad_all="0" style_pad_gap="0" flex_flow="column" scrollable="false">
++        <guide_step_row name="step_calibrate"
++                        number="1" title="Calibrate" body="The printer measures itself. You do this once."
++                        done="guide_calibrated" callback="on_guide_step_calibrate"/>
++        <guide_step_row name="step_load"
++                        number="2" title="Load filament"
++                        body="PLA is the easiest to start with. Pick the material, then tap Load."
++                        done="guide_loaded" callback="on_guide_step_load"/>
++        <guide_step_row name="step_print"
++                        number="3" title="Print something small"
++                        body="Take off anything left on the build plate, then choose a file. Under an hour is a good first print."
++                        done="guide_never" callback="on_guide_step_print"/>
++        <guide_step_row name="step_watch"
++                        number="4" title="Watch the first layer"
++                        body="The lines should lie flat and stick. If they come loose, tap Cancel."
++                        done="guide_never" callback="on_guide_step_info" opens="false" no_chevron="true"/>
++        <guide_step_row name="step_remove"
++                        number="5" title="Take it off when it is cool"
++                        body="Lift off the build plate and bend it a little: the print comes loose. Put the plate back."
++                        done="guide_never" callback="on_guide_step_info" opens="false" no_chevron="true"/>
++      </ui_card>
++    </overlay_panel-overlay_content>
++  </view>
++</component>
+diff --git a/ui_xml/guide_tip_card.xml b/ui_xml/guide_tip_card.xml
+new file mode 100644
+index 0000000..5b1d813
+--- /dev/null
++++ b/ui_xml/guide_tip_card.xml
+@@ -0,0 +1,29 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- Beginner mode: what a page is about, the first time it opens (BeginnerGuide). It takes
++       no input outside itself: the page, its buttons and the E-stop stay usable. -->
++  <view name="guide_tip_card"
++        extends="ui_card" width="62%" height="content" align="bottom_right" x="-12" y="-12" flex_flow="column"
++        style_pad_gap="#space_sm" style_shadow_width="24" style_shadow_opa="160" style_border_width="2"
++        style_border_color="#primary" scrollable="false">
++    <lv_obj width="100%"
++            height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++            style_border_width="0" style_flex_cross_place="center" scrollable="false">
++      <icon src="help_circle" size="sm" variant="info"/>
++      <text_heading name="guide_tip_title" width="0" flex_grow="1" bind_text="guide_tip_title"/>
++    </lv_obj>
++    <text_body name="guide_tip_body" width="100%" bind_text="guide_tip_body" long_mode="wrap"/>
++    <lv_obj width="100%"
++            height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++            style_border_width="0" style_flex_main_place="space_between" scrollable="false">
++      <ui_button name="guide_tip_stop" variant="ghost" text="Don't explain again">
++        <event_cb trigger="clicked" callback="on_guide_tip_stop"/>
++      </ui_button>
++      <ui_button name="guide_tip_ok" variant="primary" text="Got it">
++        <event_cb trigger="clicked" callback="on_guide_tip_ok"/>
++      </ui_button>
++    </lv_obj>
++  </view>
++</component>
+diff --git a/ui_xml/guide_words_overlay.xml b/ui_xml/guide_words_overlay.xml
+new file mode 100644
+index 0000000..4582da4
+--- /dev/null
++++ b/ui_xml/guide_words_overlay.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- Every explanation of beginner mode; the rows come from BeginnerGuide's topics -->
++  <view name="guide_words_overlay" extends="overlay_panel" title="This printer and 3D printing words" bg_color="#screen_bg">
++    <overlay_panel-overlay_content style_pad_all="#space_sm" scrollable="true" flex_flow="column">
++      <ui_card name="guide_words"
++               width="100%" height="content" style_pad_all="0" style_pad_gap="0" flex_flow="column" scrollable="false"/>
++    </overlay_panel-overlay_content>
++  </view>
++</component>
+diff --git a/ui_xml/settings_help_overlay.xml b/ui_xml/settings_help_overlay.xml
+index 9851cd9..ad1ac9c 100644
+--- a/ui_xml/settings_help_overlay.xml
++++ b/ui_xml/settings_help_overlay.xml
+@@ -13,6 +13,16 @@
+       <!-- All help/about actions live in a single grouped-list card (no section
+            headers in this overlay); the card owns the horizontal inset. -->
+       <setting_group name="group_help">
++        <!-- In helix::guide::Level order -->
++        <setting_dropdown_row name="row_guide_level"
++                              label="Tutorials" icon="help_circle" description="Explain a page the first time it opens"
++                              options="Off&#10;This printer only&#10;Everything"
++                              options_tag="Off&#10;This printer only&#10;Everything"
++                              bind_selected="settings_guide_level" callback="on_guide_level_changed"/>
++        <setting_action_row name="row_guide_words"
++                            label="This printer and 3D printing words" icon="book"
++                            description="What is special here, and what Z offset, slicer and others mean"
++                            callback="on_guide_words_clicked"/>
+         <setting_action_row name="row_replay_tour"
+                             label="Replay Welcome Tour" icon="play_circle"
+                             description="See the quick tour of HelixScreen again" callback="on_replay_tour_clicked"/>
+diff --git a/ui_xml/wizard_experience.xml b/ui_xml/wizard_experience.xml
+new file mode 100644
+index 0000000..7f70056
+--- /dev/null
++++ b/ui_xml/wizard_experience.xml
+@@ -0,0 +1,83 @@
++<?xml version="1.0"?>
++<!-- Copyright (C) 2026 356C LLC -->
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<component>
++  <!-- First-Run Wizard: how much the tutorials explain, asked once. An answer goes on by
++       itself. user_data is helix::guide::Level. -->
++  <consts>
++    <str name="step_title" value="How much should the screen explain?" value_tag="How much should the screen explain?"/>
++    <str name="step_subtitle"
++         value="You can change this later in Settings, Help &amp; About."
++         value_tag="You can change this later in Settings, Help &amp; About."/>
++  </consts>
++  <styles>
++    <style name="chosen" outline_width="2" outline_color="#primary" outline_pad="-1"/>
++  </styles>
++  <view name="wizard_experience_root"
++        extends="lv_obj" width="100%" height="100%" style_bg_opa="0" style_border_width="0" style_pad_all="0"
++        flex_flow="column" style_pad_gap="#space_sm" scrollable="false">
++    <lv_button name="btn_experience_beginner"
++               width="100%" height="0" flex_grow="1" flex_flow="column" style_pad_all="#space_md"
++               style_pad_gap="#space_xs" style_shadow_width="0" style_flex_main_place="center" scrollable="false"
++               style_bg_color="#card_bg" style_border_width="1" style_border_color="#border"
++               style_radius="#border_radius">
++      <bind_style_if_eq name="chosen" subject="wizard_experience_choice" ref_value="2"/>
++      <style name="styles.press_wash" selector="pressed"/>
++      <lv_obj width="100%"
++              height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++              style_border_width="0" style_flex_cross_place="center" scrollable="false" clickable="false"
++              event_bubble="true">
++        <lv_obj width="0"
++                height="content" flex_grow="1" flex_flow="column" style_pad_all="0" style_pad_gap="#space_xxs"
++                style_bg_opa="0" style_border_width="0" scrollable="false" clickable="false" event_bubble="true">
++          <text_body width="100%" text="This is my first 3D printer" clickable="false"/>
++          <text_small width="100%" text="Explains each page once and takes you through your first print." long_mode="wrap" clickable="false" style_text_color="#text_muted"/>
++        </lv_obj>
++        <icon src="chevron_right" size="xs" variant="muted" clickable="false" event_bubble="true"/>
++      </lv_obj>
++      <event_cb trigger="clicked" callback="on_wizard_experience" user_data="2"/>
++    </lv_button>
++    <lv_button name="btn_experience_printer"
++               width="100%" height="0" flex_grow="1" flex_flow="column" style_pad_all="#space_md"
++               style_pad_gap="#space_xs" style_shadow_width="0" style_flex_main_place="center" scrollable="false"
++               style_bg_color="#card_bg" style_border_width="1" style_border_color="#border"
++               style_radius="#border_radius">
++      <bind_style_if_eq name="chosen" subject="wizard_experience_choice" ref_value="1"/>
++      <style name="styles.press_wash" selector="pressed"/>
++      <lv_obj width="100%"
++              height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++              style_border_width="0" style_flex_cross_place="center" scrollable="false" clickable="false"
++              event_bubble="true">
++        <lv_obj width="0"
++                height="content" flex_grow="1" flex_flow="column" style_pad_all="0" style_pad_gap="#space_xxs"
++                style_bg_opa="0" style_border_width="0" scrollable="false" clickable="false" event_bubble="true">
++          <text_body width="100%" text="I know 3D printing, but not this printer" clickable="false"/>
++          <text_small width="100%" text="Explains only what is different about this printer." long_mode="wrap" clickable="false" style_text_color="#text_muted"/>
++        </lv_obj>
++        <icon src="chevron_right" size="xs" variant="muted" clickable="false" event_bubble="true"/>
++      </lv_obj>
++      <event_cb trigger="clicked" callback="on_wizard_experience" user_data="1"/>
++    </lv_button>
++    <lv_button name="btn_experience_off"
++               width="100%" height="0" flex_grow="1" flex_flow="column" style_pad_all="#space_md"
++               style_pad_gap="#space_xs" style_shadow_width="0" style_flex_main_place="center" scrollable="false"
++               style_bg_color="#card_bg" style_border_width="1" style_border_color="#border"
++               style_radius="#border_radius">
++      <bind_style_if_eq name="chosen" subject="wizard_experience_choice" ref_value="0"/>
++      <style name="styles.press_wash" selector="pressed"/>
++      <lv_obj width="100%"
++              height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++              style_border_width="0" style_flex_cross_place="center" scrollable="false" clickable="false"
++              event_bubble="true">
++        <lv_obj width="0"
++                height="content" flex_grow="1" flex_flow="column" style_pad_all="0" style_pad_gap="#space_xxs"
++                style_bg_opa="0" style_border_width="0" scrollable="false" clickable="false" event_bubble="true">
++          <text_body width="100%" text="No tutorials" clickable="false"/>
++          <text_small width="100%" text="No tour and no explanations." long_mode="wrap" clickable="false" style_text_color="#text_muted"/>
++        </lv_obj>
++        <icon src="chevron_right" size="xs" variant="muted" clickable="false" event_bubble="true"/>
++      </lv_obj>
++      <event_cb trigger="clicked" callback="on_wizard_experience" user_data="0"/>
++    </lv_button>
++  </view>
++</component>

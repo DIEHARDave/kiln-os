@@ -19,22 +19,23 @@ install). Our AD5X steps are added by a HelixScreen patch:
 |---|------|--------|
 | 1 | Touch calibration (on a fresh install always: the seed has no valid calibration; skipped once one is saved) | HelixScreen |
 | 2 | Language (English or Russian, patch 0033) | HelixScreen |
-| 3 | Wi-Fi (optional) | HelixScreen |
-| 4 | Connection (auto, local Moonraker) | HelixScreen |
-| 5 | **Time zone** | HelixScreen (patch 0006) |
-| 6 | **Nozzle size** (`SET_NOZZLE_SIZE`) | HelixScreen (patch 0008) |
-| 7 | **Self-check** | AD5X step, `STEP=selfcheck` |
-| 8 | **Vibration compensation** | AD5X step, `STEP=shaper` |
-| 9 | **Purge box check** (is the nozzle over the trash bin? `TRASH_OFFSET X= Y=` moves it) | AD5X step, `STEP=trash` |
-| 10 | **Bed soak calibration** (optional, about 30 min; starts from a cold bed) | AD5X step, `STEP=soak` |
-| 11 | **PID tune** (nozzle 220, bed 60) | AD5X step, `STEP=pid` |
-| 12 | **Bed mesh** (bed at 60 and settled: from cold it waits up to 25 min for that; cleans the nozzle on the bed edge first) | AD5X step, `STEP=mesh` |
-| 13 | **Filament** (the material in each slot; which slot is in the toolhead, found by itself when Kiln doesn't know) | AD5X step, `STEP=filament` |
-| 14 | **IFS tuning** (load filament in slots first) | AD5X step, `STEP=ifs` |
-| 15 | **Z offset: first layer** (test patch; optional load cell estimate first, `ESTIMATE=1`, when `zoffset_estimate: 1`; then "remove the test print") | AD5X step, `STEP=zoffset` (+ live adjust) |
-| 16 | **Summary** (the results, before Save) | AD5X step, `STEP=summary` |
-| 17 | **Save** (SAVE_CONFIG, Klipper restarts) | AD5X step, `STEP=finish` |
-| 18 | Preferences | HelixScreen (telemetry stays off) |
+| 3 | **How much the screen explains** (first 3D printer, new to this printer, no tutorials; a tap answers and goes on) | HelixScreen (patch 0153) |
+| 4 | Wi-Fi (optional) | HelixScreen |
+| 5 | Connection (auto, local Moonraker) | HelixScreen |
+| 6 | **Time zone** | HelixScreen (patch 0006) |
+| 7 | **Nozzle size** (`SET_NOZZLE_SIZE`) | HelixScreen (patch 0008) |
+| 8 | **Self-check** | AD5X step, `STEP=selfcheck` |
+| 9 | **Vibration compensation** | AD5X step, `STEP=shaper` |
+| 10 | **Purge box check** (is the nozzle over the trash bin? `TRASH_OFFSET X= Y=` moves it) | AD5X step, `STEP=trash` |
+| 11 | **Bed soak calibration** (optional, about 30 min; starts from a cold bed) | AD5X step, `STEP=soak` |
+| 12 | **PID tune** (nozzle 220, bed 60) | AD5X step, `STEP=pid` |
+| 13 | **Bed mesh** (bed at 60 and settled: from cold it waits up to 25 min for that; cleans the nozzle on the bed edge first) | AD5X step, `STEP=mesh` |
+| 14 | **Filament** (the material in each slot; which slot is in the toolhead, found by itself when Kiln doesn't know) | AD5X step, `STEP=filament` |
+| 15 | **IFS tuning** (load filament in slots first) | AD5X step, `STEP=ifs` |
+| 16 | **Z offset: first layer** (test patch; optional load cell estimate first, `ESTIMATE=1`, when `zoffset_estimate: 1`; then "remove the test print") | AD5X step, `STEP=zoffset` (+ live adjust) |
+| 17 | **Summary** (the results, before Save) | AD5X step, `STEP=summary` |
+| 18 | **Save** (SAVE_CONFIG, Klipper restarts) | AD5X step, `STEP=finish` |
+| 19 | Preferences (left out on a first 3D printer) | HelixScreen (telemetry stays off) |
 
 Every AD5X step has Start, Skip and (while running) Abort. A failed step
 shows the message and offers Retry / Skip.
