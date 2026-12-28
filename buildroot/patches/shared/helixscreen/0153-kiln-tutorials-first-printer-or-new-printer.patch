@@ -20,12 +20,12 @@ move or command waits for them. "Don't explain again" ends all of it; Settings
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
- include/beginner_guide.h                          | 165 ++++++++
+ include/beginner_guide.h                          | 170 ++++++++
  include/print_start_checks.h                      |   2 +
  include/printer_capabilities_state.h              |   1 +
  include/printer_discovery.h                       |  10 +
  include/system_settings_manager.h                 |  19 +
- include/ui_calibration_hub_overlay.h              |   2 +
+ include/ui_calibration_hub_overlay.h              |   3 +
  include/ui_settings_system.h                      |   1 +
  include/ui_wizard_experience.h                    |  39 ++
  include/ui_wizard_preferences.h                   |   4 +
@@ -40,7 +40,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/ui/print/ui_print_start_controller.cpp        |   2 +
  src/ui/settings/ui_settings_help.cpp              |   8 +
  src/ui/settings/ui_settings_system.cpp            |  14 +
- src/ui/tour/beginner_guide.cpp                    | 458 ++++++++++++++++++++++
+ src/ui/tour/beginner_guide.cpp                    | 464 ++++++++++++++++++++++
  src/ui/tour/first_run_tour.cpp                    |   7 +
  src/ui/wizard/ui_wizard_experience.cpp            |  63 +++
  src/ui/wizard/ui_wizard_preferences.cpp           |   5 +
@@ -57,18 +57,18 @@ Upstream-Status: Inappropriate [Kiln-specific]
  ui_xml/components/guide_step_row.xml              |  39 ++
  ui_xml/components/guide_word_row.xml              |  16 +
  ui_xml/first_print_overlay.xml                    |  31 ++
- ui_xml/guide_tip_card.xml                         |  29 ++
+ ui_xml/guide_tip_card.xml                         |  31 ++
  ui_xml/guide_words_overlay.xml                    |  12 +
  ui_xml/settings_help_overlay.xml                  |  10 +
  ui_xml/wizard_experience.xml                      |  83 ++++
- 41 files changed, 1348 insertions(+), 31 deletions(-)
+ 41 files changed, 1362 insertions(+), 31 deletions(-)
 
 diff --git a/include/beginner_guide.h b/include/beginner_guide.h
 new file mode 100644
-index 0000000..a59043c
+index 0000000..8f911b4
 --- /dev/null
 +++ b/include/beginner_guide.h
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,170 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#pragma once
 +
@@ -221,6 +221,7 @@ index 0000000..a59043c
 +FirstPrintOverlay& get_first_print_overlay();
 +
 +/// Every explanation in one list, this printer's first; for anyone, at any time.
++/// From the home card of someone who knows 3D printing: only this printer's.
 +class WordsOverlay : public OverlayBase {
 +  public:
 +    const char* get_name() const override {
@@ -230,6 +231,10 @@ index 0000000..a59043c
 +        return "guide_words_overlay";
 +    }
 +    void before_show() override;
++    void show_list(bool only_this_printer);
++
++  private:
++    bool only_this_printer_ = false;
 +};
 +WordsOverlay& get_words_overlay();
 +
@@ -344,15 +349,16 @@ index 8492368..f5ac1d0 100644
      };
  
 diff --git a/include/ui_calibration_hub_overlay.h b/include/ui_calibration_hub_overlay.h
-index 8837cd2..436f16a 100644
+index 8837cd2..572c83e 100644
 --- a/include/ui_calibration_hub_overlay.h
 +++ b/include/ui_calibration_hub_overlay.h
-@@ -87,6 +87,8 @@ class CalibrationHubOverlay : public OverlayBase {
+@@ -87,6 +87,9 @@ class CalibrationHubOverlay : public OverlayBase {
  [[nodiscard]] std::string guided_banner_text(int due, int minutes);
  
  CalibrationHubOverlay& get_calibration_hub_overlay();
-+/// Steps of the guided run that never ran on this printer
-+[[nodiscard]] int calibration_steps_due();
++/// Steps of the guided run that never ran on this printer; without @p optional
++/// not the ones it lets the owner skip
++[[nodiscard]] int calibration_steps_due(bool optional);
  
  /// Registers the Advanced panel's Calibration row callback. Startup, before XML.
  void init_calibration_hub_row_handler();
@@ -574,14 +580,14 @@ index e12a5ed..12050f2 100644
          return "Appearance";
      case StepId::ScreenPower:
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index ca097a6..7e0eddd 100644
+index ca097a6..b89c295 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 @@ -92,6 +92,18 @@ std::string guided_banner_text(int due, int minutes) {
      return fmt::format(lv_tr("Nothing due · about {} min"), minutes);
  }
  
-+int calibration_steps_due() {
++int calibration_steps_due([[maybe_unused]] bool optional) {
 +    const auto& history = calibration::CalibrationHistory::instance();
 +    int due = 0;
 +    for (const auto& s :
@@ -601,7 +607,7 @@ index ca097a6..7e0eddd 100644
      }
      std::vector<calibration::StepInfo> picked;
 -    int due = 0;
-+    const int due = calibration_steps_due();
++    const int due = calibration_steps_due(/*optional=*/true);
      for (const auto& s : calibration::guided_run_steps(steps)) {
          if (calibration::picked_by_default(s)) {
              picked.push_back(s);
@@ -630,7 +636,7 @@ index 35cd1ec..59310a3 100644
  }
  
 diff --git a/src/ui/settings/ui_settings_help.cpp b/src/ui/settings/ui_settings_help.cpp
-index 8e12fd9..1bc08c1 100644
+index 8e12fd9..d705746 100644
 --- a/src/ui/settings/ui_settings_help.cpp
 +++ b/src/ui/settings/ui_settings_help.cpp
 @@ -15,6 +15,7 @@
@@ -651,7 +657,7 @@ index 8e12fd9..1bc08c1 100644
 +                 static_cast<helix::guide::Level>(helix::ui::event_selected(e)));
 +         }},
 +        {"on_guide_words_clicked",
-+         [](lv_event_t*) { helix::guide::get_words_overlay().show(lv_screen_active()); }},
++         [](lv_event_t*) { helix::guide::get_words_overlay().show_list(false); }},
          {"on_debug_bundle_clicked",
           [](lv_event_t*) {
               spdlog::info("[HelpSettingsOverlay] Upload Debug Bundle clicked");
@@ -689,10 +695,10 @@ index 3286b5e..051a6e9 100644
  
 diff --git a/src/ui/tour/beginner_guide.cpp b/src/ui/tour/beginner_guide.cpp
 new file mode 100644
-index 0000000..aa2e668
+index 0000000..92eb61f
 --- /dev/null
 +++ b/src/ui/tour/beginner_guide.cpp
-@@ -0,0 +1,458 @@
+@@ -0,0 +1,464 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +#include "beginner_guide.h"
 +
@@ -965,7 +971,7 @@ index 0000000..aa2e668
 +        }
 +    }
 +    close_card(); // saves the config
-+    get_words_overlay().show(lv_screen_active());
++    get_words_overlay().show_list(/*only_this_printer=*/true);
 +}
 +
 +void BeginnerGuide::close_card() {
@@ -977,7 +983,7 @@ index 0000000..aa2e668
 +    if (!inited_) {
 +        return;
 +    }
-+    lv_subject_set_int(&calibrated_, helix::ui::calibration_steps_due() == 0 ? 1 : 0);
++    lv_subject_set_int(&calibrated_, helix::ui::calibration_steps_due(/*optional=*/false) == 0 ? 1 : 0);
 +    auto& sensors = FilamentSensorManager::instance();
 +    const bool loaded = sensors.runout_sensor_reports_filament() ||
 +                        sensors.is_filament_detected(FilamentSensorRole::TOOLHEAD) ||
@@ -1132,6 +1138,11 @@ index 0000000..aa2e668
 +    return helix::lazy_global<WordsOverlay>("GuideWordsOverlay");
 +}
 +
++void WordsOverlay::show_list(bool only_this_printer) {
++    only_this_printer_ = only_this_printer;
++    show(lv_screen_active());
++}
++
 +void WordsOverlay::before_show() {
 +    lv_obj_t* list = overlay_root_ ? lv_obj_find_by_name(overlay_root_, "guide_words") : nullptr;
 +    if (!list) {
@@ -1141,7 +1152,8 @@ index 0000000..aa2e668
 +    const PrinterFacts has = printer_facts();
 +    for (const Level level : {Level::ThisPrinter, Level::Beginner}) {
 +        for (const Topic& t : topics()) {
-+            if (t.level != level || (t.applies && !t.applies(has))) {
++            if (t.level != level || (t.applies && !t.applies(has)) ||
++                (only_this_printer_ && level != Level::ThisPrinter)) {
 +                continue;
 +            }
 +            const char* attrs[] = {"title", lv_tr(t.title), "body", lv_tr(t.body), nullptr};
@@ -1718,7 +1730,7 @@ index 0db469d..292b0a9 100644
        <lv_obj name="panel_container" width="100%" flex_grow="1" style_bg_opa="0%" style_pad_all="0">
 diff --git a/ui_xml/components/guide_home_card.xml b/ui_xml/components/guide_home_card.xml
 new file mode 100644
-index 0000000..1439f78
+index 0000000..b901d01
 --- /dev/null
 +++ b/ui_xml/components/guide_home_card.xml
 @@ -0,0 +1,21 @@
@@ -1738,7 +1750,7 @@ index 0000000..1439f78
 +    <ui_button name="guide_card_open" variant="primary" text="Show me">
 +      <event_cb trigger="clicked" callback="on_guide_card_open"/>
 +    </ui_button>
-+    <ui_button name="guide_card_close" variant="ghost" icon="xmark">
++    <ui_button name="guide_card_close" click_focusable="false" variant="ghost" icon="xmark">
 +      <event_cb trigger="clicked" callback="on_guide_card_close"/>
 +    </ui_button>
 +  </view>
@@ -1849,10 +1861,10 @@ index 0000000..650db10
 +</component>
 diff --git a/ui_xml/guide_tip_card.xml b/ui_xml/guide_tip_card.xml
 new file mode 100644
-index 0000000..5b1d813
+index 0000000..9cb8892
 --- /dev/null
 +++ b/ui_xml/guide_tip_card.xml
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,31 @@
 +<?xml version="1.0"?>
 +<!-- Copyright (C) 2026 356C LLC -->
 +<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
@@ -1873,10 +1885,12 @@ index 0000000..5b1d813
 +    <lv_obj width="100%"
 +            height="content" flex_flow="row" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
 +            style_border_width="0" style_flex_main_place="space_between" scrollable="false">
-+      <ui_button name="guide_tip_stop" variant="ghost" text="Don't explain again">
++      <!-- A tap must not focus these: the focus would move on into the page as the
++           card goes away, and scroll it -->
++      <ui_button name="guide_tip_stop" click_focusable="false" variant="ghost" text="Don't explain again">
 +        <event_cb trigger="clicked" callback="on_guide_tip_stop"/>
 +      </ui_button>
-+      <ui_button name="guide_tip_ok" variant="primary" text="Got it">
++      <ui_button name="guide_tip_ok" click_focusable="false" variant="primary" text="Got it">
 +        <event_cb trigger="clicked" callback="on_guide_tip_ok"/>
 +      </ui_button>
 +    </lv_obj>

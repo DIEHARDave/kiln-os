@@ -23,10 +23,10 @@ run that heats each nozzle to wipe it; it was only on the Z offset page.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
- include/calibration_catalog.h                     |   6 ++
- include/printer_discovery.h                       |   6 ++
+ include/calibration_catalog.h                     |   6 +
+ include/printer_discovery.h                       |   6 +
  include/ui_calibration_run_overlay.h              |   1 +
- include/ui_kiln_run_overlay.h                     |  19 ++++
+ include/ui_kiln_run_overlay.h                     |  22 ++++
  include/ui_overlay_pa_tuning.h                    |   2 +
  include/ui_panel_filament.h                       |   1 +
  include/ui_wizard_calibration.h                   |   2 +-
@@ -36,18 +36,19 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/printer/calibration_catalog_inputs.cpp        |   3 +
  src/printer/printer_discovery_parse.cpp           |   4 +
  src/printer/toolchanger_addon.cpp                 |   4 +-
- src/ui/calibration/ui_calibration_hub_overlay.cpp |  39 +++++++-
+ src/ui/calibration/ui_calibration_hub_overlay.cpp |  47 ++++++-
  src/ui/calibration/ui_calibration_run_overlay.cpp |   5 +
- src/ui/calibration/ui_kiln_run_overlay.cpp        | 112 +++++++++++++++++++++-
+ src/ui/calibration/ui_kiln_run_overlay.cpp        | 144 +++++++++++++++++++++-
  src/ui/calibration/ui_overlay_pa_tuning.cpp       |   5 +
- src/ui/controls/ui_panel_advanced.cpp             |   6 ++
- src/ui/filament/ui_panel_filament.cpp             |  12 ++-
- src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++++-
- ui_xml/advanced_panel.xml                         |   6 ++
- ui_xml/calibration_run_overlay.xml                |   6 ++
+ src/ui/controls/ui_panel_advanced.cpp             |   6 +
+ src/ui/filament/ui_panel_filament.cpp             |  12 +-
+ src/ui/wizard/ui_wizard_calibration.cpp           |  55 ++++++++-
+ tests/unit/test_kiln_run_temperatures.cpp         |  24 ++++
+ ui_xml/advanced_panel.xml                         |   6 +
+ ui_xml/calibration_run_overlay.xml                |   6 +
  ui_xml/kiln_run_overlay.xml                       |   2 +-
- ui_xml/pa_tuning_overlay.xml                      |  18 +++-
- 24 files changed, 317 insertions(+), 17 deletions(-)
+ ui_xml/pa_tuning_overlay.xml                      |  18 ++-
+ 25 files changed, 382 insertions(+), 19 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
@@ -110,7 +111,7 @@ index 8186a22..01f15e1 100644
      helix::Subject offers_save_;
      helix::Subject hide_discard_;
 diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
-index 97d7505..1628383 100644
+index 97d7505..b233e08 100644
 --- a/include/ui_kiln_run_overlay.h
 +++ b/include/ui_kiln_run_overlay.h
 @@ -16,6 +16,7 @@
@@ -121,7 +122,17 @@ index 97d7505..1628383 100644
  #include <string>
  #include <vector>
  
-@@ -59,6 +60,10 @@ class KilnRunOverlay : public OverlayBase {
+@@ -39,6 +40,9 @@ struct KilnRunStatus {
+ /// Parse a printer.objects.query response; state stays empty without kiln_setup.
+ [[nodiscard]] KilnRunStatus parse_kiln_run_status(const nlohmann::json& response);
+ 
++/// @p text with its temperatures ("240 C", "120 of 240 C") in the display unit.
++[[nodiscard]] std::string temperatures_in_display_unit(const std::string& text);
++
+ class KilnRunOverlay : public OverlayBase {
+   public:
+     static constexpr size_t kMaxTools = 4;
+@@ -59,6 +63,10 @@ class KilnRunOverlay : public OverlayBase {
      /// Start @p macro and show it under @p title; the run under way when there
      /// is one.
      void start(const std::string& macro, const std::string& title);
@@ -132,7 +143,7 @@ index 97d7505..1628383 100644
      /// A prompt of the run becomes this screen's page. False: not this run's,
      /// it belongs in a dialog.
      bool take_prompt(const PromptData& data);
-@@ -78,6 +83,8 @@ class KilnRunOverlay : public OverlayBase {
+@@ -78,6 +86,8 @@ class KilnRunOverlay : public OverlayBase {
      void poll();
      void apply(const KilnRunStatus& status, bool sent_after_close);
      void end(const std::string& title, const std::string& text);
@@ -141,7 +152,7 @@ index 97d7505..1628383 100644
      void clear_buttons();
      void leave_question();
  
-@@ -88,6 +95,10 @@ class KilnRunOverlay : public OverlayBase {
+@@ -88,6 +98,10 @@ class KilnRunOverlay : public OverlayBase {
      /// one before it).
      bool seen_running_ = false;
      int stale_polls_ = 0;
@@ -152,7 +163,7 @@ index 97d7505..1628383 100644
      std::array<std::string, kMaxButtons> button_gcode_;
      LvglTimerGuard timer_;
      helix::AsyncLifetimeGuard lifetime_;
-@@ -105,6 +116,8 @@ class KilnRunOverlay : public OverlayBase {
+@@ -105,6 +119,8 @@ class KilnRunOverlay : public OverlayBase {
      helix::Subject percent_;
      helix::Subject working_; ///< 1 between questions
      helix::Subject ended_;
@@ -161,7 +172,7 @@ index 97d7505..1628383 100644
      helix::Subject tool_count_;
      std::array<helix::Subject, kMaxTools> tool_{};
      std::array<helix::Subject, kMaxButtons> button_shown_{};
-@@ -114,6 +127,12 @@ class KilnRunOverlay : public OverlayBase {
+@@ -114,6 +130,12 @@ class KilnRunOverlay : public OverlayBase {
  
  KilnRunOverlay& get_kiln_run_overlay();
  
@@ -310,7 +321,7 @@ index 7adcc0c..4da814a 100644
      }
      return helix::ui::ToolNumberStyle::Physical;
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index f64ab2f..ee1ff3f 100644
+index bbf03ad..963d282 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 @@ -63,6 +63,10 @@ bool same_object(const std::string& name, const char* lower) {
@@ -324,22 +335,31 @@ index f64ab2f..ee1ff3f 100644
  } // namespace
  #endif
  
-@@ -142,6 +146,14 @@ int calibration_steps_due() {
+@@ -142,6 +146,17 @@ int calibration_steps_due([[maybe_unused]] bool optional) {
              due += history.entry(s.id) ? 0 : 1;
          }
      }
 +#if defined(HELIX_KILN_CREATOR5)
 +    // The guided run starts with the bowl and the motors there (as the first setup)
 +    if (get_printer_state().get_discovery().kiln_bowl_ready()) {
-+        for (const char* step : {"tool_offsets", "z_offset", "nozzle_xy", "motor_ripple"}) {
-+            due += history.entry(step) ? 0 : 1;
++        due += history.entry("z_offset") ? 0 : 1;
++        if (optional) {
++            for (const char* step : {"nozzle_xy", "motor_ripple"}) {
++                due += history.entry(step) ? 0 : 1;
++            }
 +        }
 +    }
 +#endif
      return due;
  }
  
-@@ -230,7 +242,14 @@ void CalibrationHubOverlay::refresh() {
+@@ -225,12 +240,24 @@ void CalibrationHubOverlay::refresh() {
+     }
+ #if defined(HELIX_KILN_CREATOR5)
+     const auto& objects = get_printer_state().get_discovery().printer_objects();
++    const bool bowl = get_printer_state().get_discovery().kiln_bowl_ready();
+     for (size_t i = 0; i < kKilnRuns.size(); ++i) {
+         const bool there = std::any_of(objects.begin(), objects.end(), [i](const std::string& o) {
              return same_object(o, kKilnRuns[i].object);
          });
          lv_subject_set_int(&kiln_shown_[i], there ? 1 : 0);
@@ -347,15 +367,19 @@ index f64ab2f..ee1ff3f 100644
 +        const auto* last = history.entry(kiln_step_id(kKilnRuns[i]));
 +        const auto date = last ? calibration::parse_iso_date(last->date) : std::nullopt;
 +        lv_subject_set_int(&kiln_tone_[i],
-+                           static_cast<int>(date ? TileTone::Done : TileTone::Idle));
++                           static_cast<int>(date    ? TileTone::Done
++                                            : bowl ? TileTone::Due
++                                                   : TileTone::Idle));
++        // Counted in the banner's "steps due": the tile says which they are
 +        lv_subject_set_string(
 +            &kiln_status_[i],
 +            date ? fmt::format(lv_tr("Done {}"), locale::format_localized_month_day(&*date)).c_str()
-+                 : lv_tr(kKilnRuns[i].detail));
++            : bowl ? lv_tr("Never run")
++                   : lv_tr(kKilnRuns[i].detail));
      }
  #endif
      std::vector<calibration::StepInfo> picked;
-@@ -243,10 +262,15 @@ void CalibrationHubOverlay::refresh() {
+@@ -243,10 +270,15 @@ void CalibrationHubOverlay::refresh() {
  #if defined(HELIX_PLATFORM_ESP32)
      // The guided run is not in the firmware: its steps drive excluded panels.
      picked.clear();
@@ -373,7 +397,7 @@ index f64ab2f..ee1ff3f 100644
      spdlog::debug("[{}] {} calibration step(s)", get_name(), steps.size());
  }
  
-@@ -267,8 +291,7 @@ void init_calibration_hub_row_handler() {
+@@ -267,8 +299,7 @@ void init_calibration_hub_row_handler() {
           [](lv_event_t* e) {
               const char* step = static_cast<const char*>(lv_event_get_user_data(e));
               for (const KilnRunTile& run : kKilnRuns) {
@@ -383,7 +407,7 @@ index f64ab2f..ee1ff3f 100644
                       get_kiln_run_overlay().start(run.macro, lv_tr(run.title));
                   }
               }
-@@ -276,6 +299,12 @@ void init_calibration_hub_row_handler() {
+@@ -276,6 +307,12 @@ void init_calibration_hub_row_handler() {
  #endif
          {"on_guided_calibration_clicked",
           [](lv_event_t*) {
@@ -420,10 +444,10 @@ index 2d8cb2b..ba1b74a 100644
          calibration::guided_run_steps(calibration::current_printer_steps(get_printer_state()));
      picked_.fill(false);
 diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_kiln_run_overlay.cpp
-index b7d9611..c70a5d6 100644
+index b7d9611..f0d55d5 100644
 --- a/src/ui/calibration/ui_kiln_run_overlay.cpp
 +++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
-@@ -2,10 +2,12 @@
+@@ -2,11 +2,14 @@
  #include "ui_kiln_run_overlay.h"
  
  #include "ui_callback_helpers.h"
@@ -434,9 +458,20 @@ index b7d9611..c70a5d6 100644
  #include "app_globals.h"
 +#include "calibration_history_store.h"
  #include "core/static_panel_registry.h"
++#include "core/temperature_units.h"
  #include "core/static_subject_registry.h"
  #include "i_moonraker_api.h"
-@@ -32,6 +34,12 @@ constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
+ #include "i_moonraker_client.h"
+@@ -15,6 +18,8 @@
+ 
+ #include <spdlog/spdlog.h>
+ 
++#include <regex>
++
+ #include <algorithm>
+ #include <cmath>
+ 
+@@ -32,6 +37,12 @@ constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
  constexpr uint32_t kPollMs = 1000;
  /// Polls the printer may still report the run before this one.
  constexpr int kStartPolls = 5;
@@ -449,7 +484,7 @@ index b7d9611..c70a5d6 100644
  
  std::string string_at(const nlohmann::json& object, const char* key) {
      const auto it = object.find(key);
-@@ -106,6 +114,7 @@ void KilnRunOverlay::init_subjects() {
+@@ -106,6 +117,7 @@ void KilnRunOverlay::init_subjects() {
      add_int(percent_, 0, "kiln_run_percent");
      add_int(working_, 1, "kiln_run_working");
      add_int(ended_, 0, "kiln_run_ended");
@@ -457,7 +492,7 @@ index b7d9611..c70a5d6 100644
      add_int(tool_count_, 0, "kiln_run_tool_count");
      for (size_t i = 0; i < kMaxTools; ++i) {
          add_int(tool_[i], Waiting, "kiln_run_tool_" + std::to_string(i));
-@@ -141,6 +150,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -141,6 +153,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
      }
      if (!running_) {
          running_ = true;
@@ -467,7 +502,7 @@ index b7d9611..c70a5d6 100644
          seen_running_ = false;
          stale_polls_ = 0;
          clear_buttons();
-@@ -157,7 +169,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -157,7 +172,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
              [](lv_timer_t* t) { static_cast<KilnRunOverlay*>(lv_timer_get_user_data(t))->poll(); },
              kPollMs, this));
      }
@@ -478,7 +513,7 @@ index b7d9611..c70a5d6 100644
      lv_subject_notify(&title_);
  }
  
-@@ -215,14 +229,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -215,14 +232,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (!live && !seen_running_ && ++stale_polls_ < kStartPolls) {
          return; // the run before this one
      }
@@ -508,7 +543,7 @@ index b7d9611..c70a5d6 100644
              end(lv_tr("Finished"), status.result.empty() ? status.message : status.result);
          } else if (status.state == "aborted") {
              end(lv_tr("Stopped"), lv_tr("The heaters are off."));
-@@ -234,6 +262,15 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -234,12 +265,45 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (closed_ && sent_after_close && status.state != "waiting_user") {
          leave_question(); // answered elsewhere
      }
@@ -522,9 +557,49 @@ index b7d9611..c70a5d6 100644
 +    }
 +    unasked_polls_ = 0;
      if (!asking_) {
-         set_text(heading_, status.message);
+-        set_text(heading_, status.message);
++        set_text(heading_, temperatures_in_display_unit(status.message));
          lv_subject_set_int(&percent_, status.percent);
-@@ -272,6 +309,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+     }
+ }
+ 
++std::string temperatures_in_display_unit(const std::string& text) {
++    // The printer writes Celsius, one number or "now of target"
++    static const std::regex kTemp(R"((\d{1,3})( of )?(\d{1,3})? C\b)");
++    const auto show = [](const std::string& celsius) {
++        return std::to_string(units::to_display_temp_whole(std::stod(celsius)));
++    };
++    std::string out;
++    auto rest = text.cbegin();
++    for (std::sregex_iterator it(text.begin(), text.end(), kTemp), end; it != end; ++it) {
++        const std::smatch& m = *it;
++        if (m[2].matched != m[3].matched) {
++            continue;
++        }
++        out.append(rest, m[0].first);
++        out += show(m[1]);
++        if (m[3].matched) {
++            out += m[2].str() + show(m[3]);
++        }
++        out += units::display_temp_symbol();
++        rest = m[0].second;
++    }
++    return out.append(rest, text.cend());
++}
++
+ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+     if (!running_) {
+         return false;
+@@ -264,7 +328,7 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+         text += (text.empty() ? "" : "\n\n") + line;
+     }
+     set_text(heading_, data.title);
+-    set_text(text_, text);
++    set_text(text_, temperatures_in_display_unit(text));
+     for (size_t i = 0; i < answers.size(); ++i) {
+         button_gcode_[i] = answers[i]->gcode;
+         set_text(button_text_[i], answers[i]->label);
+@@ -272,6 +336,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
          lv_subject_set_int(&button_shown_[i], answers[i]->color == "primary" ? 1 : 2);
      }
      lv_subject_set_int(&working_, 0);
@@ -536,7 +611,7 @@ index b7d9611..c70a5d6 100644
      if (!is_visible()) {
          show(lv_screen_active()); // left, or covered: the printer waits for an answer
      }
-@@ -297,6 +339,10 @@ void KilnRunOverlay::press(int button) {
+@@ -297,6 +366,10 @@ void KilnRunOverlay::press(int button) {
          return;
      }
      set_text(heading_, lv_tr("One moment"));
@@ -547,7 +622,7 @@ index b7d9611..c70a5d6 100644
      leave_question();
      send(gcode);
  }
-@@ -317,14 +363,76 @@ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
+@@ -317,14 +390,77 @@ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
      clear_buttons();
      set_text(heading_, title);
      set_text(text_, text);
@@ -566,7 +641,8 @@ index b7d9611..c70a5d6 100644
 +    };
 +    // The words of creator5_carriage.py's and creator5_ripple_calibrate.py's results
 +    std::vector<const char*> saved;
-+    if (has("docks corrected")) {
++    // Measured on the bowl, the docks are right, or were put right on the way
++    if (has("docks corrected") || has("T0 ")) {
 +        saved.push_back("tool_offsets");
 +    }
 +    if (has("T0 ") && !has("old heights kept")) {
@@ -797,6 +873,36 @@ index 64f067d..3a0e012 100644
               complete_then([]() { helix::ui::get_calibration_run_overlay().open(); });
           }},
      });
+diff --git a/tests/unit/test_kiln_run_temperatures.cpp b/tests/unit/test_kiln_run_temperatures.cpp
+new file mode 100644
+index 0000000..a8fdd21
+--- /dev/null
++++ b/tests/unit/test_kiln_run_temperatures.cpp
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "ui_kiln_run_overlay.h"
++
++#include "core/temperature_units.h"
++
++#include "../catch_amalgamated.hpp"
++
++using helix::ui::temperatures_in_display_unit;
++using helix::units::TempUnit;
++
++TEST_CASE("A guided run's temperatures follow the display unit", "[kiln_run]") {
++    const TempUnit before = helix::units::display_temp_unit();
++    helix::units::set_display_temp_unit(TempUnit::Celsius);
++    CHECK(temperatures_in_display_unit("about 240 C and burn") == "about 240°C and burn");
++    helix::units::set_display_temp_unit(TempUnit::Fahrenheit);
++    CHECK(temperatures_in_display_unit("about 240 C: hot") == "about 464°F: hot");
++    CHECK(temperatures_in_display_unit("T0 in your hand: 100 of 240 C") ==
++          "T0 in your hand: 212 of 464°F");
++    // Nothing that only looks like one
++    CHECK(temperatures_in_display_unit("T0 to T3, 4 Cables, 2.905 mm") ==
++          "T0 to T3, 4 Cables, 2.905 mm");
++    helix::units::set_display_temp_unit(before);
++}
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
 index edb8556..d958d70 100644
 --- a/ui_xml/advanced_panel.xml

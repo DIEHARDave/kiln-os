@@ -11,16 +11,16 @@ wide.
 
 Upstream-Status: Pending
 ---
- src/ui/panel_widgets/tool_switcher_widget.cpp | 36 +++++++++++++++------------
- src/ui/panel_widgets/tool_switcher_widget.h   |  3 +++
- tests/unit/test_tool_switcher_widget.cpp      | 28 +++++++++++++++++++++
- 3 files changed, 51 insertions(+), 16 deletions(-)
+ src/ui/panel_widgets/tool_switcher_widget.cpp | 44 +++++++++++++++++----------
+ src/ui/panel_widgets/tool_switcher_widget.h   |  3 ++
+ tests/unit/test_tool_switcher_widget.cpp      | 31 ++++++++++++++++++-
+ 3 files changed, 61 insertions(+), 17 deletions(-)
 
 diff --git a/src/ui/panel_widgets/tool_switcher_widget.cpp b/src/ui/panel_widgets/tool_switcher_widget.cpp
-index 1cf6d2b..19dcbf4 100644
+index 1cf6d2b..ab28137 100644
 --- a/src/ui/panel_widgets/tool_switcher_widget.cpp
 +++ b/src/ui/panel_widgets/tool_switcher_widget.cpp
-@@ -211,6 +211,24 @@ std::string ToolSwitcherWidget::segment_sub_text(const HeadIdentity& head,
+@@ -211,6 +211,32 @@ std::string ToolSwitcherWidget::segment_sub_text(const HeadIdentity& head,
      return with_lane(head, temp);
  }
  
@@ -39,13 +39,21 @@ index 1cf6d2b..19dcbf4 100644
 +            sub = temp;
 +        }
 +    }
++    // One hot nozzle ("220°C") must not cost every head its temperature
++    // (publish_two_line): too wide, it goes without the unit's letter.
++    if (sub == temp && sub.size() > 1 && layout_.cell_w > 0) {
++        const int room = layout_.cell_w - 2 * resolve_px_token("space_xs", 4);
++        if (ui::text_width(sub.c_str(), theme_manager_get_font("font_small")) > room) {
++            sub.pop_back();
++        }
++    }
 +    return {std::move(label), std::move(sub)};
 +}
 +
  ToolSwitcherWidget::~ToolSwitcherWidget() {
      hide_mount_picker();
      forget_heads_listener();
-@@ -508,19 +526,7 @@ void ToolSwitcherWidget::publish_heads() {
+@@ -508,19 +534,7 @@ void ToolSwitcherWidget::publish_heads() {
  
      for (int i = 0; i < heads; ++i) {
          const HeadIdentity head = model.head_identity(i);
@@ -66,7 +74,7 @@ index 1cf6d2b..19dcbf4 100644
          ui::copy_string_if_changed(seg_label_->at(i), label.c_str());
          ui::copy_string_if_changed(seg_sub_->at(i), sub.c_str());
      }
-@@ -614,9 +620,7 @@ void ToolSwitcherWidget::publish_head_temp(int i) {
+@@ -614,9 +628,7 @@ void ToolSwitcherWidget::publish_head_temp(int i) {
  
      const std::string temp = head_temp_text(i);
      const HeadIdentity head = model.head_identity(i);
@@ -92,10 +100,20 @@ index 1f466e8..ba0f162 100644
  
      /**
 diff --git a/tests/unit/test_tool_switcher_widget.cpp b/tests/unit/test_tool_switcher_widget.cpp
-index 3ed71b0..f50fe2e 100644
+index 3ed71b0..a7507ff 100644
 --- a/tests/unit/test_tool_switcher_widget.cpp
 +++ b/tests/unit/test_tool_switcher_widget.cpp
-@@ -1583,6 +1583,34 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+@@ -872,7 +872,8 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     process_lvgl(30);
+     CHECK(published("tool_switcher_seg_1_temp") == "150°C");
+     if (published_int("tool_switcher_label_form") == static_cast<int>(ui::ToolLabelForm::Short)) {
+-        CHECK(published("tool_switcher_seg_1_sub") == "150°C");
++        // Too narrow here for the unit's letter
++        CHECK(published("tool_switcher_seg_1_sub") == "150°");
+     }
+     // Head 0 is mounted, so head 1 is the second detail row.
+     CHECK(published("tool_switcher_detail_1_text").find("150°C") != std::string::npos);
+@@ -1583,6 +1584,34 @@ TEST_CASE_METHOD(LVGLUITestFixture,
      CHECK(gcode.second != "T0");
  }
  

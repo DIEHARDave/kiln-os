@@ -453,9 +453,11 @@ class Creator5Carriage:
         self.plate_off = self.looking = False
         self._docked()
         if params.get('CLEAN') == '1':
-            self._clean()
-            s.result("nozzles cleaned")
-            s.step_done("Nozzles cleaned")
+            cleaned = self._clean()
+            said = (", ".join("T%d" % (n,) for n in cleaned) + " cleaned"
+                    if cleaned else "no nozzle cleaned")
+            s.result(said)
+            s.step_done(said[0].upper() + said[1:])
             return
         self._on_bowl(self._heights_and_xy)
         s.result(self.last_heights)
@@ -472,10 +474,15 @@ class Creator5Carriage:
         s = self.setup
         try:
             if s.ask("Are the nozzles clean?", [
-                    "The bowl needs perfectly clean nozzles: a little filament"
-                    " on a tip gives a wrong height."],
-                    [("Clean them first", "clean", "primary"),
-                     ("They are clean", "ok")]) == "clean":
+                    "The four toolheads, T0 to T3, hang in their docks on the"
+                    " right, T0 nearest the door. Look at each nozzle, the"
+                    " metal tip underneath: plastic stuck to one gives a wrong"
+                    " height.",
+                    "On a new printer they are clean. Cleaning means heating a"
+                    " toolhead in your hand and wiping its nozzle: the next"
+                    " pages show how."],
+                    [("They are clean", "ok", "primary"),
+                     ("Clean them first", "clean")]) == "clean":
                 self._clean()
                 self._docked()
             self._stay_awake()
@@ -572,8 +579,8 @@ class Creator5Carriage:
         """Each nozzle wiped by hand, the tool held in the hand on its cable:
         nothing moves, so this needs no homing and no checked docks. A tool is
         heated only while its dock says it is out, and goes back with its
-        heater off"""
-        s = self.setup
+        heater off. Returns the tools cleaned"""
+        s, cleaned = self.setup, []
         s.run_gcode("M84")
         if tools is None:
             self._mark(None, '')
@@ -584,11 +591,13 @@ class Creator5Carriage:
                 " and tube still on. The motors are off: push the carriage"
                 " aside first if it is in the way. Don't push the side lever"
                 " in, it cuts the filament." % (n,),
-                "Have a brass brush ready, or pliers with a folded cloth. Hold"
-                " the tool by its plastic body, the nozzle away from you and"
-                " from the cables. The nozzle and the metal around it get to"
-                " about %.0f C and burn at once: gloves help. Only then heat"
-                " it." % (self._clean_at(n),)],
+                "You can hold it by its plastic body while it heats. Only the"
+                " nozzle and the metal around it get hot, about %.0f C: they"
+                " burn, so keep your fingers and the cables away from them."
+                " The fan can't hurt you, but don't poke anything into it."
+                % (self._clean_at(n),),
+                "Have a folded paper towel or a clean cloth ready to wipe it"
+                " with. A brass brush works too."],
                 [("T%d is in my hand: heat it" % (n,), "heat", "primary"),
                  ("Skip T%d" % (n,), "skip")]
                 + ([("Skip the rest", "end")] if tools is None else []))
@@ -609,6 +618,8 @@ class Creator5Carriage:
             else:
                 self._clean_in_hand(n)
                 self._mark(n, 'done')
+                cleaned.append(n)
+        return cleaned
 
     def _tool_state(self, n):
         # The switch may need a moment
@@ -636,9 +647,9 @@ class Creator5Carriage:
                          action="heating")
                 s.pause(1.)
             s.ask("Wipe T%d's nozzle now" % (n,), [
-                "The nozzle is HOT (%.0f C). Wipe the tip and its sides with a"
-                " brass brush, or a folded cloth held in pliers, until the"
-                " metal shows clean all around." % (temp,)],
+                "The nozzle is HOT (%.0f C). Wipe the tip and its sides with"
+                " the folded paper towel or cloth, or a brass brush, until the"
+                " metal shows clean all around. Keep your fingers off it." % (temp,)],
                 [("T%d is clean, heater off" % (n,), "ok", "primary")])
         finally:
             self.printer.lookup_object('gcode').run_script(
