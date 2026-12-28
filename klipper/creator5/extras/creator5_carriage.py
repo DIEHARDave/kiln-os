@@ -34,9 +34,12 @@
 # was homed on the bare bed).
 #
 # A second step, the nozzle heights on the bowl (KILN_NOZZLE_BOWL; the
-# screen's Z offset page), for a carriage that stayed on: the nozzles
+# screen's Z offset page): the nozzles
 # cleaned when needed, the plate off, the pin on the bowl (which also shows
-# a carriage that has moved: then nothing is picked up), three floor touches
+# a carriage that has moved: then 5 to 7 above come before any pick-up, so
+# nobody is asked whether the docks are still right; they are part of the
+# frame, and their switches say whether each tool sits in its own), three
+# floor touches
 # per nozzle (TOOL_ALIGN_HEIGHT), the new heights shown beside the saved ones
 # and saved when wanted (heights only: X and Y stay), the plate back on. With
 # CLEAN=1 (KILN_NOZZLE_CLEAN) only the cleaning: each tool taken off its dock
@@ -57,7 +60,8 @@
 #   #look_speed: 5        # mm/s toward a dock
 #   #dock_speed: 10       # mm/s into and out of the docks, first pick-ups
 #   #moved: 0.25          # mm the bowl may read off where the docks'
-#                         # correction has it before the heights step stops
+#                         # correction has it before the heights step
+#                         # corrects the docks first
 #   #height_warn: 0.15    # mm a nozzle's height may change without a remark
 #   #clean_temp: 240      # C to wipe a nozzle at, without a material set
 #
@@ -209,12 +213,8 @@ class Creator5Carriage:
                 or s.step_failed("Put the carriage right, then start again")
             s.ask("Build plate off", PLATE_OFF,
                   [("The plate is off", "ok", "primary")])
-            shift = self._measure()
-            self.looking = True
-            self._look(shift)
-            s.run_gcode("TOOL_DOCK_SHIFT SAVE=1")
-            self.looking = False
-            self._try_tools()
+            shift = self._bowl_shift()
+            self._correct_docks(shift)
             saved = False
             key = s.ask("Measure the nozzle heights now?", [
                 "The docks are done. The plate is off already, so the bowl can"
@@ -357,23 +357,37 @@ class Creator5Carriage:
                      ref[0], ref[1], shift[0], shift[1])
         return shift
 
-    def _pin(self):
+    def _pin(self, correct=False):
         """The bowl measured with the pin for the heights, and the docks
-        still where the carriage expects them"""
+        still where the carriage expects them; if not, corrected first"""
         shift = self._bowl_shift()
         used = self.printer.lookup_object(
             'creator5_toolchange').dock_shift() or (0., 0.)
         off = max(abs(a - b) for a, b in zip(shift, used))
-        if not off <= self.moved:
+        if off <= self.moved:
+            return
+        if correct:
+            self._inspect()
+            self._correct_docks(shift)
+        else:
             self.setup.step_failed(
                 "The carriage homes %.2f mm from where the docks expect it:"
                 " nothing was picked up. Run Tool docks (CALIBRATE_TOOLS)"
                 " first, it corrects them" % (off,))
 
-    def _measure(self):
+    def _correct_docks(self, shift):
+        """The docks corrected by the shift: checked at each of them, saved,
+        then every tool tried"""
+        self._show_shift(shift)
+        self.looking = True
+        self._look(shift)
+        self.setup.run_gcode("TOOL_DOCK_SHIFT SAVE=1")
+        self.looking = False
+        self._try_tools()
+
+    def _show_shift(self, shift):
         """The shift, checked and shown"""
         s = self.setup
-        shift = self._bowl_shift()
         size = max(abs(v) for v in shift)
         if not size <= self.max_shift:
             s.step_failed("The carriage homes X %+.2f Y %+.2f mm from where"
@@ -389,7 +403,6 @@ class Creator5Carriage:
             " is on."
             % (self.looks[-1],)],
             [("Go to the docks", "ok", "primary")])
-        return shift
 
     def _look(self, shift):
         s = self.setup
@@ -444,8 +457,6 @@ class Creator5Carriage:
             s.result("nozzles cleaned")
             s.step_done("Nozzles cleaned")
             return
-        if not self._docks_right():
-            return self._step(params)
         self._on_bowl(self._heights_and_xy)
         s.result(self.last_heights)
         s.step_done("Nozzle heights: %s" % (self.last_heights,))
@@ -454,21 +465,9 @@ class Creator5Carriage:
         if self._measure_heights():
             self._offer_xy()
 
-    def _docks_right(self):
-        """Asked before a tool is picked up. False: the docks are checked
-        first (_step, which goes on to the nozzle heights)"""
-        return self.setup.ask("Are the docks still right?", [
-            "The printer is about to pick up the toolheads. One that isn't"
-            " where it expects it can be damaged.",
-            "Has the carriage been off, or did anything hit it or a toolhead,"
-            " since the docks were last checked? If you don't know, or they"
-            " never were, check them: slowly, with you watching."],
-            [("Check the docks", "check"),
-             ("Nothing changed", "ok")]) == "ok"
-
     def _on_bowl(self, measure):
-        """The way to the bowl and back: the docks trusted (_docks_right),
-        the nozzles clean and cold, the plate off, the pin on the bowl,
+        """The way to the bowl and back: the docks' switches right, the
+        nozzles clean and cold, the plate off, the pin on the bowl,
         measure(), the plate on"""
         s = self.setup
         try:
@@ -484,7 +483,7 @@ class Creator5Carriage:
             self._cold()
             s.ask("Build plate off", PLATE_OFF,
                   [("The plate is off", "ok", "primary")])
-            self._pin()
+            self._pin(correct=True)
             measure()
             self._plate_back()
         except Exception:
@@ -511,8 +510,6 @@ class Creator5Carriage:
         self.last_xy = "nothing saved"
         if how == "bowl":
             self._docked()
-            if not self._docks_right():
-                return self._step(params)
 
             def measure():
                 if self._until_kept(self._xy_once):

@@ -4,7 +4,7 @@ Date: Mon, 28 Dec 2026 00:40:00 -0700
 Subject: [PATCH] creator5: the first setup measures the nozzles on the bowl
 
 The setup's calibration, and Calibration > Guided calibration, start with
-Kiln's own runs: the docks and nozzle heights on the bowl, then the motors'
+Kiln's own runs: the nozzle heights and X/Y on the bowl, then the motors'
 ripple, then the bed mesh and the input shaper. Only where the bowl's sensor
 and the tool change are on; elsewhere the page sends the owner to the Z
 offset page, one toolhead at a time. The paper test is no longer part of the
@@ -116,7 +116,7 @@ index 8186a22..01f15e1 100644
      helix::Subject offers_save_;
      helix::Subject hide_discard_;
 diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
-index 97d7505..6cce5b0 100644
+index 97d7505..1628383 100644
 --- a/include/ui_kiln_run_overlay.h
 +++ b/include/ui_kiln_run_overlay.h
 @@ -16,6 +16,7 @@
@@ -174,8 +174,8 @@ index 97d7505..6cce5b0 100644
 +/// Setting up a Creator 5: the nozzle heights on the bowl, the motors' ripple,
 +/// then @p rest (the bed mesh and the input shaper, which wants smooth motors).
 +void start_kiln_first_calibration(std::function<void()> rest);
-+/// About how long its own part takes: the bowl with a look at the docks, the motors
-+inline constexpr int kKilnFirstMinutes = 30;
++/// About how long its own part takes: heights and X/Y on the bowl, the motors
++inline constexpr int kKilnFirstMinutes = 25;
 +
  /// Registers the screen's callbacks. Startup, before XML.
  void init_kiln_run_handlers();

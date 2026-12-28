@@ -134,9 +134,7 @@ class World:
 
     def ask(self, title, text, buttons):
         self.log.append("? " + title)
-        # The docks were checked before, unless a test says otherwise
-        answers = dict({"docks still right": "ok"}, **self.answers)
-        for key, answer in answers.items():
+        for key, answer in self.answers.items():
             if key in title:
                 if isinstance(answer, list):
                     answer = answer.pop(0)
@@ -331,18 +329,31 @@ check("... stopped there: Z doesn't count as homed (the plate is off)",
       err and w.cleared == "z")
 w, m, err = go(answers={"nozzles clean": "ok"}, step="nozzle_heights",
                center=(28.6, 213.8))
-check("the carriage moved: no tool picked up", "Tool docks" in (err or "")
-      and not any("SELECT_TOOL" in x for x in w.log) and w.cleared == "z")
+check("the carriage moved: the docks corrected and tried before the heights"
+      " (%s)" % (err,), err is None
+      and at(w, "TARGET=PROBE") < at(w, "anything in the way")
+      < at(w, "TOOL_DOCK_SHIFT X=0.3300") < at(w, "TOOL_DOCK_LOOK T=3")
+      < at(w, "TOOL_DOCK_SHIFT SAVE=1") < at(w, "SELECT_TOOL")
+      < at(w, "HEIGHT TARGET=T0") < at(w, "SAVE AXES=Z")
+      < at(w, "Build plate on")
+      and sum("Build plate off" in x for x in w.log) == 1)
+w, m, err = go(answers={"nozzles clean": "ok", "do they line up": "no"},
+               step="nozzle_heights", center=(28.6, 213.8))
+check("... one doesn't line up: nothing picked up or saved",
+      "doesn't line up" in (err or "") and w.cleared == "z"
+      and not any("SELECT_TOOL" in x or "SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok"}, step="nozzle_heights",
+               center=(30.6, 213.8))
+check("... by too much: no dock approached", "belts" in (err or "")
+      and not any("DOCK_LOOK" in x or "SELECT_TOOL" in x for x in w.log))
 w, m, err = go(answers={"nozzles clean": "ok"}, fail="HEIGHT TARGET=T1", **H)
 check("a failed touch: that tool goes back, nothing saved",
       err and "UNSELECT" in w.log[-1] and w.cleared == "z"
       and not any("SAVE" in x for x in w.log))
-w, m, err = go(answers={"docks still right": "check",
-                        "Measure the nozzle heights": "skip"},
-               step="nozzle_heights", center=(28.6, 213.8))
-check("not sure of the docks: they are checked first, then the tools (%s)"
-      % (err,), err is None and at(w, "Check the carriage")
-      < at(w, "TOOL_DOCK_SHIFT SAVE=1") < at(w, "SELECT_TOOL"))
+w, m, err = go(answers={"nozzles clean": "ok"}, **H)
+check("the carriage where it was: nobody is asked about the docks",
+      err is None and not any("dock" in x.lower() and x[0] == "?"
+                              or "DOCK_LOOK" in x for x in w.log))
 RIM = ["TOOL_ALIGN_MEASURE TARGET=T%d" % n for n in range(4)]
 w, m, err = go(answers={"nozzles clean": "ok"}, **H)
 check("saved: X and Y on the bowl next, the plate still off, then saved too",
