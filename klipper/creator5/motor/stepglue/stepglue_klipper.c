@@ -36,6 +36,10 @@ DECL_ENUMERATION("pin", "motor2_dir", STEPGLUE_VPIN_BASE + 7);
 DECL_ENUMERATION("pin", "motor2_enable", STEPGLUE_VPIN_BASE + 8);
 // The host module checks this before using the commands below
 DECL_CONSTANT("STEPGLUE", 1);
+// The voltage limit cuts open loop's current below the hold current
+// (stepglue.c, CUT_MIN_SHARE): the host keeps the hold current low without
+// this one
+DECL_CONSTANT("STEPGLUE_CUT_BELOW_HOLD", 1);
 #if STEPGLUE_STAGEC
 // ... and this before mode 3 (hybrid) and the motor_stagec_* commands
 DECL_CONSTANT("STEPGLUE_STAGEC", 1);
