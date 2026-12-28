@@ -166,12 +166,16 @@ class Printer:
 
 
 class Config:
-    def __init__(self, printer, opts, printer_opts=None):
-        self.printer, self.opts = printer, opts
+    def __init__(self, printer, opts, printer_opts=None,
+                 name='kiln_board_fan'):
+        self.printer, self.opts, self.name = printer, opts, name
         self.printer_opts = printer_opts or {}
 
     def get_printer(self):
         return self.printer
+
+    def get_name(self):
+        return self.name
 
     def get(self, name, default=None):
         return self.opts.get(name, default)
@@ -371,6 +375,74 @@ check("board fan: with the motors on the fan runs at the setting as before",
       fan.speed == 1.)
 
 
+# --- The power supply's fan: a second one, faster with the load --------------
+class Heater:
+    def __init__(self):
+        self.power = self.target = 0.
+
+    def get_status(self, eventtime):
+        return {'power': self.power, 'target': self.target}
+
+
+def psu(saved=None):
+    fan = ControllerFan(idle_timeout=60)
+    hot = [Heater() for _ in range(4)]
+    motors = {'stepper_x': False, 'stepper_y': False}
+    p = Printer(saved, {
+        'controller_fan psu_fan': fan, 'heaters': types.SimpleNamespace(
+            lookup_heater=lambda n: hot[int(n[1:])]),
+        'stepper_enable': types.SimpleNamespace(
+            lookup_enable=lambda n: types.SimpleNamespace(
+                is_motor_enabled=lambda: motors[n]))})
+    f = kiln_board_fan.load_config_prefix(Config(p, {
+        'min_speed': 30., 'default_speed': 30.,
+        'load_heaters': 'h0, h1, h2, h3', 'label': 'Power supply fan',
+        'load_steppers': 'stepper_x, stepper_y'}, name='kiln_board_fan psu'))
+    p.connect()
+    p.handlers['klippy:ready']()
+
+    def go(seconds=3):
+        fan.active = any(motors.values()) or any(h.target for h in hot)
+        p.reactor.advance(seconds, [fan])
+        return round(fan.speed * 100.)
+    return p, f, fan, hot, motors, go
+
+
+p, f, fan, hot, motors, go = psu()
+check("psu fan: off with nothing on, 30 % by default", go() == 0
+      and f.speed == f.default == 30.)
+motors['stepper_x'] = True
+check("psu fan: the motors alone: the setting", go() == 30)
+hot[1].target = 245.
+check("psu fan: a hotend with a target: 50 % at least", go() == 50)
+hot[1].power = 1.
+check("psu fan: motors and one hotend at full power, 75 W of 120: 62 %% (%s)"
+      % (f.get_status(0),), go() == 62 and f.get_status(0)['watts'] == 75.)
+hot[2].target, hot[2].power = 245., 1.
+check("psu fan: two: 100 %", go() == 100)
+for h in hot:
+    h.target = h.power = 0.
+motors['stepper_x'] = False
+check("psu fan: all off: on at 80 % at most for 60 s", go(50) == 80)
+check("  ... then off", go(15) == 0)
+motors['stepper_x'] = True
+check("psu fan: back to the setting with the motors", go() == 30)
+err, _ = run(p, 'SET_PSU_FAN', SPEED=70)
+check("SET_PSU_FAN SPEED=70: applied and saved under its own name (%s)"
+      % (p.saves,), err is None and go() == 70
+      and p.saves == ['SAVE_VARIABLE VARIABLE=psu_fan_speed VALUE=70.0'])
+hot[0].target, hot[0].power, hot[1].power = 200., 1., 1.
+check("psu fan: the setting is its least, the load still goes above", go()
+      == 100)
+check("SET_PSU_FAN SPEED=29 refused", run(p, 'SET_PSU_FAN', SPEED=29)[0])
+check("the board's command isn't this fan's", 'SET_BOARD_FAN' not in
+      p.gcode.commands if hasattr(p.gcode, 'commands') else True)
+p, f, fan, hot, motors, go = psu({'psu_fan_speed': 40.})
+run(p, 'SET_PSU_FAN', TEST=5)
+check("SET_PSU_FAN TEST=5: runs at the saved 40 % with nothing on",
+      go(2) == 40)
+
+
 # --- The modules that travel --------------------------------------------------
 extras = types.ModuleType("extras")
 extras.__path__ = [os.path.join(ROOT, "klipper", d, "extras")
@@ -426,12 +498,15 @@ check("creator5.cfg: [kiln_travel] speed 600 (max_velocity), min 100",
       and float(cfg.get('kiln_travel', 'speed')) == 600.
       and float(cfg.get('kiln_travel', 'min_speed')) == 100.
       and float(cfg.get('printer', 'max_velocity')) == 600.)
-check("creator5.cfg: [kiln_board_fan] on the board fan, at least 40 %",
-      cfg.has_section('kiln_board_fan')
-      and cfg.get('kiln_board_fan', 'fan') == 'board_fan'
-      and float(cfg.get('kiln_board_fan', 'min_speed')) == 40.
-      and cfg.has_section('controller_fan board_fan')
-      and not cfg.has_option('controller_fan board_fan', 'fan_speed'))
+check("creator5.cfg: both fans have a setting, OpenCreator's speeds the least"
+      " and the default",
+      all(cfg.get(sec, 'fan') == fan
+          and float(cfg.get(sec, 'min_speed')) == low
+          and float(cfg.get(sec, 'default_speed')) == low
+          and cfg.has_section('controller_fan ' + fan)
+          for sec, fan, low in (
+              ('kiln_board_fan', 'board_fan', 40.),
+              ('kiln_board_fan psu', 'heater_board_fan', 30.))))
 check("no travel speed of their own left in the modules' sections",
       not cfg.has_option('creator5_toolchange', 'travel_speed')
       and not cfg.has_option('purge_box', 'speed')

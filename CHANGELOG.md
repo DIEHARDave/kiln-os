@@ -11,7 +11,7 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
-- Creator 5 (experimental): **the board fan can go down to 40 %** (`SET_BOARD_FAN`, and Settings, Printing on the screen; it was 50). It cools the motor drivers. The default stays 100 %.
+- Creator 5 (experimental): **quieter board fans, and a setting for each.** The fan over the motor drivers now runs at 40 % (`SET_BOARD_FAN`) and the one over the power supply at 30 % (`SET_PSU_FAN`), more by itself when the heaters draw more; both ran at 100 %. Settings, Printing on the screen has a speed and a test button for each. A speed you had saved stays.
 
 - Creator 5 (experimental): **cleaner corners in PETG at normal speed.** The `Flashforge HS PETG` profile for OrcaSlicer has pressure advance 0.055 instead of 0.095, which was tuned for slow walls and left ragged corners at 200 mm/s. The Slow profile keeps 0.095. Import the profile again to get it.
 

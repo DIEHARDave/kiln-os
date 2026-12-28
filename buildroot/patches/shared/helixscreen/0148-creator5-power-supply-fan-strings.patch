@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 20:30:00 -0700
+Subject: [PATCH] kiln: the Creator 5's power supply fan strings
+
+English and Russian for Power Supply Fan Speed and Test Power Supply Fan
+on Settings > Printing (creator5/0148-creator5-power-supply-fan.patch).
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml | 6 ++++++
+ translations/ru.yml | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index b4150d59b7..0def5913e2 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7906,3 +7906,9 @@ translations:
+   'Test Board Fan': 'Test Board Fan'
+   'Runs the board fan for 10 s at this speed, even with the printer idle': 'Runs the board fan for 10 s at this speed, even with the printer idle'
+   'The board fan runs for {} s': 'The board fan runs for {} s'
++  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0148)
++  'Power Supply Fan Speed': 'Power Supply Fan Speed'
++  'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more': 'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more'
++  'Test Power Supply Fan': 'Test Power Supply Fan'
++  'Runs the power supply fan for 10 s at this speed, even with the printer idle': 'Runs the power supply fan for 10 s at this speed, even with the printer idle'
++  'The power supply fan runs for {} s': 'The power supply fan runs for {} s'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 45139b3343..2e01635a84 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -2379,6 +2379,12 @@ translations:
+   'Test Board Fan': 'Проверить вентилятор платы'
+   'Runs the board fan for 10 s at this speed, even with the printer idle': 'Включает вентилятор платы на 10 с на этой скорости, даже когда принтер простаивает'
+   'The board fan runs for {} s': 'Вентилятор платы работает {} с'
++  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0148)
++  'Power Supply Fan Speed': 'Скорость вентилятора блока питания'
++  'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more': 'Наименьшая скорость, пока включены моторы или нагрев. При большей нагрузке вентилятор ускоряется сам'
++  'Test Power Supply Fan': 'Проверить вентилятор блока питания'
++  'Runs the power supply fan for 10 s at this speed, even with the printer idle': 'Включает вентилятор блока питания на 10 с на этой скорости, даже когда принтер не работает'
++  'The power supply fan runs for {} s': 'Вентилятор блока питания работает {} с'
+   Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
+   Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
+   Filament is dragging: Филамент идёт с натягом
+-- 
+2.43.0

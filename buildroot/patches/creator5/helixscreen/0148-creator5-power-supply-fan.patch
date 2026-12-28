@@ -1,0 +1,305 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 20:30:00 -0700
+Subject: [PATCH] settings: the Creator 5's power supply fan
+
+Kiln OS's Creator 5 config has a second [kiln_board_fan], psu: the fan
+over the power supply. SET_PSU_FAN SPEED=<%> sets the least it runs at
+(psu_fan_speed in variables.cfg), and it speeds up by itself with the
+heaters' load.
+
+Settings > Printing gets, on a printer with "kiln_board_fan psu":
+- Power Supply Fan Speed: a dropdown, every 10 % from its min_speed (30)
+  to 100;
+- Test Power Supply Fan: runs it for 10 s (SET_PSU_FAN TEST=10).
+As Board Fan Speed and Test Board Fan (patch 0142), in the same files.
+
+The strings are in en.yml and ru.yml
+(shared/0148-creator5-power-supply-fan-strings.patch).
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/kiln_machine_settings.h              |  8 +++++++-
+ include/ui_settings_kiln_machine.h           |  1 +
+ include/ui_settings_printing.h               |  2 ++
+ src/application/web_setup_settings.cpp       |  1 +
+ src/printer/kiln_machine_settings.cpp        | 14 ++++++++++++++
+ src/ui/settings/ui_settings_kiln_machine.cpp | 25 +++++++++++++++++++++++++
+ src/ui/settings/ui_settings_printing.cpp     | 23 ++++++++++++++++++++++-
+ tests/unit/test_kiln_machine_settings.cpp    | 12 ++++++++++++
+ ui_xml/settings_printing_overlay.xml         | 13 +++++++++++++
+ 9 files changed, 97 insertions(+), 2 deletions(-)
+
+diff --git a/include/kiln_machine_settings.h b/include/kiln_machine_settings.h
+index b9403ef5fc..cf6974129c 100644
+--- a/include/kiln_machine_settings.h
++++ b/include/kiln_machine_settings.h
+@@ -25,11 +25,12 @@ namespace kiln_machine {
+ /// Kiln's Klipper objects.
+ constexpr const char* kTravelObject = "kiln_travel";
+ constexpr const char* kBoardFanObject = "kiln_board_fan";
++constexpr const char* kPsuFanObject = "kiln_board_fan psu";
+ 
+ /// Whether the printer has the object (printer.objects.list).
+ bool available(const PrinterDiscovery& hw, const char* object);
+ 
+-/// Both settings as the modules report them.
++/// The settings as the modules report them.
+ struct Status {
+     bool travel_loaded = false;
+     double travel_speed = 600.;  ///< mm/s
+@@ -39,6 +40,9 @@ struct Status {
+     double fan_speed = 100.;  ///< %
+     double fan_min = 50.;
+     bool fan_testing = false;  ///< a SET_BOARD_FAN TEST= is running
++    bool psu_loaded = false;   ///< the power supply's fan, the same way
++    double psu_speed = 100.;
++    double psu_min = 30.;
+ };
+ 
+ /// Status from a printer.objects.query result's "status" member
+@@ -64,6 +68,7 @@ int nearest_index(const std::vector<int>& choices, double value);
+ /// SET_BOARD_FAN SPEED=<%>.
+ std::string travel_command(int speed);
+ std::string fan_command(int speed);
++std::string psu_fan_command(int speed); ///< SET_PSU_FAN SPEED=<%>
+ 
+ /// How long the page's fan test runs (s).
+ constexpr int kFanTestSeconds = 10;
+@@ -71,6 +76,7 @@ constexpr int kFanTestSeconds = 10;
+ /// SET_BOARD_FAN TEST=<s>: the fan at its setting for that long, even when
+ /// nothing keeps it on.
+ std::string fan_test_command(int seconds);
++std::string psu_fan_test_command(int seconds); ///< SET_PSU_FAN TEST=<s>
+ 
+ } // namespace kiln_machine
+ 
+diff --git a/include/ui_settings_kiln_machine.h b/include/ui_settings_kiln_machine.h
+index c15a294c7c..5f0889c710 100644
+--- a/include/ui_settings_kiln_machine.h
++++ b/include/ui_settings_kiln_machine.h
+@@ -35,6 +35,7 @@ void apply_kiln_machine_status(const kiln_machine::Status& s);
+ /// when the index is not one of them.
+ std::string kiln_travel_command_for(int index);
+ std::string kiln_board_fan_command_for(int index);
++std::string kiln_psu_fan_command_for(int index);
+ 
+ } // namespace settings
+ } // namespace helix
+diff --git a/include/ui_settings_printing.h b/include/ui_settings_printing.h
+index 838eb25c2e..929980708c 100644
+--- a/include/ui_settings_printing.h
++++ b/include/ui_settings_printing.h
+@@ -68,6 +68,8 @@ class PrintingSettingsOverlay : public OverlayBase {
+     void set_kiln_travel(int index);
+     void set_kiln_board_fan(int index);
+     void test_kiln_board_fan();
++    void set_kiln_psu_fan(int index);
++    void test_kiln_psu_fan();
+ 
+   private:
+     /// Kiln OS: the travel speed and board fan modules' status into the rows
+diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
+index ff12487f8e..0b981e861e 100644
+--- a/src/application/web_setup_settings.cpp
++++ b/src/application/web_setup_settings.cpp
+@@ -406,6 +406,7 @@ const std::vector<ExcludedRow> kExcluded = {
+     // Kiln OS's Creator 5 travel speed and board fan (patch 0142): Klipper commands
+     {"row_kiln_travel_speed", kKilnScreen},
+     {"row_kiln_board_fan", kKilnScreen},
++    {"row_kiln_psu_fan", kKilnScreen},
+ };
+ 
+ const std::vector<HubPage> kHubPages = {
+diff --git a/src/printer/kiln_machine_settings.cpp b/src/printer/kiln_machine_settings.cpp
+index 38f97e5d5c..8c05efb718 100644
+--- a/src/printer/kiln_machine_settings.cpp
++++ b/src/printer/kiln_machine_settings.cpp
+@@ -63,6 +63,12 @@ Status parse_status(const nlohmann::json& status) {
+         const auto* testing = json_util::find_member(*fan, "testing");
+         s.fan_testing = testing && testing->is_boolean() && testing->get<bool>();
+     }
++    const auto* psu = json_util::find_member(status, kPsuFanObject);
++    if (psu && psu->is_object() && json_util::find_member(*psu, "speed")) {
++        s.psu_loaded = true;
++        s.psu_speed = number(*psu, "speed", s.psu_speed);
++        s.psu_min = number(*psu, "min_speed", s.psu_min);
++    }
+     return s;
+ }
+ 
+@@ -107,6 +113,14 @@ std::string fan_test_command(int seconds) {
+     return fmt::format("SET_BOARD_FAN TEST={}", seconds);
+ }
+ 
++std::string psu_fan_command(int speed) {
++    return fmt::format("SET_PSU_FAN SPEED={}", speed);
++}
++
++std::string psu_fan_test_command(int seconds) {
++    return fmt::format("SET_PSU_FAN TEST={}", seconds);
++}
++
+ } // namespace kiln_machine
+ 
+ } // namespace helix
+diff --git a/src/ui/settings/ui_settings_kiln_machine.cpp b/src/ui/settings/ui_settings_kiln_machine.cpp
+index 5a45a464fc..e62682c1c5 100644
+--- a/src/ui/settings/ui_settings_kiln_machine.cpp
++++ b/src/ui/settings/ui_settings_kiln_machine.cpp
+@@ -20,11 +20,16 @@ helix::Subject s_travel_options{};
+ helix::Subject s_travel_selected{};
+ helix::Subject s_fan_options{};
+ helix::Subject s_fan_selected{};
++helix::Subject s_show_psu{};
++helix::Subject s_psu_options{};
++helix::Subject s_psu_selected{};
+ char s_travel_options_buf[512] = "";
+ char s_fan_options_buf[256] = "";
++char s_psu_options_buf[256] = "";
+ 
+ std::vector<int> s_travel_choices;
+ std::vector<int> s_fan_choices;
++std::vector<int> s_psu_choices;
+ 
+ void set_options(helix::Subject& subject, const std::string& text) {
+     lv_subject_set_string(&subject, text.c_str());
+@@ -42,6 +47,10 @@ void init_kiln_machine_subjects(SubjectManager& manager) {
+     UI_MANAGED_SUBJECT_STRING(s_fan_options, s_fan_options_buf, "", "kiln_board_fan_options",
+                               manager);
+     UI_MANAGED_SUBJECT_INT(s_fan_selected, 0, "kiln_board_fan_selected", manager);
++    UI_MANAGED_SUBJECT_INT(s_show_psu, 0, "settings_show_kiln_psu_fan", manager);
++    UI_MANAGED_SUBJECT_STRING(s_psu_options, s_psu_options_buf, "", "kiln_psu_fan_options",
++                              manager);
++    UI_MANAGED_SUBJECT_INT(s_psu_selected, 0, "kiln_psu_fan_selected", manager);
+ }
+ 
+ void refresh_kiln_machine_rows() {
+@@ -50,6 +59,8 @@ void refresh_kiln_machine_rows() {
+                        kiln_machine::available(hw, kiln_machine::kTravelObject) ? 1 : 0);
+     lv_subject_set_int(&s_show_fan,
+                        kiln_machine::available(hw, kiln_machine::kBoardFanObject) ? 1 : 0);
++    lv_subject_set_int(&s_show_psu,
++                       kiln_machine::available(hw, kiln_machine::kPsuFanObject) ? 1 : 0);
+ }
+ 
+ void apply_kiln_machine_status(const kiln_machine::Status& s) {
+@@ -67,6 +78,13 @@ void apply_kiln_machine_status(const kiln_machine::Status& s) {
+         lv_subject_set_int(&s_fan_selected,
+                            kiln_machine::nearest_index(s_fan_choices, s.fan_speed));
+     }
++    if (s.psu_loaded) {
++        s_psu_choices = kiln_machine::fan_choices(s.psu_min);
++        set_options(s_psu_options,
++                    kiln_machine::options_text(s_psu_choices, "%"));
++        lv_subject_set_int(&s_psu_selected,
++                           kiln_machine::nearest_index(s_psu_choices, s.psu_speed));
++    }
+ }
+ 
+ std::string kiln_travel_command_for(int index) {
+@@ -83,5 +101,12 @@ std::string kiln_board_fan_command_for(int index) {
+     return kiln_machine::fan_command(s_fan_choices[index]);
+ }
+ 
++std::string kiln_psu_fan_command_for(int index) {
++    if (index < 0 || index >= static_cast<int>(s_psu_choices.size())) {
++        return {};
++    }
++    return kiln_machine::psu_fan_command(s_psu_choices[index]);
++}
++
+ } // namespace settings
+ } // namespace helix
+diff --git a/src/ui/settings/ui_settings_printing.cpp b/src/ui/settings/ui_settings_printing.cpp
+index 81ecde1767..a454e4b88b 100644
+--- a/src/ui/settings/ui_settings_printing.cpp
++++ b/src/ui/settings/ui_settings_printing.cpp
+@@ -177,6 +177,12 @@ void PrintingSettingsOverlay::register_callbacks() {
+          }},
+         {"on_kiln_board_fan_test_clicked",
+          [](lv_event_t*) { get_printing_settings_overlay().test_kiln_board_fan(); }},
++        {"on_kiln_psu_fan_changed",
++         [](lv_event_t* e) {
++             get_printing_settings_overlay().set_kiln_psu_fan(event_selected(e));
++         }},
++        {"on_kiln_psu_fan_test_clicked",
++         [](lv_event_t*) { get_printing_settings_overlay().test_kiln_psu_fan(); }},
+         {"on_material_z_offset_clicked",
+          [](lv_event_t*) {
+              get_material_z_offset_overlay().show(get_printing_settings_overlay().parent_screen_);
+@@ -285,7 +291,8 @@ void PrintingSettingsOverlay::on_activate() {
+ void PrintingSettingsOverlay::query_kiln_machine() {
+     const auto& hw = get_printer_state().get_discovery();
+     nlohmann::json objects = nlohmann::json::object();
+-    for (const char* name : {kiln_machine::kTravelObject, kiln_machine::kBoardFanObject}) {
++    for (const char* name : {kiln_machine::kTravelObject, kiln_machine::kBoardFanObject,
++                             kiln_machine::kPsuFanObject}) {
+         if (kiln_machine::available(hw, name)) {
+             objects[name] = nullptr;
+         }
+@@ -350,4 +357,18 @@ void PrintingSettingsOverlay::test_kiln_board_fan() {
+     send_kiln_machine(kiln_machine::fan_test_command(kiln_machine::kFanTestSeconds));
+ }
+ 
++void PrintingSettingsOverlay::set_kiln_psu_fan(int index) {
++    send_kiln_machine(kiln_psu_fan_command_for(index));
++}
++
++void PrintingSettingsOverlay::test_kiln_psu_fan() {
++    ToastManager::instance().show(
++        ToastSeverity::INFO,
++        fmt::format(fmt::runtime(lv_tr("The power supply fan runs for {} s")),
++                    kiln_machine::kFanTestSeconds)
++            .c_str(),
++        3000);
++    send_kiln_machine(kiln_machine::psu_fan_test_command(kiln_machine::kFanTestSeconds));
++}
++
+ } // namespace helix::settings
+diff --git a/tests/unit/test_kiln_machine_settings.cpp b/tests/unit/test_kiln_machine_settings.cpp
+index 616e35a66a..3116d1c249 100644
+--- a/tests/unit/test_kiln_machine_settings.cpp
++++ b/tests/unit/test_kiln_machine_settings.cpp
+@@ -66,3 +66,15 @@ TEST_CASE("kiln_machine commands", "[kiln_machine]") {
+     CHECK(fan_command(60) == "SET_BOARD_FAN SPEED=60");
+     CHECK(fan_test_command(kFanTestSeconds) == "SET_BOARD_FAN TEST=10");
+ }
++
++TEST_CASE("kiln_machine: the power supply's fan is a setting of its own", "[kiln_machine]") {
++    const auto s = parse_status(json{{"kiln_board_fan", {{"speed", 40.0}, {"min_speed", 40.0}}},
++                                     {"kiln_board_fan psu", {{"speed", 60.0}, {"min_speed", 30.0}}}});
++    CHECK(s.fan_speed == 40.0);
++    CHECK(s.psu_loaded);
++    CHECK(s.psu_speed == 60.0);
++    CHECK(fan_choices(s.psu_min) == std::vector<int>{30, 40, 50, 60, 70, 80, 90, 100});
++    CHECK_FALSE(parse_status(json{{"kiln_board_fan", {{"speed", 40.0}}}}).psu_loaded);
++    CHECK(psu_fan_command(30) == "SET_PSU_FAN SPEED=30");
++    CHECK(psu_fan_test_command(kFanTestSeconds) == "SET_PSU_FAN TEST=10");
++}
+diff --git a/ui_xml/settings_printing_overlay.xml b/ui_xml/settings_printing_overlay.xml
+index 590b014d88..a4cec9656c 100644
+--- a/ui_xml/settings_printing_overlay.xml
++++ b/ui_xml/settings_printing_overlay.xml
+@@ -56,6 +56,19 @@
+                             chevron="false" callback="on_kiln_board_fan_test_clicked">
+           <bind_flag_if_eq subject="settings_show_kiln_board_fan" flag="hidden" ref_value="0"/>
+         </setting_action_row>
++        <setting_dropdown_row name="row_kiln_psu_fan"
++                              label="Power Supply Fan Speed" icon="fan"
++                              description="The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more"
++                              bind_options="kiln_psu_fan_options" bind_selected="kiln_psu_fan_selected"
++                              callback="on_kiln_psu_fan_changed">
++          <bind_flag_if_eq subject="settings_show_kiln_psu_fan" flag="hidden" ref_value="0"/>
++        </setting_dropdown_row>
++        <setting_action_row name="row_kiln_psu_fan_test"
++                            label="Test Power Supply Fan" icon="fan"
++                            description="Runs the power supply fan for 10 s at this speed, even with the printer idle"
++                            chevron="false" callback="on_kiln_psu_fan_test_clicked">
++          <bind_flag_if_eq subject="settings_show_kiln_psu_fan" flag="hidden" ref_value="0"/>
++        </setting_action_row>
+         <!-- RETRACTION SETTINGS (conditional) -->
+         <lv_obj name="container_firmware_retraction" width="100%" style_pad_all="0" scrollable="false">
+           <bind_flag_if_eq subject="settings_advanced" flag="hidden" ref_value="0"/>
+-- 
+2.43.0
