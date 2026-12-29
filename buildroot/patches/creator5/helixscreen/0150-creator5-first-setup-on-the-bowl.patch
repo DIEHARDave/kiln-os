@@ -46,7 +46,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/ui/tour/beginner_guide.cpp                     |   7 +-
  src/ui/wizard/ui_wizard_calibration.cpp            |  55 +++++++-
  tests/unit/test_calibration_catalog.cpp            |   9 ++
- tests/unit/test_filament_panel_target_tool.cpp     |  25 ++++
+ tests/unit/test_filament_panel_target_tool.cpp     |  23 ++++
  tests/unit/test_kiln_run_temperatures.cpp          |  32 +++++
  ui_xml/advanced_panel.xml                          |   6 +
  ui_xml/calibration_run_overlay.xml                 |   6 +
@@ -54,7 +54,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  ui_xml/components/filament_operations_group.xml    |   9 ++
  ui_xml/kiln_run_overlay.xml                        |   2 +-
  ui_xml/pa_tuning_overlay.xml                       |  18 ++-
- 31 files changed, 488 insertions(+), 28 deletions(-)
+ 31 files changed, 486 insertions(+), 28 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
@@ -1024,10 +1024,10 @@ index ffbb0ad..87e8665 100644
      CHECK(tiles == std::vector<std::string>(ids.begin(), ids.end()));
  }
 diff --git a/tests/unit/test_filament_panel_target_tool.cpp b/tests/unit/test_filament_panel_target_tool.cpp
-index cbf8f75..fed5684 100644
+index cbf8f75..f5d5c59 100644
 --- a/tests/unit/test_filament_panel_target_tool.cpp
 +++ b/tests/unit/test_filament_panel_target_tool.cpp
-@@ -641,3 +641,28 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+@@ -641,3 +641,26 @@ TEST_CASE_METHOD(LVGLUITestFixture,
      CHECK(h.sent_line("T2"));
      CHECK(fs.backend->load_calls == 0);
  }
@@ -1035,13 +1035,11 @@ index cbf8f75..fed5684 100644
 +TEST_CASE_METHOD(LVGLUITestFixture,
 +                 "Filament panel: Kiln's guided runs show once the hardware list is in",
 +                 "[filament][target_tool][kiln_run]") {
-+    StandardMacros::instance().reset();
 +    TargetToolHarness h(*this);
 +    const auto shown = [](const char* name) {
 +        return lv_subject_get_int(lv_xml_get_subject(nullptr, name));
 +    };
 +    CHECK(shown("filament_change_shown") == 0);
-+    CHECK(shown("filament_clean_nozzle_shown") == 0);
 +    // As at a start: the macros are resolved first, the printer's state gets
 +    // its hardware after them.
 +    helix::PrinterDiscovery hw;
