@@ -743,9 +743,9 @@ IFS does:
 - If it writes Moonraker's `lane_data` itself, its `plugin.json` says
   `"provides": ["lanes"]` (with `requires_os` 1.29 or later): while it is
   enabled, Moonraker's `kiln_lanes` writes no `lane_data` and deletes the
-  `lane1`..`lane4` records Kiln wrote (at each Klipper start). Without
-  it, Kiln keeps writing the lanes, empty ones when there is nothing to
-  read.
+  `lane1`..`lane4` records Kiln wrote (at each Klipper start). With
+  `[kiln_materials]` `enable: False` Kiln has no lanes to write either,
+  and does the same.
 - It replaces `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and `PURGE_FILAMENT`
   (print.cfg) with its own `[gcode_macro ...]` as it needs (plugins.cfg
   comes after print.cfg). Kiln's work only with the tool's own extruder,
@@ -820,9 +820,9 @@ scripts with `ROOT=1`); it must not flash the IFS itself. With
   then makes no `printer.ifs`, `printer.ifs_materials` or `IFS_*`
   commands (the section's other options, such as templates, are
   accepted and unused), and the setup wizard skips its IFS step.
-  Moonraker's `kiln_lanes` keeps writing `lane_data` (four empty lanes
-  then) unless the plugin also says `"provides": ["lanes"]` (1.29, as
-  above).
+  Moonraker's `kiln_lanes` then has no lanes to write: it writes no
+  `lane_data` and deletes the records Kiln wrote, as with
+  `"provides": ["lanes"]` (1.29, as above).
   `PRINT_START` loads no first tool then (it checks `'ifs' in printer`);
   the slicer's tool change does.
 - `T0`-`T3` (`ifs.cfg`) are Kiln's IFS swaps, and `UNLOAD_FILAMENT`

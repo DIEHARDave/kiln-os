@@ -1263,9 +1263,10 @@ change, only the records that differ from what it writes. It isn't
 written while an enabled plugin provides the lanes (`plugin.json`
 `"provides": ["lanes"]`, plugin API 1.29): Kiln then deletes the
 `lane1`..`lane4` records it wrote, at each Klipper start, and leaves the
-namespace to the plugin. A plugin that drives the IFS without saying so
-(Happy Hare) keeps Kiln's records, empty ones when Klipper has no slots
-to read. On a tool changer (the Creator
+namespace to the plugin. The same on a printer without lanes, when
+Klipper has neither `printer.ifs_materials` nor `printer.kiln_materials`:
+one extruder and no IFS (the Neptune 4 Max), or a plugin that turns
+Kiln's part off (`enable: False`, Happy Hare). On a tool changer (the Creator
 5, no IFS) the records come from `printer.kiln_materials` the same way:
 tool n is `lane<n+1>` (`"lane": "<n>"`), and a tool whose filament switch
 reads empty (`present`) is an empty lane; set a tool with
