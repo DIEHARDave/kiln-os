@@ -64,6 +64,30 @@ are beyond it, and Snapmaker's U-Boot has no other way in that is reachable
 from outside: the chip's USB loader port goes to the tool heads' hub inside
 the printer. That is why Kiln OS never writes both slots.
 
+## The first install
+
+The printer's own Local Update installs a firmware file in Snapmaker's format
+(`.bin`) into the slot that isn't running. Its loader, U-Boot and the boards'
+firmware must be Snapmaker's, so Kiln OS publishes no such file:
+`tools/u1bin.py` makes one from the `.bin` downloaded from Snapmaker, with
+Kiln OS's boot image and system in place of Snapmaker's:
+
+    python3 tools/u1bin.py build --stock U1_2.2.0.262_..._upgrade.bin \
+        -o kiln-os-u1.bin --version 1.3.1-u1 --no-gd32 \
+        --set boot.img=kiln-boot-snapmakeru1.img \
+        --set rootfs.img=kiln-image-snapmakeru1-snapmakeru1.rootfs.squashfs-zst
+
+Both files come from the build's deploy folder. Everything else in the file
+stays Snapmaker's. `build` refuses board firmware that doesn't match the
+file's `MCU_DESC` (the printer would stop the update half way) and a file
+larger than its partition. `--no-gd32` leaves out the newer main board's
+firmware, so a printer with that board refuses the file before it writes
+anything.
+
+`u1bin.py info FILE.bin` shows what is in a file, `check` unpacks and packs it
+in memory and compares, and `unpack` and `pack` take it apart and put it back
+together. Nothing in the file is signed: the printer checks sums and MD5s.
+
 ## Kiln OS updates
 
 Off by default, as on every experimental printer. As root:

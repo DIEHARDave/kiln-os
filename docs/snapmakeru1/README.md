@@ -28,7 +28,7 @@ STM32, firmware 2.x in the other slot): see
 Nothing of Snapmaker's closed software is in the image. The first install is
 a firmware file in Snapmaker's format, for the printer's own Local Update;
 the parts of it that are Snapmaker's come from the file the owner downloaded
-from Snapmaker.
+from Snapmaker (`tools/u1bin.py`, [updates.md](updates.md#the-first-install)).
 
 ## The camera
 
