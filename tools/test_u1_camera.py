@@ -24,8 +24,8 @@ class Camera(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d)
         self.put('proc/cmdline', 'root=/dev/x android_slotsufix=_b quiet\n')
-        for n, p in ((6, 'system_a'), (7, 'system_b')):
-            self.put('sys/class/block/mmcblk0p%d/uevent' % n, 'DEVNAME=mmcblk0p%d\nPARTNAME=%s\n' % (n, p))
+        self.disk('mmcblk0', 'MMC', (('p6', 'system_a'), ('p7', 'system_b')))
+        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))     # a USB disk
         self.put('sys/class/video4linux/video11/name', 'rkisp_mainpath\n')
         self.put('usr/share/kiln/vendor-files.txt', '# list\n' + ''.join(
             '%s %s,%s why it is\n' % (p, '0' * 64, hashlib.sha256(b).hexdigest()) for p, b in FILES.items())
@@ -42,6 +42,17 @@ class Camera(unittest.TestCase):
         self.put('run/x', '')
         os.makedirs(self.d + '/usr/lib/kiln')
         shutil.copy(LIB, self.d + '/usr/lib/kiln/u1-vendor.sh')
+
+    def disk(self, name, kind, parts):
+        """a disk as sysfs has it: KIND in device/type (MMC: the eMMC, SD), its
+        partitions linked in class/block"""
+        self.put('sys/devices/%s/device/type' % name, kind + '\n')
+        os.makedirs(self.d + '/sys/class/block', exist_ok=True)
+        for n, p in parts:
+            self.put('sys/devices/%s/%s%s/uevent' % (name, name, n),
+                     'DEVNAME=%s%s\nPARTNAME=%s\n' % (name, n, p))
+            os.symlink('../../devices/%s/%s%s' % (name, name, n),
+                       '%s/sys/class/block/%s%s' % (self.d, name, n))
 
     def put(self, p, data):
         p = os.path.join(self.d, p.lstrip('/'))
@@ -82,6 +93,16 @@ class Camera(unittest.TestCase):
         self.put('proc/cmdline', 'android_slotsufix=_a\n')
         self.start()
         self.assertIn('/dev/mmcblk0p7 ', self.text('mounts'))
+
+    def test_only_the_emmc(self):
+        """an SD card first, with a partition of the same name: not that one"""
+        shutil.rmtree(self.d + '/sys/class/block')
+        shutil.rmtree(self.d + '/sys/devices')
+        self.disk('mmcblk0', 'SD', (('p1', 'system_a'),))
+        self.disk('mmcblk2', 'MMC', (('p6', 'system_a'), ('p7', 'system_b')))
+        self.start()
+        self.assertIn('/dev/mmcblk2p6 ', self.text('mounts'))
+        self.assertNotIn('mmcblk0p1', self.text('mounts'))
 
     def test_unknown_version_is_not_used(self):
         self.put('stock/usr/lib/librkaiq.so', 'another version')

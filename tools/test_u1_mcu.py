@@ -16,8 +16,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/bin/u1-mcu')
 KILN, STOCK, OLD = '20261216030643-0123456789', '20261207143731-107748fea9', '20260901000000-aaaaaaaaaa'
 ZERO = '00000000000000-0000000000'
-# board: USB path, boot line, supply, id, chip
-B = {'main': ('1-2', 'MAIN_MCU_BOOT', 'MAIN_MCU_POWER', '606f', 'stm32f103xe'),
+# board: USB path, boot line, supply, id, chip. As on the printer: the heads'
+# hub on the xHCI host, the main board on the EHCI host, at port 4 as well
+HOSTS = {'1': 'fe500000.usb/xhci-hcd.0.auto/usb1', '3': 'fed00000.usb/usb3'}
+B = {'main': ('3-1.4', 'MAIN_MCU_BOOT', 'MAIN_MCU_POWER', '606f', 'stm32f103xe'),
      'head0': ('1-1.3', 'HEAD_MCU2_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
      'head1': ('1-1.4', 'HEAD_MCU3_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
      'head2': ('1-1.2', 'HEAD_MCU1_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
@@ -38,10 +40,16 @@ class Boards:
             json.dump(self.s, f)
 
     def usb(self, board, ids, text):
-        p = os.path.join(self.d, 'usb', B[board][0])
+        path = B[board][0]
+        link = os.path.join(self.d, 'usb', path)
+        p = os.path.join(self.d, 'devices', HOSTS[path[0]], path)
         shutil.rmtree(p, ignore_errors=True)
+        if os.path.lexists(link):
+            os.unlink(link)
         if ids:
             os.makedirs(p)
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            os.symlink(p, link)
             for n, v in zip(('idVendor', 'idProduct', 'product'), ids + (text,)):
                 with open(os.path.join(p, n), 'w') as f:
                     f.write(v + '\n')
@@ -138,7 +146,8 @@ class Test(unittest.TestCase):
                                os.environ, PATH=self.d + '/bin:' + os.environ['PATH'],
                                KILN_USB_SYS=self.d + '/usb', KILN_U1_FW=self.d + '/fw',
                                KILN_U1_DATA=self.d + '/data',
-                               KILN_U1_MAIN_OFF=self.d + '/run/main-board-off', KILN_U1_MCU_SPEED='0.05'))
+                               KILN_U1_MAIN_OFF=self.d + '/run/main-board-off',
+                               KILN_U1_DEGRADED=self.d + '/run/data.degraded', KILN_U1_MCU_SPEED='0.05'))
         s = self.b.load()
         if r.returncode >= 0:           # never left off or in the loader
             self.assertEqual([p for p, v in s['pins'].items() if v != 1], list(off), r.stdout)
@@ -212,10 +221,45 @@ class Test(unittest.TestCase):
         self.assertEqual((self.run_tool('sync')[0], self.flashed()), (0, []))
 
     def test_no_boards(self):
+        """nothing known at the main board's place: it stays off"""
         self.start(unplugged=list(B))
+        rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+        self.assertEqual((rc, self.flashed()), (1, []))
+        self.assertIn('nothing on USB: not a main board Kiln OS knows', out)
+
+    def test_main_board_another_usb_id(self):
+        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), 'mcu')):
+            self.start()
+            self.b.usb('main', ids, text)
+            rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+            self.assertEqual((rc, self.flashed()), (1, []), out)
+            self.assertIn('stays off', out)
+            os.unlink(self.d + '/run/main-board-off')
+
+    def test_main_board_after_a_cut(self):
+        """its flash was cut short: nothing on USB, but it is in PENDING"""
+        self.start(main=OLD)
+        self.set(cut=True)
+        self.run_tool('sync')
+        self.set(cut=False)
+        self.powerup()
         rc, out = self.run_tool('sync')
-        self.assertEqual((rc, self.flashed()), (0, []))
-        self.assertIn('no boards on USB', out)
+        self.assertEqual((rc, self.flashed()), (0, ['main', 'main']), out)
+
+    def test_no_note_no_flash(self):
+        """/data in RAM, or the note can't be written: nothing is flashed"""
+        self.start(head2=OLD)
+        os.makedirs(self.d + '/run', exist_ok=True)
+        open(self.d + '/run/data.degraded', 'w').close()
+        rc, out = self.run_tool('sync')
+        self.assertEqual((rc, self.flashed()), (1, []), out)
+        self.assertIn('/data is in RAM', out)
+        os.unlink(self.d + '/run/data.degraded')
+        os.rmdir(self.d + '/data')
+        open(self.d + '/data', 'w').close()       # not a folder: no note
+        rc, out = self.run_tool('sync')
+        self.assertEqual((rc, self.flashed()), (1, []), out)
+        self.assertIn('not flashed', out)
 
     def test_retry(self):
         self.start(head2=OLD)

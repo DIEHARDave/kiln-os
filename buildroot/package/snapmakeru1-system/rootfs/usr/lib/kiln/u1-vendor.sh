@@ -22,16 +22,22 @@ good() {
 	return 1
 }
 
-# the other slot's system partition
+# the other slot's system partition, on the eMMC (not an SD card's or a USB
+# disk's of the same name)
 stock_part() {
 	case " $(cat "$R/proc/cmdline")" in
 	*' android_slotsufix=_a'*) o=system_b ;;
 	*' android_slotsufix=_b'*) o=system_a ;;
 	*) return 1 ;;
 	esac
-	u=$(grep -lx "PARTNAME=$o" "$R"/sys/class/block/*/uevent 2>/dev/null) || return 1
-	u=${u%/uevent}
-	echo "/dev/${u##*/}"
+	# shellcheck disable=SC2013 # file names, one a line
+	for u in $(grep -lx "PARTNAME=$o" "$R"/sys/class/block/mmcblk*/uevent 2>/dev/null); do
+		u=${u%/uevent}
+		[ "$(cat "$u/../device/type" 2>/dev/null)" = MMC ] || continue
+		echo "/dev/${u##*/}"
+		return 0
+	done
+	return 1
 }
 
 # sums PATH: the hashes vendor-files.txt lists for PATH, or nothing

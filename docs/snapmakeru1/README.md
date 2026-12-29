@@ -108,8 +108,9 @@ the GD32H757.
 
 - Finding print defects with the camera, as Snapmaker's firmware does.
 - The newer main board with a GD32H757: its Klipper config isn't in
-  Snapmaker's published source. `u1-mcu` recognizes that board, leaves its
-  firmware alone and keeps it switched off, as its pins aren't this config's.
+  Snapmaker's published source. `u1-mcu` keeps a main board switched off
+  unless it knows it, and leaves its firmware alone: that one, one with
+  another USB id, or none on USB, as their pins may not be this config's.
   A `.bin` for Local Update without `gd32h757.bin` is refused by Snapmaker's
   updater on that printer before anything is written.
 - Kiln OS writing the boards' firmware itself (`u1-mcu flash`) on a

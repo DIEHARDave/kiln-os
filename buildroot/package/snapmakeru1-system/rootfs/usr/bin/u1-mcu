@@ -24,10 +24,16 @@ and a board in it is flashed at the next start although it can't be seen.
 Left alone: a build without a version (all zeros: somebody's own; u1-mcu
 flash replaces it), all boards if /data/ad5x/board-firmware.disable exists.
 
-Another main board than Kiln OS's (the newer one with a GD32H757, whose
-config Snapmaker hasn't published) has other pins: a heater's could be where
-this config has a fan. sync switches it off and writes MAIN_OFF, with which
-lava_io keeps it off: Klipper then finds no main board.
+The main board stays on only when sync knows it: Kiln OS's firmware or
+Snapmaker's on the chip this config is for, or one whose flash didn't finish
+(PENDING). Another main board (the newer one with a GD32H757, whose config
+Snapmaker hasn't published) has other pins: a heater's could be where this
+config has a fan. So with another one, another USB id, or nothing on USB,
+sync switches it off and writes MAIN_OFF, with which lava_io keeps it off:
+Klipper then finds no main board.
+
+No flash without PENDING written: not with /data in RAM (S04kiln-data), nor
+when it can't be written.
 
 Exit status: 0 all boards that are there fit, 1 not, 2 usage, 3 Klipper runs.
 """
@@ -38,11 +44,16 @@ import sys
 import time
 
 SYS = os.environ.get('KILN_USB_SYS', '/sys/bus/usb/devices')
+# The heads' hub hangs on the xHCI host of the SoC's USB 3 controller; the
+# main board is on the other host (EHCI, fed00000.usb), at its hub's port 4.
+# The bus numbers come from the order the hosts start in, so not by those.
+HEADS_HOST = '/fe500000.usb/'
 FW = os.environ.get('KILN_U1_FW', '/usr/share/kiln/mcu/snapmakeru1')
 DATA = os.environ.get('KILN_U1_DATA', '/data/ad5x')
 PENDING = os.path.join(DATA, 'board-firmware.pending')
 DISABLED = os.path.join(DATA, 'board-firmware.disable')
 MAIN_OFF = os.environ.get('KILN_U1_MAIN_OFF', '/run/kiln/main-board-off')
+DEGRADED = os.environ.get('KILN_U1_DEGRADED', '/run/kiln/data.degraded')
 # seconds: tests make them short
 SPEED = float(os.environ.get('KILN_U1_MCU_SPEED', '1'))
 
@@ -89,14 +100,16 @@ def usb():
             for n in sorted(names) if re.fullmatch(r'\d+-[\d.]+', n)]
 
 
-def on_port(path, port):
-    return re.fullmatch(r'\d+-1\.' + port, path) is not None
+def heads_hub(path):
+    return HEADS_HOST in os.path.realpath(os.path.join(SYS, path))
 
 
 def at(board, path):
-    """can BOARD be at this USB path? The main board: not on a head's port"""
+    """can BOARD be at this USB path? The main board: not on the heads' host"""
     port = BOARDS[board][0]
-    return on_port(path, port) if port else not on_port(path, '[1-4]')
+    if not port:
+        return not heads_hub(path)
+    return heads_hub(path) and re.fullmatch(r'\d+-1\.' + port, path) is not None
 
 
 def product(board):
@@ -150,8 +163,9 @@ def pending():
 
 
 def set_pending(boards):
+    """False when it couldn't be written"""
     if boards == pending():
-        return
+        return True
     try:
         os.makedirs(DATA, exist_ok=True)
         with open(PENDING + '.new', 'w', encoding='utf-8') as f:
@@ -164,6 +178,8 @@ def set_pending(boards):
         os.close(fd)
     except OSError as e:
         say('%s: %s' % (PENDING, e.strerror))
+        return False
+    return True
 
 
 def lava_io(*pins):
@@ -227,7 +243,14 @@ def klipper_runs():
 def flash(boards, version):
     """those that failed"""
     left = [b for b in BOARDS if b in set(boards) | set(pending())]
-    set_pending(left)
+    # a cut during a flash leaves a board that can't be seen: without the
+    # note, nothing would flash it again
+    if os.path.exists(DEGRADED):
+        say('/data is in RAM: no note of the flash would stay. Not flashed')
+        return list(boards)
+    if not set_pending(left):
+        say('not flashed')
+        return list(boards)
     failed = []
     for b in boards:
         for n in range(1, TRIES + 1):
@@ -272,21 +295,21 @@ def main_off(text):
 
 def sync(version, fits):
     # its firmware may take a moment to show up on USB after power-up
-    until(5, lambda: product('main') or other_main())
-    other = other_main()
-    if other:
-        main_off(other)
+    until(10, lambda: product('main') or other_main())
+    todo = pending()
+    what = state('main', fits)[0]
+    if what == 'unknown' or (what == 'missing' and 'main' not in todo):
+        main_off(other_main() or product('main') or 'nothing on USB')
         return False
     if os.path.exists(DISABLED):
         say('off (%s)' % DISABLED)
         return True
-    todo = pending()
     # they were powered a while ago (S03u1-io); a head may be unplugged
     until(5, lambda: all(product(b) for b in BOARDS))
     now = {b: state(b, fits) for b in BOARDS}
     if all(what == 'missing' for what, _ in now.values()) and not todo:
         say('no boards on USB')
-        return True
+        return True     # not reached: the main board is there, or pending
     work = []
     for b, (what, text) in now.items():
         if what == 'fits':

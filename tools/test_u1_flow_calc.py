@@ -22,8 +22,8 @@ class FlowCalc(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d)
         self.put('proc/cmdline', 'root=/dev/x android_slotsufix=_a quiet\n')
-        for n, p in ((6, 'system_a'), (7, 'system_b')):
-            self.put('sys/class/block/mmcblk0p%d/uevent' % n, 'DEVNAME=mmcblk0p%d\nPARTNAME=%s\n' % (n, p))
+        self.disk('mmcblk0', 'MMC', (('p6', 'system_a'), ('p7', 'system_b')))
+        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))     # a USB disk
         self.put('usr/share/kiln/vendor-files.txt', '# list\n/usr/bin/rkaiq_3A_server %s camera\n'
                  '%s %s,%s why\n' % ('1' * 64, PATH, '0' * 64, hashlib.sha256(b'calc').hexdigest()))
         self.put('stock' + PATH, b'calc')
@@ -39,6 +39,17 @@ class FlowCalc(unittest.TestCase):
         self.put('run/x', '')
         os.makedirs(self.d + '/usr/lib/kiln')
         shutil.copy(LIB, self.d + '/usr/lib/kiln/u1-vendor.sh')
+
+    def disk(self, name, kind, parts):
+        """a disk as sysfs has it: KIND in device/type (MMC: the eMMC, SD), its
+        partitions linked in class/block"""
+        self.put('sys/devices/%s/device/type' % name, kind + '\n')
+        os.makedirs(self.d + '/sys/class/block', exist_ok=True)
+        for n, p in parts:
+            self.put('sys/devices/%s/%s%s/uevent' % (name, name, n),
+                     'DEVNAME=%s%s\nPARTNAME=%s\n' % (name, n, p))
+            os.symlink('../../devices/%s/%s%s' % (name, name, n),
+                       '%s/sys/class/block/%s%s' % (self.d, name, n))
 
     def put(self, p, data):
         p = os.path.join(self.d, p.lstrip('/'))
