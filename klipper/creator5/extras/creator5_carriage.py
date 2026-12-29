@@ -664,6 +664,7 @@ class Creator5Carriage:
                 [("Load it", "ok", "primary")])
             if self._load(n, temp):
                 break
+            s.run_gcode("KILN_TOOL_TEMP T=%d S=0" % (n,))
             self._docked()
             s.run_gcode("M84")
             self._take_off(n)
@@ -696,7 +697,10 @@ class Creator5Carriage:
                                  % (n,))['filament_detected'])
 
     def _take_off(self, n):
+        """Tool n in the user's hand, its nozzle cooled first: it can be hot
+        from a print, or from a load that nothing came out of"""
         s, title = self.setup, "Take T%d off its dock" % (n,)
+        self._cool(n)
         text = ("Pull it straight toward you, its cable and tube still on. The"
                 " motors are off: push the carriage aside first if it is in"
                 " the way. In the dock the tube bends too sharply for new"
@@ -836,7 +840,8 @@ class Creator5Carriage:
                 return key == "ok"
             while self._tool_state(n) != "away":
                 if self.setup.ask("Take T%d off its dock" % (n,), [
-                        "Straight toward you. Nothing heats until it is"
+                        "Straight toward you. The nozzle may still be hot:"
+                        " keep your fingers off it. Nothing heats until it is"
                         " out."],
                         [("T%d is in my hand: heat it" % (n,), "again",
                           "primary"),
@@ -885,18 +890,24 @@ class Creator5Carriage:
                 and self._tool_state(n) != "docked":
             s.status("T%d's dock doesn't see it yet" % (n,))
 
-    def _cool(self):
-        """Waits for every nozzle to cool; Abort ends it"""
+    def _cool(self, tool=None):
+        """Waits for every nozzle to cool, or for that of tool alone; Abort
+        ends it"""
         s = self.setup
         reactor = self.printer.get_reactor()
         while True:
             now = reactor.monotonic()
             hot = [(name, st['temperature']) for name, st in (
                 (name, self.printer.lookup_object(name).get_status(now))
-                for name in self._hotends()) if st['temperature'] > COLD]
+                for name in (self._hotends() if tool is None
+                             else [self._hotends()[tool]]))
+                if st['temperature'] > COLD]
             if not hot:
                 return
-            s.status("Waiting for the nozzles to cool below %d C: %.0f C"
+            s.status(("Waiting for the nozzles to cool below %d C: %.0f C"
+                      if tool is None else
+                      "T%d's nozzle is hot. Leave it in its dock until it is"
+                      " below %%d C: %%.0f C" % (tool,))
                      % (COLD, max(t for _, t in hot)), progress=.2,
                      action="cooling")
             s.pause(2.)

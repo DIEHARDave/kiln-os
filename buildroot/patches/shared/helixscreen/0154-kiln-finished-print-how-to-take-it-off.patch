@@ -6,7 +6,8 @@ Subject: [PATCH] kiln: a finished print says how to take it off
 Print Complete said nothing about a plate that is still hot, how the part
 comes off it, or that the plate goes back on. A line under it does, on the
 Print Status page and in the dialog, with the plate's temperature as it
-cools. No extra tap.
+cools. No extra tap. Creator 5 only: on the AD5X it would cover the picture of
+the print every time.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
@@ -62,7 +63,7 @@ index 3a2fb8d..9208fe9 100644
  static char s_filament_buf[64];
  static helix::Subject s_filament_subject;
  
-+// What to do with the finished part (Kiln's printers: a plate that lifts off)
++// What to do with the finished part (Creator 5: a plate that lifts off)
 +static char s_plate_buf[320];
 +static helix::Subject s_plate_subject;
 +static helix::Subject s_has_plate_subject;
@@ -86,9 +87,9 @@ index 3a2fb8d..9208fe9 100644
          s_subjects.publish("print_completion_has_cost", &s_has_cost_subject);
 +        s_subjects.publish("print_completion_plate", &s_plate_subject);
 +        s_subjects.publish("print_completion_has_plate", &s_has_plate_subject);
-+#if defined(HELIX_KILN)
-+        // Kiln's printers have a plate that lifts off. The bed is followed all
-+        // the time: the Print Status page shows this too, without the dialog
++#if defined(HELIX_KILN_CREATOR5)
++        // Not on the AD5X, where it covers the print's picture. The bed is
++        // followed all the time: the Print Status page shows this too
 +        lv_subject_set_int(&s_has_plate_subject, 1);
 +        auto& temps = get_printer_state().temperature_state();
 +        static int s_owner = 0;

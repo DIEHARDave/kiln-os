@@ -50,6 +50,7 @@ class World:
                  material=None):
         self.log, self.answers, self.fail = [], answers or {}, fail
         self.done, self.cleared, self.went_on = None, '', False
+        self.said = []
         w = self
         heater = Obj(get_status=lambda e: {'temperature': temp,
                                            'target': target})
@@ -139,7 +140,11 @@ class World:
             self.material = script.split("TYPE=")[1].split()[0]
         if script == "TOOL_RECOVER" or "UNSELECT" in script:
             self.on = -1
+        if script.startswith(("LOAD_FILAMENT", "PURGE_FILAMENT")):
+            self.hot = True             # and it stays on
         if script.startswith("KILN_TOOL_TEMP"):
+            if self.hot and script.endswith("S=0"):
+                self.temps = [180., 60.]
             self.hot = not script.endswith("S=0")
         if script.startswith("TOOL_DOCK_SHIFT X="):
             self.tc.trial_shift = script
@@ -174,8 +179,8 @@ class World:
                 return answer
         return buttons[0][1]
 
-    def status(self, *a, **k):
-        pass
+    def status(self, text, *a, **k):
+        self.said.append(text)
 
     def pause(self, seconds):
         self.log.append("wait")
@@ -535,6 +540,14 @@ w, m, err = go(step="filament_change", params={'T': '1'}, hands=CHANGE,
 check("nothing comes out: off its dock again, pushed in again, loaded again",
       err is None and sum("LOAD_FILAMENT" in x for x in w.log) == 2
       and sum("Push the new" in x for x in w.log) == 2)
+again = w.log[at(w, "come out"):]
+again = again[:[x.startswith("? Take T1 off") for x in again].index(True)]
+check("... its heater off and its nozzle cooled before that (%s)" % (again,),
+      "KILN_TOOL_TEMP T=1 S=0" in again and again.count("wait") >= 2
+      and any("T1's nozzle is hot" in x and "180 C" in x for x in w.said))
+w, m, err = go(step="filament_change", params={'T': '1'}, hands=CHANGE)
+check("a nozzle still hot from a print: cooled before the first question",
+      err is None and w.log[:at(w, "Take T1 off")].count("wait") >= 2)
 w, m, err = go(step="filament_change", params={'T': '1'}, hands={
     "Take the old": lambda w: w.filament.__setitem__(1, False), **CHANGE},
     back_in=["Take the old"])
