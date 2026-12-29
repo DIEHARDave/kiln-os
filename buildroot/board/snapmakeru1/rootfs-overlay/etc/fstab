@@ -1,0 +1,7 @@
+# Kiln OS on the Snapmaker U1: / is a read-only squashfs; inittab mounts /proc
+# and /run first, S04kiln-data the data partition
+# <file system>	<mount pt>	<type>	<options>	<dump>	<pass>
+devpts		/dev/pts	devpts	defaults,gid=5,mode=620,ptmxmode=0666	0	0
+tmpfs		/dev/shm	tmpfs	mode=0777	0	0
+tmpfs		/tmp		tmpfs	mode=1777,size=192m	0	0
+sysfs		/sys		sysfs	defaults	0	0
