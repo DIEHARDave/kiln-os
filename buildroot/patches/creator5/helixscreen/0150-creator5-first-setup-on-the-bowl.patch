@@ -28,7 +28,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  include/ui_calibration_run_overlay.h               |   1 +
  include/ui_kiln_run_overlay.h                      |  26 ++++
  include/ui_overlay_pa_tuning.h                     |   2 +
- include/ui_panel_filament.h                        |   2 +
+ include/ui_panel_filament.h                        |   3 +
  include/ui_wizard_calibration.h                    |   2 +-
  src/calibration/calibration_run.cpp                |   2 +-
  src/printer/ams_backend_toolchanger.cpp            |  14 ++
@@ -42,10 +42,11 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/ui/calibration/ui_overlay_pa_tuning.cpp        |   5 +
  .../calibration/ui_panel_calibration_zoffset.cpp   |   9 +-
  src/ui/controls/ui_panel_advanced.cpp              |   6 +
- src/ui/filament/ui_panel_filament.cpp              |  22 ++-
+ src/ui/filament/ui_panel_filament.cpp              |  30 ++++-
  src/ui/tour/beginner_guide.cpp                     |   7 +-
  src/ui/wizard/ui_wizard_calibration.cpp            |  55 +++++++-
  tests/unit/test_calibration_catalog.cpp            |   9 ++
+ tests/unit/test_filament_panel_target_tool.cpp     |  25 ++++
  tests/unit/test_kiln_run_temperatures.cpp          |  32 +++++
  ui_xml/advanced_panel.xml                          |   6 +
  ui_xml/calibration_run_overlay.xml                 |   6 +
@@ -53,7 +54,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  ui_xml/components/filament_operations_group.xml    |   9 ++
  ui_xml/kiln_run_overlay.xml                        |   2 +-
  ui_xml/pa_tuning_overlay.xml                       |  18 ++-
- 30 files changed, 454 insertions(+), 28 deletions(-)
+ 31 files changed, 488 insertions(+), 28 deletions(-)
 
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
@@ -208,18 +209,20 @@ index 82b4377..367d2ba 100644
      helix::Subject can_save_material_{};
  
 diff --git a/include/ui_panel_filament.h b/include/ui_panel_filament.h
-index 85f5a59..82e4399 100644
+index 85f5a59..48ec3bf 100644
 --- a/include/ui_panel_filament.h
 +++ b/include/ui_panel_filament.h
-@@ -427,6 +427,8 @@ class FilamentPanel : public PanelBase {
+@@ -427,7 +427,10 @@ class FilamentPanel : public PanelBase {
      // resolves to something this printer runs, re-read whenever StandardMacros
      // re-resolves its slots.
      helix::Subject clean_nozzle_shown_subject_{};
 +    helix::Subject change_filament_shown_subject_{}; ///< Kiln OS: the guided change
 +    bool clean_nozzle_guided_ = false; ///< Kiln OS: the button opens the guided run
      ObserverGuard macros_version_observer_;
++    ObserverGuard hardware_generation_observer_;
      helix::ui::WidgetRef clean_nozzle_confirmation_;
  
+     // Operation state
 diff --git a/include/ui_wizard_calibration.h b/include/ui_wizard_calibration.h
 index c1d4ccb..a2efbb4 100644
 --- a/include/ui_wizard_calibration.h
@@ -797,7 +800,7 @@ index 571b086..413a36d 100644
      });
  
 diff --git a/src/ui/filament/ui_panel_filament.cpp b/src/ui/filament/ui_panel_filament.cpp
-index d917ea4..afaadf2 100644
+index d917ea4..f2ece4f 100644
 --- a/src/ui/filament/ui_panel_filament.cpp
 +++ b/src/ui/filament/ui_panel_filament.cpp
 @@ -10,6 +10,7 @@
@@ -808,7 +811,15 @@ index d917ea4..afaadf2 100644
  #include "ui_manual_pull_prompt.h"
  #include "ui_nav.h"
  #include "ui_overlay_temp_graph.h"
-@@ -192,6 +193,12 @@ FilamentPanel::FilamentPanel(PrinterState& printer_state, IMoonrakerAPI* api)
+@@ -50,6 +51,7 @@
+ #include "observe_language.h"
+ #include "post_op_cooldown_manager.h"
+ #include "preset_materials.h"
++#include "printer_capabilities_state.h"
+ #include "printer_discovery.h"
+ #include "printer_network_state.h"
+ #include "printer_print_state.h"
+@@ -192,6 +194,12 @@ FilamentPanel::FilamentPanel(PrinterState& printer_state, IMoonrakerAPI* api)
               spdlog::info("[FilamentPanel] Opening AMS panel overlay");
               navigate_to_ams_panel();
           }},
@@ -821,7 +832,7 @@ index d917ea4..afaadf2 100644
          {"on_filament_load", [](lv_event_t*) { get_global_filament_panel().handle_load_button(); }},
          {"on_filament_unload",
           [](lv_event_t*) { get_global_filament_panel().handle_unload_button(); }},
-@@ -445,6 +452,7 @@ void FilamentPanel::init_subjects() {
+@@ -445,6 +453,7 @@ void FilamentPanel::init_subjects() {
          // Which of Pick up / Park the Operations header shows: a TargetToolAction.
          UI_MANAGED_SUBJECT_INT(target_tool_action_subject_, 0, "filament_target_tool_action",
                                 subjects_);
@@ -829,7 +840,28 @@ index d917ea4..afaadf2 100644
          UI_MANAGED_SUBJECT_INT(clean_nozzle_shown_subject_, 0, "filament_clean_nozzle_shown",
                                 subjects_);
  
-@@ -1948,11 +1956,21 @@ void FilamentPanel::execute_extrude() {
+@@ -548,6 +557,7 @@ void FilamentPanel::deinit_subjects() {
+     print_active_observer_.reset();
+     extrude_speed_observer_.reset();
+     macros_version_observer_.reset(); // writes clean_nozzle_shown_subject_
++    hardware_generation_observer_.reset(); // likewise
+     temp_observers_.clear();
+     side_band_.deinit_subjects();
+     deinit_subjects_base(subjects_);
+@@ -578,6 +588,12 @@ void FilamentPanel::setup(lv_obj_t* panel, lv_obj_t* parent_screen) {
+         StandardMacros::instance().get_macros_version_subject(), this,
+         [](FilamentPanel* self, int) { self->sync_clean_nozzle_shown(); },
+         StandardMacros::instance().get_subjects_lifetime());
++    // Kiln OS: the guided runs are looked up in the discovery, which reaches the
++    // printer's state only after the macros above.
++    hardware_generation_observer_ = observe<int>(
++        printer_state_.capabilities_state().subject(helix::Capability::HardwareGeneration), this,
++        [](FilamentPanel* self, int) { self->sync_clean_nozzle_shown(); },
++        printer_state_.capabilities_state().get_subjects_lifetime());
+ 
+     // A new tool list can change how many heads there are.
+     tools_version_observer_ = observe<int>(
+@@ -1948,11 +1964,21 @@ void FilamentPanel::execute_extrude() {
  
  void FilamentPanel::sync_clean_nozzle_shown() {
      const auto& info = StandardMacros::instance().get(StandardMacroSlot::CleanNozzle);
@@ -837,12 +869,12 @@ index d917ea4..afaadf2 100644
 -                       helix::macro_button_state(info) == helix::MacroButtonState::Ready ? 1 : 0);
 +    const bool macro = helix::macro_button_state(info) == helix::MacroButtonState::Ready;
 +    // Kiln OS: with no wiping macro of its own the printer's guided run is the button
-+    const bool guided = !macro && get_printer_state().get_discovery().has_macro("KILN_NOZZLE_CLEAN");
++    const bool guided = !macro && printer_state_.get_discovery().has_macro("KILN_NOZZLE_CLEAN");
 +    clean_nozzle_guided_ = guided;
 +    lv_subject_set_int(&clean_nozzle_shown_subject_, macro || guided ? 1 : 0);
 +    lv_subject_set_int(
 +        &change_filament_shown_subject_,
-+        get_printer_state().get_discovery().has_macro("KILN_CHANGE_FILAMENT") ? 1 : 0);
++        printer_state_.get_discovery().has_macro("KILN_CHANGE_FILAMENT") ? 1 : 0);
  }
  
  void FilamentPanel::handle_clean_nozzle_button() {
@@ -991,6 +1023,39 @@ index ffbb0ad..87e8665 100644
      const auto& ids = all_step_ids();
      CHECK(tiles == std::vector<std::string>(ids.begin(), ids.end()));
  }
+diff --git a/tests/unit/test_filament_panel_target_tool.cpp b/tests/unit/test_filament_panel_target_tool.cpp
+index cbf8f75..fed5684 100644
+--- a/tests/unit/test_filament_panel_target_tool.cpp
++++ b/tests/unit/test_filament_panel_target_tool.cpp
+@@ -641,3 +641,28 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     CHECK(h.sent_line("T2"));
+     CHECK(fs.backend->load_calls == 0);
+ }
++
++TEST_CASE_METHOD(LVGLUITestFixture,
++                 "Filament panel: Kiln's guided runs show once the hardware list is in",
++                 "[filament][target_tool][kiln_run]") {
++    StandardMacros::instance().reset();
++    TargetToolHarness h(*this);
++    const auto shown = [](const char* name) {
++        return lv_subject_get_int(lv_xml_get_subject(nullptr, name));
++    };
++    CHECK(shown("filament_change_shown") == 0);
++    CHECK(shown("filament_clean_nozzle_shown") == 0);
++    // As at a start: the macros are resolved first, the printer's state gets
++    // its hardware after them.
++    helix::PrinterDiscovery hw;
++    hw.parse_objects(nlohmann::json{"extruder", "extruder1", "extruder2", "heater_bed",
++                                    "gcode_macro KILN_NOZZLE_CLEAN",
++                                    "gcode_macro KILN_CHANGE_FILAMENT"});
++    StandardMacros::instance().init(hw, "");
++    helix::ui::UpdateQueue::instance().drain();
++    h.state.set_hardware(hw);
++    helix::ui::UpdateQueue::instance().drain();
++    CHECK(shown("filament_change_shown") == 1);
++    CHECK(shown("filament_clean_nozzle_shown") == 1);
++    StandardMacros::instance().reset();
++}
 diff --git a/tests/unit/test_kiln_run_temperatures.cpp b/tests/unit/test_kiln_run_temperatures.cpp
 new file mode 100644
 index 0000000..e5ec75e
