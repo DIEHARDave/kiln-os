@@ -1412,7 +1412,7 @@ Patch 0146:
   ran out. It is still the active slot then, and the button took it for loaded.
 - Unload in a pause stays refused. Loading another slot changes the filament.
 
-## Tutorials (implemented: HelixScreen patch 0153)
+## Tutorials (implemented: HelixScreen patch 0155)
 
 The setup's question sets `/guide_level` in settings.json (`helix::guide::Level`): 0 off, 1 what is
 special about this printer, 2 a first 3D printer. A printer set up before the question has no key

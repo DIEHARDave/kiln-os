@@ -22,6 +22,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
 ---
  include/beginner_guide.h                          | 170 ++++++++
  include/print_start_checks.h                      |   2 +
+ include/printer_calibration_state.h               |  13 +
  include/printer_capabilities_state.h              |   1 +
  include/printer_discovery.h                       |  10 +
  include/system_settings_manager.h                 |  19 +
@@ -32,11 +33,12 @@ Upstream-Status: Inappropriate [Kiln-specific]
  include/wizard_step.h                             |   3 +-
  src/application/application_startup.cpp           |   3 +
  src/printer/print_start_checks.cpp                |  15 +
+ src/printer/printer_calibration_state.cpp         |  24 ++
  src/printer/printer_capabilities_state.cpp        |   2 +
  src/printer/printer_discovery_parse.cpp           |  12 +
  src/settings/system_settings_manager.cpp          |   3 +
  src/settings/wizard_step.cpp                      |   2 +
- src/ui/calibration/ui_calibration_hub_overlay.cpp |  15 +-
+ src/ui/calibration/ui_calibration_hub_overlay.cpp |  17 +-
  src/ui/print/ui_print_start_controller.cpp        |   2 +
  src/ui/settings/ui_settings_help.cpp              |   8 +
  src/ui/settings/ui_settings_system.cpp            |  14 +
@@ -46,7 +48,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/ui/wizard/ui_wizard_preferences.cpp           |   5 +
  src/ui/wizard/wizard_step_registry.cpp            |   2 +
  tests/unit/test_android_platform.cpp              |  26 +-
- tests/unit/test_beginner_guide.cpp                | 107 +++++
+ tests/unit/test_beginner_guide.cpp                | 134 +++++++
  tests/unit/test_print_start_gates.cpp             |   5 +-
  tests/unit/test_wizard_appearance.cpp             |   2 +-
  tests/unit/test_wizard_step_logic.cpp             |  30 +-
@@ -61,7 +63,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  ui_xml/guide_words_overlay.xml                    |  12 +
  ui_xml/settings_help_overlay.xml                  |  10 +
  ui_xml/wizard_experience.xml                      |  83 ++++
- 41 files changed, 1362 insertions(+), 31 deletions(-)
+ 43 files changed, 1428 insertions(+), 31 deletions(-)
 
 diff --git a/include/beginner_guide.h b/include/beginner_guide.h
 new file mode 100644
@@ -252,6 +254,46 @@ index 9b91571..4dce8ad 100644
      // timelapse (pre-print option, moonraker-timelapse mode, the file scan)
      /// The plugin records this print: its pre-print option is on.
      bool timelapse_on = false;
+diff --git a/include/printer_calibration_state.h b/include/printer_calibration_state.h
+index 5c6cdc9..461d473 100644
+--- a/include/printer_calibration_state.h
++++ b/include/printer_calibration_state.h
+@@ -9,6 +9,8 @@
+ 
+ #include <atomic>
+ #include <lvgl.h>
++#include <set>
++#include <string>
+ 
+ namespace helix {
+ 
+@@ -62,8 +64,15 @@ class PrinterCalibrationState {
+         // The debounced view of idle_timeout.printing is not a subject; latched,
+         // it makes is_blocking_operation_active() read true for the next printer.
+         idle_timeout_busy_.set_printing(false);
++        setup_results_.clear();
++        setup_unsaved_ = false;
+     }
+ 
++    /// Kiln's setup wizard on the printer (`printer.ad5x_setup`) has measured and
++    /// saved what the calibration step @p step_id measures. The printer keeps
++    /// those results over restarts; this screen's calibration history has none.
++    [[nodiscard]] bool setup_wizard_did(const std::string& step_id) const;
++
+     /**
+      * @brief Update calibration state from Moonraker status JSON
+      *
+@@ -213,6 +222,10 @@ class PrinterCalibrationState {
+     }
+ 
+   private:
++    /// The setup wizard's steps that have a result, and whether some wait for Save
++    std::set<std::string> setup_results_;
++    bool setup_unsaved_ = false;
++
+     SubjectManager subjects_;
+     helix::subjects::VolatileSubjects volatile_;
+     bool subjects_initialized_ = false;
 diff --git a/include/printer_capabilities_state.h b/include/printer_capabilities_state.h
 index 5fa6d19..428a46a 100644
 --- a/include/printer_capabilities_state.h
@@ -509,6 +551,49 @@ index 71d26ef..857d33e 100644
      };
      return gates;
  }
+diff --git a/src/printer/printer_calibration_state.cpp b/src/printer/printer_calibration_state.cpp
+index 36981db..f81259f 100644
+--- a/src/printer/printer_calibration_state.cpp
++++ b/src/printer/printer_calibration_state.cpp
+@@ -15,6 +15,8 @@
+ 
+ #include <spdlog/spdlog.h>
+ 
++#include <map>
++
+ namespace helix {
+ 
+ void PrinterCalibrationState::init_subjects(bool register_xml) {
+@@ -76,7 +78,29 @@ void PrinterCalibrationState::deinit_subjects() {
+     subjects_initialized_ = false;
+ }
+ 
++bool PrinterCalibrationState::setup_wizard_did(const std::string& step_id) const {
++    static const std::map<std::string, const char*> kSteps{{"z_offset", "zoffset"},
++                                                           {"heaters", "pid"},
++                                                           {"bed_mesh", "mesh"},
++                                                           {"input_shaper", "shaper"}};
++    const auto step = kSteps.find(step_id);
++    return step != kSteps.end() && !setup_unsaved_ && setup_results_.count(step->second) != 0;
++}
++
+ void PrinterCalibrationState::update_from_status(const nlohmann::json& status) {
++    if (const auto* setup = json_util::find_member(status, "ad5x_setup")) {
++        if (const auto* results = json_util::find_member(*setup, "results");
++            results && results->is_object()) {
++            setup_results_.clear();
++            for (auto it = results->begin(); it != results->end(); ++it) {
++                setup_results_.insert(it.key());
++            }
++        }
++        if (const auto unsaved = json_util::read_field<bool>(*setup, "pending_save")) {
++            setup_unsaved_ = *unsaved;
++        }
++    }
++
+     // Update manual probe state (for Z-offset calibration)
+     // Klipper's manual_probe object is active during PROBE_CALIBRATE and Z_ENDSTOP_CALIBRATE
+     if (const auto* manual_probe = json_util::find_member(status, "manual_probe")) {
 diff --git a/src/printer/printer_capabilities_state.cpp b/src/printer/printer_capabilities_state.cpp
 index b7bff62..4691e2c 100644
 --- a/src/printer/printer_capabilities_state.cpp
@@ -580,20 +665,29 @@ index e12a5ed..12050f2 100644
          return "Appearance";
      case StepId::ScreenPower:
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index ca097a6..b89c295 100644
+index ca097a6..8d09f2a 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-@@ -92,6 +92,18 @@ std::string guided_banner_text(int due, int minutes) {
+@@ -12,6 +12,7 @@
+ #include "core/static_panel_registry.h"
+ #include "core/static_subject_registry.h"
+ #include "locale_formats.h"
++#include "printer_calibration_state.h"
+ #include "printer_discovery.h"
+ #include "printer_state.h"
+ #if !defined(HELIX_PLATFORM_ESP32)
+@@ -92,6 +93,19 @@ std::string guided_banner_text(int due, int minutes) {
      return fmt::format(lv_tr("Nothing due · about {} min"), minutes);
  }
  
 +int calibration_steps_due([[maybe_unused]] bool optional) {
 +    const auto& history = calibration::CalibrationHistory::instance();
++    const auto& on_printer = get_printer_state().calibration_state();
 +    int due = 0;
 +    for (const auto& s :
 +         calibration::guided_run_steps(calibration::current_printer_steps(get_printer_state()))) {
 +        if (calibration::picked_by_default(s)) {
-+            due += history.entry(s.id) ? 0 : 1;
++            due += history.entry(s.id) || on_printer.setup_wizard_did(s.id) ? 0 : 1;
 +        }
 +    }
 +    return due;
@@ -602,7 +696,7 @@ index ca097a6..b89c295 100644
  CalibrationHubOverlay& get_calibration_hub_overlay() {
      return helix::lazy_global<CalibrationHubOverlay>("CalibrationHubOverlay");
  }
-@@ -163,11 +175,10 @@ void CalibrationHubOverlay::refresh() {
+@@ -163,11 +177,10 @@ void CalibrationHubOverlay::refresh() {
          lv_subject_set_string(&status_[i], status.text.c_str());
      }
      std::vector<calibration::StepInfo> picked;
@@ -1360,10 +1454,10 @@ index f31c2ac..fe8f728 100644
  }
 diff --git a/tests/unit/test_beginner_guide.cpp b/tests/unit/test_beginner_guide.cpp
 new file mode 100644
-index 0000000..026fcc3
+index 0000000..5e51f54
 --- /dev/null
 +++ b/tests/unit/test_beginner_guide.cpp
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,134 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "beginner_guide.h"
@@ -1371,6 +1465,8 @@ index 0000000..026fcc3
 +
 +#include "../lvgl_ui_test_fixture.h"
 +#include "config.h"
++#include "hv/json.hpp"
++#include "printer_calibration_state.h"
 +#include "system_settings_manager.h"
 +
 +#include <algorithm>
@@ -1470,6 +1566,31 @@ index 0000000..026fcc3
 +    BeginnerGuide::instance().set_level(Level::Off);
 +    CHECK(BeginnerGuide::declined());
 +    CHECK_FALSE(helix::tour::FirstRunTour::should_auto_start());
++}
++
++TEST_CASE("Tutorials: what the printer's setup wizard saved counts as calibrated", "[guide]") {
++    helix::PrinterCalibrationState state;
++    const auto status = [&state](const char* text) {
++        state.update_from_status(nlohmann::json::parse(text));
++    };
++    CHECK_FALSE(state.setup_wizard_did("bed_mesh"));
++    // Measured, not saved: a restart would lose it
++    status(R"({"ad5x_setup": {"results": {"pid": "a", "mesh": "b"}, "pending_save": true}})");
++    CHECK_FALSE(state.setup_wizard_did("bed_mesh"));
++    status(R"({"ad5x_setup": {"pending_save": false}})");
++    CHECK(state.setup_wizard_did("bed_mesh"));
++    CHECK(state.setup_wizard_did("heaters"));
++    CHECK_FALSE(state.setup_wizard_did("input_shaper")); // skipped in the wizard
++    CHECK_FALSE(state.setup_wizard_did("belt_compare")); // not one of the wizard's
++    // Another object's news changes nothing
++    status(R"({"ad5x_setup": {"message": "x"}, "toolhead": {}})");
++    CHECK(state.setup_wizard_did("bed_mesh"));
++    status(R"({"ad5x_setup": {"results": {"zoffset": "a", "shaper": "b"}}})");
++    CHECK(state.setup_wizard_did("z_offset"));
++    CHECK(state.setup_wizard_did("input_shaper"));
++    CHECK_FALSE(state.setup_wizard_did("bed_mesh"));
++    state.clear_data();
++    CHECK_FALSE(state.setup_wizard_did("z_offset"));
 +}
 diff --git a/tests/unit/test_print_start_gates.cpp b/tests/unit/test_print_start_gates.cpp
 index 86ae80d..ec2dfc0 100644
@@ -1591,10 +1712,10 @@ index a5e0a80..0615219 100644
      REQUIRE(helix::wizard_display_number(StepId::Wifi, v) == 1);
      REQUIRE(helix::wizard_display_number(StepId::Connection, v) == 2);
 diff --git a/translations/en.yml b/translations/en.yml
-index 0457652..287bf2c 100644
+index 7ba3ad0..2fd9bf4 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
-@@ -7931,3 +7931,58 @@ translations:
+@@ -7934,3 +7934,58 @@ translations:
    'Shutting down. Wait 30 seconds, then switch the printer off.': 'Shutting down. Wait 30 seconds, then switch the printer off.'
    'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.'
    'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.'
@@ -1654,10 +1775,10 @@ index 0457652..287bf2c 100644
 +  "Heats each nozzle in turn so you can wipe it": "Heats each nozzle in turn so you can wipe it"
 +  "Clean the nozzles": "Clean the nozzles"
 diff --git a/translations/ru.yml b/translations/ru.yml
-index acefa97..70fef0b 100644
+index 303a181..302c65c 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -7979,3 +7979,58 @@ translations:
+@@ -7982,3 +7982,58 @@ translations:
    'Shutting down. Wait 30 seconds, then switch the printer off.': 'Выключение. Подождите 30 секунд, затем выключите принтер.'
    'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Снимите печатную пластину и слегка согните её: деталь отделится. Верните пластину перед следующей печатью.'
    'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Печатная пластина ещё {}. Дайте ей остыть примерно до {}, затем снимите её и слегка согните: деталь отделится. Верните пластину перед следующей печатью.'

@@ -15,7 +15,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  3 files changed, 85 insertions(+)
 
 diff --git a/include/ui_calibration_hub_overlay.h b/include/ui_calibration_hub_overlay.h
-index 8837cd2..ae86fdc 100644
+index 572c83e..3e3b438 100644
 --- a/include/ui_calibration_hub_overlay.h
 +++ b/include/ui_calibration_hub_overlay.h
 @@ -77,6 +77,14 @@ class CalibrationHubOverlay : public OverlayBase {
@@ -34,7 +34,7 @@ index 8837cd2..ae86fdc 100644
      helix::Subject banner_text_{};
      char banner_text_buf_[kStatusLen]{};
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index ca097a6..4e5b1b2 100644
+index 8d09f2a..ddbf0a0 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 @@ -3,6 +3,9 @@
@@ -47,7 +47,7 @@ index ca097a6..4e5b1b2 100644
  
  #include "app_globals.h"
  #include "calibration_catalog_inputs.h"
-@@ -21,10 +24,48 @@
+@@ -22,10 +25,48 @@
  #include <spdlog/fmt/fmt.h>
  #include <spdlog/spdlog.h>
  
@@ -96,7 +96,7 @@ index ca097a6..4e5b1b2 100644
  bool tile_shows_reading(calibration::StepKind kind) {
      using calibration::StepKind;
      switch (kind) {
-@@ -107,6 +148,14 @@ void CalibrationHubOverlay::init_subjects() {
+@@ -121,6 +162,14 @@ void CalibrationHubOverlay::init_subjects() {
          UI_MANAGED_SUBJECT_STRING(status_[i], status_bufs_[i], "", names_[i * 3 + 2].c_str(),
                                    subjects_);
      }
@@ -111,7 +111,7 @@ index ca097a6..4e5b1b2 100644
      UI_MANAGED_SUBJECT_INT(banner_shown_, 0, "cal_run_banner_shown", subjects_);
      UI_MANAGED_SUBJECT_STRING(banner_text_, banner_text_buf_, "", "cal_run_banner_text", subjects_);
      // Runs from StaticSubjectRegistry::deinit_all(), which may come after
-@@ -162,6 +211,16 @@ void CalibrationHubOverlay::refresh() {
+@@ -176,6 +225,16 @@ void CalibrationHubOverlay::refresh() {
          lv_subject_set_int(&tone_[i], static_cast<int>(status.tone));
          lv_subject_set_string(&status_[i], status.text.c_str());
      }
@@ -126,9 +126,9 @@ index ca097a6..4e5b1b2 100644
 +    }
 +#endif
      std::vector<calibration::StepInfo> picked;
-     int due = 0;
+     const int due = calibration_steps_due(/*optional=*/true);
      for (const auto& s : calibration::guided_run_steps(steps)) {
-@@ -192,6 +251,18 @@ void init_calibration_hub_row_handler() {
+@@ -205,6 +264,18 @@ void init_calibration_hub_row_handler() {
               open_tip_forming_overlay();
  #endif
           }},
@@ -148,7 +148,7 @@ index ca097a6..4e5b1b2 100644
           [](lv_event_t*) {
  #if !defined(HELIX_PLATFORM_ESP32)
 diff --git a/ui_xml/calibration_hub_overlay.xml b/ui_xml/calibration_hub_overlay.xml
-index 6b76b34..b9161dc 100644
+index ea14c7b..56db4b2 100644
 --- a/ui_xml/calibration_hub_overlay.xml
 +++ b/ui_xml/calibration_hub_overlay.xml
 @@ -101,6 +101,12 @@

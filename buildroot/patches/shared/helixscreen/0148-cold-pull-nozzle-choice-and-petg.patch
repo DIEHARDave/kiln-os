@@ -11,7 +11,7 @@ refused, declined or fails, starts nothing and heats nothing.
 
 PETG: soak 250 C, pull 105 C (guides give 100-110).
 
-The strings of creator5/0146-cold-pull-nozzle-choice-and-petg-creator5-part.patch are here too
+The strings of creator5/0148-cold-pull-nozzle-choice-and-petg-creator5-part.patch are here too
 (one catalog for every printer).
 
 Upstream-Status: Pending

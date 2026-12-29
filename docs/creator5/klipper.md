@@ -1464,7 +1464,7 @@ mesh takes the first layer down there too. It never rises above the tool's heigh
 
 The live Z offset (`gcode_move.homing_origin`) holds the mounted tool's height, about 3 mm, plus
 whatever was adjusted. `printer.toolchanger.head_z_offset` is the height alone, so the
-adjustment is the live offset less it; the screen shows that part (shared patch 0156).
+adjustment is the live offset less it; the screen shows that part (shared patch 0158).
 
 `printer.creator5_nozzle_floor` has `offsets` (each tool's `[x, y, z]`) and `drops` (each Z);
 `z_offsets` stays, all 0, for the screen's paper-test page (patch 0132), which reads

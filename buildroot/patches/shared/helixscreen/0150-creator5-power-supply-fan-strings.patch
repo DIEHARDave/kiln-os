@@ -4,7 +4,7 @@ Date: Sun, 27 Dec 2026 20:30:00 -0700
 Subject: [PATCH] kiln: the Creator 5's power supply fan strings
 
 English and Russian for Power Supply Fan Speed and Test Power Supply Fan
-on Settings > Printing (creator5/0148-creator5-power-supply-fan.patch).
+on Settings > Printing (creator5/0150-creator5-power-supply-fan.patch).
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
@@ -20,7 +20,7 @@ index b4150d59b7..0def5913e2 100644
    'Test Board Fan': 'Test Board Fan'
    'Runs the board fan for 10 s at this speed, even with the printer idle': 'Runs the board fan for 10 s at this speed, even with the printer idle'
    'The board fan runs for {} s': 'The board fan runs for {} s'
-+  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0148)
++  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0150)
 +  'Power Supply Fan Speed': 'Power Supply Fan Speed'
 +  'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more': 'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more'
 +  'Test Power Supply Fan': 'Test Power Supply Fan'
@@ -34,7 +34,7 @@ index 45139b3343..2e01635a84 100644
    'Test Board Fan': 'Проверить вентилятор платы'
    'Runs the board fan for 10 s at this speed, even with the printer idle': 'Включает вентилятор платы на 10 с на этой скорости, даже когда принтер простаивает'
    'The board fan runs for {} s': 'Вентилятор платы работает {} с'
-+  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0148)
++  # Kiln OS: the Creator 5's power supply fan on the same page (patch 0150)
 +  'Power Supply Fan Speed': 'Скорость вентилятора блока питания'
 +  'The least it runs at while the motors or a heater are on. It speeds up by itself when the heaters draw more': 'Наименьшая скорость, пока включены моторы или нагрев. При большей нагрузке вентилятор ускоряется сам'
 +  'Test Power Supply Fan': 'Проверить вентилятор блока питания'

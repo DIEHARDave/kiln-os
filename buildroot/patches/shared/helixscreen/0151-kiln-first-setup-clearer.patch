@@ -7,7 +7,7 @@ The greeting stops in the chosen language. The E-stop says STOP instead of
 showing an exclamation mark, which read as an error message, and the page
 footers make room for it: it covered their Back button. The statistics page
 no longer offers a choice of releases it doesn't have. With the strings of
-creator5/0150.
+creator5/0152.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
@@ -88,7 +88,7 @@ index 0def5913e2..fc097dccd5 100644
    'Test Power Supply Fan': 'Test Power Supply Fan'
    'Runs the power supply fan for 10 s at this speed, even with the printer idle': 'Runs the power supply fan for 10 s at this speed, even with the printer idle'
    'The power supply fan runs for {} s': 'The power supply fan runs for {} s'
-+  # Kiln OS: the first setup's calibration page (patch 0149)
++  # Kiln OS: the first setup's calibration page (patch 0151)
 +  'About {} min. It runs on its own.': 'About {} min. It runs on its own.'
 +  'Nozzle heights': 'Nozzle heights'
 +  'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.': 'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.'
@@ -107,7 +107,7 @@ index 2e01635a84..f4f75876c4 100644
    Off in Kiln OS, which has its own. helix_print.cfg turns it on.: 'Выключено в Kiln OS: в ней есть своя функция. Включается в helix_print.cfg.'
    Kiln OS unpacks .3mf uploads itself.: 'Kiln OS сама распаковывает загруженные файлы .3mf.'
    Kiln's Spoolman plugin sets the active spool.: 'Активную катушку выбирает плагин Spoolman в Kiln OS.'
-+  # Kiln OS: the first setup's calibration page (patch 0149)
++  # Kiln OS: the first setup's calibration page (patch 0151)
 +  'About {} min. It runs on its own.': 'Около {} мин. Дальше принтер работает сам.'
 +  'Nozzle heights': 'Высота сопел'
 +  'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.': 'Проверьте, что все четыре головки установлены и стоят в доках. Около {} мин. В начале нужна ваша помощь: экран показывает каждый шаг.'

@@ -19,7 +19,7 @@ install). Our AD5X steps are added by a HelixScreen patch:
 |---|------|--------|
 | 1 | Touch calibration (on a fresh install always: the seed has no valid calibration; skipped once one is saved) | HelixScreen |
 | 2 | Language (English or Russian, patch 0033) | HelixScreen |
-| 3 | **How much the screen explains** (first 3D printer, new to this printer, no tutorials; a tap answers and goes on) | HelixScreen (patch 0153) |
+| 3 | **How much the screen explains** (first 3D printer, new to this printer, no tutorials; a tap answers and goes on) | HelixScreen (patch 0155) |
 | 4 | Wi-Fi (optional) | HelixScreen |
 | 5 | Connection (auto, local Moonraker) | HelixScreen |
 | 6 | **Time zone** | HelixScreen (patch 0006) |

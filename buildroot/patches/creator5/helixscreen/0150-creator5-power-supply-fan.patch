@@ -15,7 +15,7 @@ Settings > Printing gets, on a printer with "kiln_board_fan psu":
 As Board Fan Speed and Test Board Fan (patch 0142), in the same files.
 
 The strings are in en.yml and ru.yml
-(shared/0148-creator5-power-supply-fan-strings.patch).
+(shared/0150-creator5-power-supply-fan-strings.patch).
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---

@@ -334,10 +334,10 @@ index 7adcc0c..4da814a 100644
      }
      return helix::ui::ToolNumberStyle::Physical;
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-index bbf03ad..963d282 100644
+index ddbf0a0..4ff9a18 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
 +++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
-@@ -63,6 +63,10 @@ bool same_object(const std::string& name, const char* lower) {
+@@ -64,6 +64,10 @@ bool same_object(const std::string& name, const char* lower) {
                 return std::tolower(static_cast<unsigned char>(a)) == b;
             });
  }
@@ -348,8 +348,8 @@ index bbf03ad..963d282 100644
  } // namespace
  #endif
  
-@@ -142,6 +146,17 @@ int calibration_steps_due([[maybe_unused]] bool optional) {
-             due += history.entry(s.id) ? 0 : 1;
+@@ -144,6 +148,17 @@ int calibration_steps_due([[maybe_unused]] bool optional) {
+             due += history.entry(s.id) || on_printer.setup_wizard_did(s.id) ? 0 : 1;
          }
      }
 +#if defined(HELIX_KILN_CREATOR5)
@@ -366,7 +366,7 @@ index bbf03ad..963d282 100644
      return due;
  }
  
-@@ -225,12 +240,24 @@ void CalibrationHubOverlay::refresh() {
+@@ -227,12 +242,24 @@ void CalibrationHubOverlay::refresh() {
      }
  #if defined(HELIX_KILN_CREATOR5)
      const auto& objects = get_printer_state().get_discovery().printer_objects();
@@ -392,7 +392,7 @@ index bbf03ad..963d282 100644
      }
  #endif
      std::vector<calibration::StepInfo> picked;
-@@ -243,10 +270,15 @@ void CalibrationHubOverlay::refresh() {
+@@ -245,10 +272,15 @@ void CalibrationHubOverlay::refresh() {
  #if defined(HELIX_PLATFORM_ESP32)
      // The guided run is not in the firmware: its steps drive excluded panels.
      picked.clear();
@@ -410,7 +410,7 @@ index bbf03ad..963d282 100644
      spdlog::debug("[{}] {} calibration step(s)", get_name(), steps.size());
  }
  
-@@ -267,8 +299,7 @@ void init_calibration_hub_row_handler() {
+@@ -269,8 +301,7 @@ void init_calibration_hub_row_handler() {
           [](lv_event_t* e) {
               const char* step = static_cast<const char*>(lv_event_get_user_data(e));
               for (const KilnRunTile& run : kKilnRuns) {
@@ -420,7 +420,7 @@ index bbf03ad..963d282 100644
                       get_kiln_run_overlay().start(run.macro, lv_tr(run.title));
                   }
               }
-@@ -276,6 +307,12 @@ void init_calibration_hub_row_handler() {
+@@ -278,6 +309,12 @@ void init_calibration_hub_row_handler() {
  #endif
          {"on_guided_calibration_clicked",
           [](lv_event_t*) {
