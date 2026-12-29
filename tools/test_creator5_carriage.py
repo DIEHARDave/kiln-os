@@ -228,8 +228,8 @@ check("offered with the bowl and tool changes on", m._available())
 check("a clean run", err is None and w.log[-1] == "done"
       and "X +0.33 Y -0.10" in w.done)
 check("one look at the grips before anything moves, clean nozzles not asked"
-      " for", w.log[1] == "? Is anything in the way?"
-      and 1 < at(w, "M84") < at(w, "G28")
+      " for", next(x for x in w.log if x[0] == "?") == "? Is anything in the way?"
+      and at(w, "in the way") < at(w, "M84") < at(w, "G28")
       and at(w, "clean") > at(w, "nozzle heights now"))
 w, m, err = go(answers={"in the way": "stuck"})
 check("something stuck: stops, nothing moved", "Nothing was moved" in err
@@ -267,8 +267,9 @@ for homed, how in (("", "TOOL_RECOVER"), ("xyz", "UNSELECT")):
 w, m, err = go(mounted=-2)
 check("switches that disagree: nothing asked or moved",
       err is not None and w.log == [])
-w, m, err = go(temp=80.)
-check("a warm nozzle: nothing asked or moved", "80" in err and w.log == [])
+w, m, err = go(answers={"in the way": "stuck"})
+check("a warm nozzle: waits until it is cool, then asks",
+      at(w, "wait") < at(w, "in the way"))
 w, m, err = go(target=50.)
 check("a heater on: nothing asked or moved", err and w.log == [])
 w, m, err = go(answers={"heights now": "clean", "T0: clean": "heat",

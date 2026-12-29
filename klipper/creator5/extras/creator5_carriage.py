@@ -317,6 +317,7 @@ class Creator5Carriage:
             s.step_failed("The dock positions aren't set (unit.cfg)")
 
     def _cold(self):
+        """Every heater off, then the nozzles cooled down"""
         s = self.setup
         now = self.printer.get_reactor().monotonic()
         for name in self.printer.lookup_object(
@@ -326,10 +327,7 @@ class Creator5Carriage:
             if st['target'] > 0.:
                 s.step_failed("%s is on: turn every heater off first"
                               % (name,))
-            if name.startswith('extruder') and st['temperature'] > COLD:
-                s.step_failed("%s is still at %.0f C: let the nozzles cool"
-                              " below %d C first" % (name, st['temperature'],
-                                                     COLD))
+        self._cool()
 
     def _inspect(self):
         s = self.setup

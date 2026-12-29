@@ -1323,6 +1323,10 @@ check("LOAD_FILAMENT T=2, idle, unhomed, carriage empty: homed, T2 picked"
       < first(s, 'TRASH_OFFSET')
       and "G1 E60 F300" in lines(s, 'G1')
       and s.targets['extruder2'] == 0. and s.mounted == 2)
+check("LOAD_FILAMENT, idle: the bed well down before the purge spot, room for"
+      " the strand and a hand (Z %s)" % (s.pos['z'],),
+      s.pos['z'] >= 60. and first_line(s, '_KILN_BED_CLEAR Z=60')
+      < first_line(s, 'TRASH_OFFSET'))
 s = Sim()
 s.state = 'standby'
 s.mounted, s.homed, s.pos['z'] = 0, 'xyz', 20.

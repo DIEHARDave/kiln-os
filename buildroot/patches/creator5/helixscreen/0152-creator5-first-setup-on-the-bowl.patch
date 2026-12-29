@@ -23,39 +23,68 @@ run that heats each nozzle to wipe it; it was only on the Z offset page.
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
+ include/app_globals.h                              |  12 ++
  include/calibration_catalog.h                      |   6 +
  include/printer_discovery.h                        |   6 +
  include/ui_calibration_run_overlay.h               |   1 +
- include/ui_kiln_run_overlay.h                      |  26 ++++
+ include/ui_kiln_run_overlay.h                      |  27 ++++
  include/ui_overlay_pa_tuning.h                     |   2 +
  include/ui_panel_filament.h                        |   3 +
  include/ui_wizard_calibration.h                    |   2 +-
+ src/app_globals.cpp                                |  10 ++
+ src/application/filament_insert_watcher.cpp        |   2 +-
  src/calibration/calibration_run.cpp                |   2 +-
+ src/print/filament_sensor_manager.cpp              |   4 +-
  src/printer/ams_backend_toolchanger.cpp            |  14 ++
  src/printer/calibration_catalog.cpp                |   4 +
  src/printer/calibration_catalog_inputs.cpp         |   3 +
  src/printer/printer_discovery_parse.cpp            |   4 +
  src/printer/toolchanger_addon.cpp                  |   4 +-
- src/ui/calibration/ui_calibration_hub_overlay.cpp  |  47 ++++++-
+ src/settings/runtime_config.cpp                    |   4 +-
+ src/ui/calibration/ui_calibration_hub_overlay.cpp  |  47 +++++-
  src/ui/calibration/ui_calibration_run_overlay.cpp  |   5 +
- src/ui/calibration/ui_kiln_run_overlay.cpp         | 149 ++++++++++++++++++++-
+ src/ui/calibration/ui_kiln_run_overlay.cpp         | 160 ++++++++++++++++++++-
  src/ui/calibration/ui_overlay_pa_tuning.cpp        |   5 +
  .../calibration/ui_panel_calibration_zoffset.cpp   |   9 +-
  src/ui/controls/ui_panel_advanced.cpp              |   6 +
- src/ui/filament/ui_panel_filament.cpp              |  30 ++++-
+ src/ui/filament/ui_panel_filament.cpp              |  30 +++-
  src/ui/tour/beginner_guide.cpp                     |   7 +-
- src/ui/wizard/ui_wizard_calibration.cpp            |  55 +++++++-
+ src/ui/wizard/ui_wizard_calibration.cpp            |  55 ++++++-
  tests/unit/test_calibration_catalog.cpp            |   9 ++
- tests/unit/test_filament_panel_target_tool.cpp     |  23 ++++
+ tests/unit/test_filament_panel_target_tool.cpp     |  23 +++
  tests/unit/test_kiln_run_temperatures.cpp          |  32 +++++
+ .../unit/test_runout_unload_toast_suppression.cpp  |   7 +
  ui_xml/advanced_panel.xml                          |   6 +
  ui_xml/calibration_run_overlay.xml                 |   6 +
  ui_xml/calibration_zoffset_panel.xml               |  19 ++-
  ui_xml/components/filament_operations_group.xml    |   9 ++
  ui_xml/kiln_run_overlay.xml                        |   2 +-
  ui_xml/pa_tuning_overlay.xml                       |  18 ++-
- 31 files changed, 486 insertions(+), 28 deletions(-)
+ 37 files changed, 529 insertions(+), 36 deletions(-)
 
+diff --git a/include/app_globals.h b/include/app_globals.h
+index 6b3ac7d..8d76817 100644
+--- a/include/app_globals.h
++++ b/include/app_globals.h
+@@ -374,6 +374,18 @@ bool is_wizard_active();
+  */
+ void set_wizard_active(bool active);
+ 
++/**
++ * @brief The user is being led through steps: the setup wizard, or a guided run
++ * of the printer's own (KilnRunOverlay: a filament change, cleaning a nozzle)
++ *
++ * Those steps ask for filament to be taken out and put in, so its coming and
++ * going is neither a runout nor something to offer help with.
++ */
++bool is_guided_setup_active();
++
++/// A guided run started or ended (KilnRunOverlay).
++void set_guided_run_active(bool active);
++
+ /**
+  * @brief Register a callback invoked when wizard completes (transitions false)
+  *
 diff --git a/include/calibration_catalog.h b/include/calibration_catalog.h
 index e1a17d9..eed68cf 100644
 --- a/include/calibration_catalog.h
@@ -117,7 +146,7 @@ index 8186a22..01f15e1 100644
      helix::Subject offers_save_;
      helix::Subject hide_discard_;
 diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
-index 97d7505..501cd19 100644
+index 97d7505..da0a9d4 100644
 --- a/include/ui_kiln_run_overlay.h
 +++ b/include/ui_kiln_run_overlay.h
 @@ -16,6 +16,7 @@
@@ -149,7 +178,11 @@ index 97d7505..501cd19 100644
      /// A prompt of the run becomes this screen's page. False: not this run's,
      /// it belongs in a dialog.
      bool take_prompt(const PromptData& data);
-@@ -78,6 +86,8 @@ class KilnRunOverlay : public OverlayBase {
+@@ -75,9 +83,12 @@ class KilnRunOverlay : public OverlayBase {
+     void add_int(helix::Subject& subject, int initial, std::string name);
+     void add_string(helix::Subject& subject, char* buf, size_t size, std::string name);
+     void send(const std::string& gcode);
++    void set_running(bool running);
      void poll();
      void apply(const KilnRunStatus& status, bool sent_after_close);
      void end(const std::string& title, const std::string& text);
@@ -158,7 +191,7 @@ index 97d7505..501cd19 100644
      void clear_buttons();
      void leave_question();
  
-@@ -88,6 +98,10 @@ class KilnRunOverlay : public OverlayBase {
+@@ -88,6 +99,10 @@ class KilnRunOverlay : public OverlayBase {
      /// one before it).
      bool seen_running_ = false;
      int stale_polls_ = 0;
@@ -169,7 +202,7 @@ index 97d7505..501cd19 100644
      std::array<std::string, kMaxButtons> button_gcode_;
      LvglTimerGuard timer_;
      helix::AsyncLifetimeGuard lifetime_;
-@@ -105,6 +119,8 @@ class KilnRunOverlay : public OverlayBase {
+@@ -105,6 +120,8 @@ class KilnRunOverlay : public OverlayBase {
      helix::Subject percent_;
      helix::Subject working_; ///< 1 between questions
      helix::Subject ended_;
@@ -178,7 +211,7 @@ index 97d7505..501cd19 100644
      helix::Subject tool_count_;
      std::array<helix::Subject, kMaxTools> tool_{};
      std::array<helix::Subject, kMaxButtons> button_shown_{};
-@@ -114,6 +130,16 @@ class KilnRunOverlay : public OverlayBase {
+@@ -114,6 +131,16 @@ class KilnRunOverlay : public OverlayBase {
  
  KilnRunOverlay& get_kiln_run_overlay();
  
@@ -236,6 +269,40 @@ index c1d4ccb..a2efbb4 100644
  };
  
  WizardCalibrationStep* get_wizard_calibration_step();
+diff --git a/src/app_globals.cpp b/src/app_globals.cpp
+index 29c8c85..eea5465 100644
+--- a/src/app_globals.cpp
++++ b/src/app_globals.cpp
+@@ -486,6 +486,16 @@ bool is_wizard_active() {
+     return g_wizard_active;
+ }
+ 
++static bool g_guided_run_active = false;
++
++bool is_guided_setup_active() {
++    return g_wizard_active || g_guided_run_active;
++}
++
++void set_guided_run_active(bool active) {
++    g_guided_run_active = active;
++}
++
+ void set_wizard_active(bool active) {
+     bool was_active = g_wizard_active;
+     g_wizard_active = active;
+diff --git a/src/application/filament_insert_watcher.cpp b/src/application/filament_insert_watcher.cpp
+index d1d216b..8238a41 100644
+--- a/src/application/filament_insert_watcher.cpp
++++ b/src/application/filament_insert_watcher.cpp
+@@ -91,7 +91,7 @@ bool FilamentInsertWatcher::wizard_active() const {
+     // and IFS steps). An editor opened over it would close with nav::go_back(),
+     // which hides the wizard's container, so no editor opens while it is up.
+     auto* config = Config::get_instance();
+-    return (config && config->is_wizard_required()) || is_wizard_active();
++    return (config && config->is_wizard_required()) || is_guided_setup_active();
+ }
+ 
+ void FilamentInsertWatcher::reseed() {
 diff --git a/src/calibration/calibration_run.cpp b/src/calibration/calibration_run.cpp
 index 2fa0f18..7fbc9ed 100644
 --- a/src/calibration/calibration_run.cpp
@@ -249,6 +316,28 @@ index 2fa0f18..7fbc9ed 100644
              out.push_back(s);
          }
      }
+diff --git a/src/print/filament_sensor_manager.cpp b/src/print/filament_sensor_manager.cpp
+index a4ed330..6579878 100644
+--- a/src/print/filament_sensor_manager.cpp
++++ b/src/print/filament_sensor_manager.cpp
+@@ -1263,7 +1263,7 @@ void FilamentSensorManager::update_from_status(const json& status) {
+                 terms.ams_active = ams_active;
+                 terms.idle_unload_expected = idle_unload_expected;
+                 terms.runout_surface_owned = runout_surface_owned_during_job;
+-                terms.wizard_active = is_wizard_active();
++                terms.wizard_active = is_guided_setup_active();
+                 terms.post_unload_removal = !state.filament_detected && post_unload_grace;
+                 terms.runout_explained =
+                     !state.filament_detected && runout_explained_locked(sensor);
+@@ -1336,7 +1336,7 @@ void FilamentSensorManager::update_from_status(const json& status) {
+             // the dwell is up - an AMS operation moving filament past it, or the
+             // wizard walking the user through one. The same terms silence the
+             // edge, and a removal the user is performing needs no warning.
+-            if (ams_active || is_wizard_active()) {
++            if (ams_active || is_guided_setup_active()) {
+                 it = pending_removal_toast_.erase(it);
+                 continue;
+             }
 diff --git a/src/printer/ams_backend_toolchanger.cpp b/src/printer/ams_backend_toolchanger.cpp
 index 868ff46..59d48c1 100644
 --- a/src/printer/ams_backend_toolchanger.cpp
@@ -333,6 +422,21 @@ index 7adcc0c..4da814a 100644
          return helix::ui::ToolNumberStyle::Gcode;
      }
      return helix::ui::ToolNumberStyle::Physical;
+diff --git a/src/settings/runtime_config.cpp b/src/settings/runtime_config.cpp
+index 3b0c613..61647b4 100644
+--- a/src/settings/runtime_config.cpp
++++ b/src/settings/runtime_config.cpp
+@@ -111,8 +111,8 @@ RuntimeConfig::RunoutModalGate RuntimeConfig::runout_modal_gate() const {
+         return RunoutModalGate::Show;
+     }
+ 
+-    if (is_wizard_active()) {
+-        spdlog::debug("[RuntimeConfig] Suppressing runout modal - wizard active");
++    if (is_guided_setup_active()) {
++        spdlog::debug("[RuntimeConfig] Suppressing runout modal - wizard or guided run active");
+         return RunoutModalGate::Suppress;
+     }
+ 
 diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
 index ddbf0a0..4ff9a18 100644
 --- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
@@ -457,7 +561,7 @@ index 2d8cb2b..ba1b74a 100644
          calibration::guided_run_steps(calibration::current_printer_steps(get_printer_state()));
      picked_.fill(false);
 diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_kiln_run_overlay.cpp
-index b7d9611..26da85f 100644
+index b7d9611..7f764d7 100644
 --- a/src/ui/calibration/ui_kiln_run_overlay.cpp
 +++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
 @@ -2,11 +2,14 @@
@@ -517,17 +621,39 @@ index b7d9611..26da85f 100644
      add_int(tool_count_, 0, "kiln_run_tool_count");
      for (size_t i = 0; i < kMaxTools; ++i) {
          add_int(tool_[i], Waiting, "kiln_run_tool_" + std::to_string(i));
-@@ -141,6 +158,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -118,13 +135,18 @@ void KilnRunOverlay::init_subjects() {
+     StaticSubjectRegistry::instance().register_deinit("KilnRunOverlay", []() {
+         if (auto* self = helix::lazy_global_if_exists<KilnRunOverlay>()) {
+             self->timer_.reset();
+-            self->running_ = false;
++            self->set_running(false);
+             self->subjects_.deinit_all();
+             self->subjects_initialized_ = false;
+         }
+     });
+ }
+ 
++void KilnRunOverlay::set_running(bool running) {
++    running_ = running;
++    set_guided_run_active(running); // the filament it asks for is no runout
++}
++
+ void KilnRunOverlay::clear_buttons() {
+     asking_ = false;
+     closed_ = false;
+@@ -140,7 +162,10 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+         subjects_initialized_ = true;
      }
      if (!running_) {
-         running_ = true;
+-        running_ = true;
++        set_running(true);
 +        macro_ = macro;
 +        saved_ = false;
 +        unasked_polls_ = 0;
          seen_running_ = false;
          stale_polls_ = 0;
          clear_buttons();
-@@ -157,7 +177,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
+@@ -157,7 +182,9 @@ void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
              [](lv_timer_t* t) { static_cast<KilnRunOverlay*>(lv_timer_get_user_data(t))->poll(); },
              kPollMs, this));
      }
@@ -538,7 +664,7 @@ index b7d9611..26da85f 100644
      lv_subject_notify(&title_);
  }
  
-@@ -215,14 +237,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -215,14 +242,28 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (!live && !seen_running_ && ++stale_polls_ < kStartPolls) {
          return; // the run before this one
      }
@@ -568,7 +694,7 @@ index b7d9611..26da85f 100644
              end(lv_tr("Finished"), status.result.empty() ? status.message : status.result);
          } else if (status.state == "aborted") {
              end(lv_tr("Stopped"), lv_tr("The heaters are off."));
-@@ -234,12 +270,45 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
+@@ -234,12 +275,45 @@ void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
      if (closed_ && sent_after_close && status.state != "waiting_user") {
          leave_question(); // answered elsewhere
      }
@@ -615,7 +741,7 @@ index b7d9611..26da85f 100644
  bool KilnRunOverlay::take_prompt(const PromptData& data) {
      if (!running_) {
          return false;
-@@ -264,7 +333,7 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+@@ -264,7 +338,7 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
          text += (text.empty() ? "" : "\n\n") + line;
      }
      set_text(heading_, data.title);
@@ -624,7 +750,7 @@ index b7d9611..26da85f 100644
      for (size_t i = 0; i < answers.size(); ++i) {
          button_gcode_[i] = answers[i]->gcode;
          set_text(button_text_[i], answers[i]->label);
-@@ -272,6 +341,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
+@@ -272,6 +346,11 @@ bool KilnRunOverlay::take_prompt(const PromptData& data) {
          lv_subject_set_int(&button_shown_[i], answers[i]->color == "primary" ? 1 : 2);
      }
      lv_subject_set_int(&working_, 0);
@@ -636,7 +762,7 @@ index b7d9611..26da85f 100644
      if (!is_visible()) {
          show(lv_screen_active()); // left, or covered: the printer waits for an answer
      }
-@@ -297,6 +371,10 @@ void KilnRunOverlay::press(int button) {
+@@ -297,6 +376,10 @@ void KilnRunOverlay::press(int button) {
          return;
      }
      set_text(heading_, lv_tr("One moment"));
@@ -647,7 +773,12 @@ index b7d9611..26da85f 100644
      leave_question();
      send(gcode);
  }
-@@ -317,14 +395,77 @@ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
+@@ -313,18 +396,81 @@ void KilnRunOverlay::stop() {
+ 
+ void KilnRunOverlay::end(const std::string& title, const std::string& text) {
+     timer_.reset();
+-    running_ = false;
++    set_running(false);
      clear_buttons();
      set_text(heading_, title);
      set_text(text_, text);
@@ -1092,6 +1223,37 @@ index 0000000..e5ec75e
 +    CHECK_FALSE(kiln_run_measures("KILN_NOZZLE_CLEAN"));
 +    CHECK_FALSE(kiln_run_measures("KILN_CHANGE_FILAMENT T=2"));
 +}
+diff --git a/tests/unit/test_runout_unload_toast_suppression.cpp b/tests/unit/test_runout_unload_toast_suppression.cpp
+index bf9a43c..11dc3b9 100644
+--- a/tests/unit/test_runout_unload_toast_suppression.cpp
++++ b/tests/unit/test_runout_unload_toast_suppression.cpp
+@@ -45,6 +45,7 @@
+ #include "ams_state.h"
+ #include "ams_types.h"
+ #include "app_globals.h"
++#include "runtime_config.h"
+ #include "core/update_queue.h"
+ #include "filament_sensor_manager.h"
+ #include "filament_sensor_types.h"
+@@ -189,12 +190,18 @@ TEST_CASE_METHOD(UnloadToastFixture, "A removal nobody needs to hear about raise
+     struct WizardScope {
+         ~WizardScope() {
+             set_wizard_active(false);
++            set_guided_run_active(false);
+         }
+     } wizard_scope;
+ 
+     SECTION("the setup wizard is moving filament") {
+         set_wizard_active(true);
+     }
++    SECTION("a guided run asks for the filament to be taken out") {
++        set_guided_run_active(true);
++        CHECK_FALSE(is_wizard_active());
++        CHECK_FALSE(get_runtime_config()->should_show_runout_modal()); // nor its dialog
++    }
+     SECTION("the startup grace, re-anchored when Moonraker connects") {
+         discover_filament_sensors(fsm, {kToolheadSensor});
+         fsm.set_role(kToolheadSensor, static_cast<uint8_t>(FilamentSensorRole::TOOLHEAD));
 diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
 index edb8556..d958d70 100644
 --- a/ui_xml/advanced_panel.xml
