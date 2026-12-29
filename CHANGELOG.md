@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- Creator 5 (experimental): **a hot tool is wiped before it goes back to the print.** With a pad set up beside the purge spot, a tool preheated in its dock wipes there after the pick-up, without a purge, so what it oozed doesn't end up as specks in another color. `_KILN_TOOL_CHANGE`'s `wipe_hot` 0 turns it off. The OrcaSlicer profile now counts 20 s per tool change instead of 45: the estimate for a small four-color print was 16 minutes, and it took 10.
+
 - **The time left on the screen is right from the first layer on.** It could be many times too high in the first half of a small or solid print: a 9 minute print said 55 minutes left when 5 were.
 
 - **The screen offers the HelixPrint plugin only where it can be installed.** On the Creator 5 it offered the install, which then failed with "Plugin helix_print is made for the AD5X". Nothing changes on the AD5X.

@@ -1323,13 +1323,18 @@ same temperature after the change adds none. Klipper's `M109` waits until the PI
 three (2026-12-23, a four-color print, PETG at 245 C, idle 170 C): 13-15 s a change instead of
 67 s, 9 s with `dock_speed` 40 (cold).
 
+With a pad set up beside the purge spot, a tool that comes out hot is wiped there before it goes
+back to the print (`wipe_hot` 1, no purge): in a four-color tile without it (2026-12-28, 15
+changes, 18.0 s on average) the red left a few specks on the white. `wipe_hot` 0 goes straight
+to the print.
+
 **Heat for cleaning.** Take a tool out of its dock and set its temperature on the screen (tap
 the nozzle temperature, pick the tool in the temperature graph's tool row, then a preset or a
 temperature): it heats in your hand. Nothing turns it off when it goes back in its dock; set
 it to 0 when done. (Before 2026-12-17 this was `KILN_TOOL_TEMP CLEAN=1`, at most 260 C for
 10 min and off when docked; `CLEAN=` and `STRICT=` are now ignored.)
 The variables are `_KILN_TOOL_CHANGE`'s (`purge`, `purge_speed`, `retract`, `purge_cool`,
-`travel_z`, `leave_speed`). Checked against the stand-in printer
+`travel_z`, `leave_speed`, `wipe_hot`). Checked against the stand-in printer
 (`tools/test_creator5_print_macros.py`: the order, the targets,
 the way back, relative G-code, the leaving tool's temperature as the fallback, a cancel, the
 idle temperatures). On the bench printer (2026-12-15, by hand, cold bed): T0

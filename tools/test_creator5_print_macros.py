@@ -1626,6 +1626,30 @@ check("preheated T2: to within 3 C of 240 on the carriage, back where the print"
 check("preheated T2: T1 to its idle, the fan restored, T2's offset",
       s.targets['extruder1'] == 170. and lines(s, 'M106')[-1] == "M106 S128"
       and s.gpos_base == {'x': 0.2, 'y': -0.2, 'z': DROPS[2]})
+for kind, wipe_hot, wipes in (('pad', 1, True), ('pad', 0, False),
+                              ('silicone', 1, False)):
+    s = change_sim()
+    s.wiper = {'kind': kind, 'x': 262., 'y': 255., 'z': 8., 'direction': 'x',
+               'length': 8., 'strokes': 10, 'step': .2}
+    s.macros['_KILN_TOOL_CHANGE']['variables']['wipe_hot'] = wipe_hot
+    s.idle_temps[2] = 170.
+    s.run("M104 T2 S240")
+    s.temps['extruder2'] = 240.
+    s.log = []
+    start = s.gcode_position()
+    err = attempt(s, "_KILN_TOOL_CHANGE T=2")
+    g = s.gcode_position()
+    order = [c for c in cmds(s) if c in (
+        'SELECT_TOOL', 'TRASH_OFFSET', 'KILN_NOZZLE_WIPE',
+        '_KILN_LEAVE_PURGE', '_KILN_TOOL_CHANGE_END')]
+    check("preheated T2, %s wiper, wipe_hot %d: %s, back over the print"
+          " (%s, %s)" % (kind, wipe_hot, "wiped, no purge" if wipes
+                         else "straight back", order, err),
+          err is None and all(abs(g[a] - start[a]) < 1e-6 for a in 'xyz')
+          and order == ['SELECT_TOOL'] + (
+              ['TRASH_OFFSET', 'KILN_NOZZLE_WIPE', '_KILN_LEAVE_PURGE']
+              if wipes else []) + ['_KILN_TOOL_CHANGE_END']
+          and not [ln for ln, c, p in s.log if c == 'G1' and 'E' in p])
 s = change_sim()
 s.idle_temps[2] = 170.
 s.run("M104 T2 S240")

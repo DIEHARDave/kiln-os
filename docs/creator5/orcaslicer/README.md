@@ -49,8 +49,9 @@ filament (Flashforge HS PETG, dried), textured plate, about 7 hours of printing.
 
 - **Several tools in one print.** `PRINT_START` picks the first tool up cold, heats it over
   the plate where the prime line starts, draws the line and prints; the other tools the file
-  uses wait in their docks at an idle temperature (170 C). Each tool change heats the new
-  tool at the purge spot and goes back to the print, about 45 s. The process has the prime
+  uses wait in their docks at an idle temperature (170 C). A tool change
+  takes about 20 s: OrcaSlicer's G-code heats the next tool in its dock beforehand. One that
+  isn't hot yet heats at the purge spot, about 45 s. The process has the prime
   tower off: each tool keeps its own filament, so there is nothing to flush.
 - **The bed mesh covers 0-250 mm** of the 256 mm plate; the outer 6 mm use the mesh's edge.
 - Each tool's offset (X/Y and nozzle height) is the printer's (`KILN_Z_OFFSET`,
