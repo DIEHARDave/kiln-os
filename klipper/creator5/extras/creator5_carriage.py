@@ -904,12 +904,14 @@ class Creator5Carriage:
                 if st['temperature'] > COLD]
             if not hot:
                 return
-            s.status(("Waiting for the nozzles to cool below %d C: %.0f C"
-                      if tool is None else
-                      "T%d's nozzle is hot. Leave it in its dock until it is"
-                      " below %%d C: %%.0f C" % (tool,))
-                     % (COLD, max(t for _, t in hot)), progress=.2,
-                     action="cooling")
+            now = max(t for _, t in hot)
+            if tool is None:
+                text = ("Waiting for the nozzles to cool below %d C: %.0f C"
+                        % (COLD, now))
+            else:
+                text = ("T%d's nozzle is hot. Leave it in its dock until it"
+                        " is below %d C: %.0f C" % (tool, COLD, now))
+            s.status(text, progress=.2, action="cooling")
             s.pause(2.)
 
     def _hotends(self):
