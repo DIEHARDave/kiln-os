@@ -181,9 +181,16 @@ class Creator5Carriage:
     def _tool_changes(self):
         return self._enabled('creator5_toolchange')
 
+    def _possible(self):
+        """Tool changes run, or with enable: auto would once this run has
+        checked the docks and the tools"""
+        tc = self.printer.lookup_object('creator5_toolchange', None)
+        return tc is not None and (
+            tc.why_not_possible() is None if tc.auto
+            else self._tool_changes())
+
     def _available(self):
-        return (self._enabled('creator5_tool_align')
-                and self._enabled('creator5_toolchange')
+        return (self._enabled('creator5_tool_align') and self._possible()
                 and self._reference() is not None)
 
     def _reference(self):
@@ -367,10 +374,11 @@ class Creator5Carriage:
         """The bowl measured with the pin for the heights, and the docks
         still where the carriage expects them; if not, corrected first"""
         shift = self._bowl_shift()
-        used = self.printer.lookup_object(
-            'creator5_toolchange').dock_shift() or (0., 0.)
-        off = max(abs(a - b) for a, b in zip(shift, used))
-        if off <= self.moved:
+        tc = self.printer.lookup_object('creator5_toolchange')
+        off = max(abs(a - b) for a, b in zip(shift,
+                                             tc.dock_shift() or (0., 0.)))
+        new = tc.auto and not tc.tools_checked()
+        if off <= self.moved and not new:
             return
         if correct:
             self._inspect()
@@ -385,11 +393,19 @@ class Creator5Carriage:
         """The docks corrected by the shift: checked at each of them, saved,
         then every tool tried"""
         self._show_shift(shift)
-        self.looking = True
-        self._look(shift)
-        self.setup.run_gcode("TOOL_DOCK_SHIFT SAVE=1")
-        self.looking = False
-        self._try_tools()
+        tc = self.printer.lookup_object('creator5_toolchange')
+        # With enable: auto this is what switches the tool changes on: until
+        # it has passed only it may change tools
+        tc.trying = True
+        try:
+            self.looking = True
+            self._look(shift)
+            self.setup.run_gcode("TOOL_DOCK_SHIFT SAVE=1")
+            self.looking = False
+            self._try_tools()
+            tc.set_checked()
+        finally:
+            tc.trying = False
 
     def _show_shift(self, shift):
         """The shift, checked and shown"""

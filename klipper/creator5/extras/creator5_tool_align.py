@@ -170,6 +170,9 @@ class Creator5ToolAlign(kiln_multihead_align.MultiheadAlign):
                      config.getfloat('bowl_y', 213.6))
         self.probe_bowl = (config.getfloat('probe_bowl_x', 28.1),
                            config.getfloat('probe_bowl_y', 214.0))
+        # The factory's own measurement of the bowl by the pin, when that
+        # macro has it (station_x, station_y): where the pin's search starts
+        self.probe_bowl_macro = config.get('probe_bowl_macro', None)
         self.bowl_min_z = config.getfloat('bowl_min_z', -3.5)
         self.nozzle_z_min = config.getfloat('nozzle_z_min', 0.)
         self.plate_check_z = config.getfloat('plate_check_z', -0.6,
@@ -191,7 +194,21 @@ class Creator5ToolAlign(kiln_multihead_align.MultiheadAlign):
 
     # What kiln_multihead_align asks of a printer
     def nominal(self, target):
-        return self.probe_bowl if target == "PROBE" else self.bowl
+        if target != "PROBE":
+            return self.bowl
+        macro = None if self.probe_bowl_macro is None else \
+            self.printer.lookup_object('gcode_macro '
+                                       + self.probe_bowl_macro, None)
+        if macro is not None:
+            var = macro.get_status(0.)
+            try:
+                at = float(var['station_x']), float(var['station_y'])
+            except (KeyError, TypeError, ValueError):
+                return self.probe_bowl
+            # Zero: not imported. Far off: not a bowl's place
+            if all(abs(u - v) <= 3. for u, v in zip(at, self.probe_bowl)):
+                return at
+        return self.probe_bowl
 
     def contact(self):
         return self.endstop

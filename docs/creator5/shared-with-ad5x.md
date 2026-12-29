@@ -307,7 +307,7 @@ The config and modules are **per printer**; the install step is shared. Details:
   expands to the same install text for it.
 - Kiln's Klipper stays off on the Creator 5 until `creator5-mcu boot` finds all four boards on
   Kiln's firmware and creates `/data/ad5x/klipper.enable`.
-- `creator5_toolchange` is off (`enable: False`) and a dry run (`dry_run: True`) by default.
+- `creator5_toolchange` is off until the guided run has checked the docks and tools (`enable: auto`).
 
 ## MCU firmware
 
