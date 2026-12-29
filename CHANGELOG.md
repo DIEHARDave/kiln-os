@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **The time left on the screen is right from the first layer on.** It could be many times too high in the first half of a small or solid print: a 9 minute print said 55 minutes left when 5 were.
+
 - **The screen offers the HelixPrint plugin only where it can be installed.** On the Creator 5 it offered the install, which then failed with "Plugin helix_print is made for the AD5X". Nothing changes on the AD5X.
 
 - Creator 5 (experimental): **an easier first setup, all in one run.** Where the alignment bowl and the tool change are switched on, the setup's calibration measures all four nozzles on the bowl instead of asking for the paper test, corrects the motors' ripple (can be skipped), then does the bed mesh and the input shaper. Elsewhere it does the mesh and the shaper and names the Z offset page for the nozzles. The Calibration page shows each of them as done, with its date, and Guided calibration there runs the same way. At the end it suggests pressure advance tuning for each kind of filament, and the result says where to enter it in OrcaSlicer.
