@@ -67,9 +67,9 @@ index 59037ba..0663709 100644
    'Homing the IFS': 'Парковка IFS'
    'HUB': 'ХАБ'
 @@ -2236,6 +2236,7 @@ translations:
-   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
+   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».'
    'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
-   'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовую печать со стола.'
+   'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовый образец со стола.'
 +  'Careful: the bed is still hot.': 'Осторожно: стол ещё горячий.'
    'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
    'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
@@ -90,4 +90,4 @@ index 59037ba..0663709 100644
 +  'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 30 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.'
    'CALIBRATING': 'ИДЁТ КАЛИБРОВКА'
    'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+   'Can''t boot into recovery: {}': 'Не удалось загрузиться в систему восстановления: {}'

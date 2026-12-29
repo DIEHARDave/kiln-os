@@ -1931,7 +1931,7 @@ translations:
   Hold slicer prints that do not fit: 'Задерживать печать из слайсера, если файл не подходит'
   Hold {} fully on the head. The latch locks onto it and it becomes the mounted tool.: Удерживайте {} плотно на головке. Защелка зафиксирует его, и он станет установленным инструментом.
   Holding nozzle at {}°C to purge previous filament.: Удержание сопла при {}°C для очистки от предыдущего филамента.
-  Home: Главная
+  Home: Парковка
   Home & Continue: Запарковать и продолжить
   Home All: "Парковка всех осей"
   Home all axes to use the map: Выполните парковку всех осей, чтобы использовать карту
@@ -2047,7 +2047,7 @@ translations:
     вибраций уменьшает артефакты звона и двоения, вызванные вибрациями принтера при
     быстрых перемещениях.
   Input shaping reduces vibration artifacts (ringing) in your prints.: Компенсация
-    вибраций уменьшает артефакты вибрации (эхо) в ваших отпечатках.
+    вибраций уменьшает артефакты вибрации (звон) в ваших отпечатках.
   'Input: ': 'Вход: '
   InputShaper: InputShaper
   Insert filament: 'Вставить филамент'
@@ -5275,7 +5275,7 @@ translations:
   'Ad5xTimezone': 'Ad5xTimezone'
   'Ad5xTrash': 'Ad5xTrash'
   'Ad5xZoffset': 'Ad5xZoffset'
-  'After a cold start the bed keeps moving for minutes after it reaches its temperature. The print start waits this long before it checks Z; the purge counts toward it.': 'После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; продувка входит в это время.'
+  'After a cold start the bed keeps moving for minutes after it reaches its temperature. The print start waits this long before it checks Z; the purge counts toward it.': 'После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; прочистка входит в это время.'
   'All catalog plugins are installed': 'Все плагины из каталога установлены'
   'Any colour': 'Любой цвет'
   'Applying {}... Klipper restarts.': 'Применение {}... Klipper перезапускается.'
@@ -5299,8 +5299,8 @@ translations:
   'Bed soak': 'Прогрев стола'
   'Bed soak at {} °C calibrated.': 'Прогрев стола при {} °C откалиброван.'
   'Bed temperature': 'Температура стола'
-  'Boot into recovery': 'Загрузить систему восстановления'
-  'Boot into recovery?': 'Загрузить систему восстановления?'
+  'Boot into recovery': 'Загрузиться в систему восстановления'
+  'Boot into recovery?': 'Загрузиться в систему восстановления?'
   'Built-in': 'Встроенный'
   'CALIBRATE': 'КАЛИБРОВАТЬ'
   'Calibrate the bed soak at {} °C?': 'Откалибровать прогрев стола при {} °C?'
@@ -5308,7 +5308,7 @@ translations:
   'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 30 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.'
   'CALIBRATING': 'ИДЁТ КАЛИБРОВКА'
   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-  'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+  'Can''t boot into recovery: {}': 'Не удалось загрузиться в систему восстановления: {}'
   'Can''t calibrate now': 'Сейчас калибровка невозможна'
   'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
   'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'
@@ -5350,7 +5350,7 @@ translations:
   'HUB': 'ХАБ'
   'IFS driver error': 'Ошибка драйвера IFS'
   'IFS tuning': 'Настройка IFS'
-  'Input shaping against ringing': 'Компенсация вибраций против звона'
+  'Input shaping against ringing': 'Компенсация вибраций против ряби и звона'
   'Install {}?': 'Установить {}?'
   'INSTALLED': 'УСТАНОВЛЕННЫЕ'
   'Installing {}...': 'Установка {}...'
@@ -5370,7 +5370,7 @@ translations:
   'Measure the shape of the bed': 'Измерение формы стола'
   'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.': 'Измеряет, как долго стол смещается при этой температуре. Занимает 20-35 минут; стол должен быть пустым и холоднее 40 °C.'
   'Measures the frame''s vibrations with the toolhead accelerometer and sets vibration compensation. The printer is loud for a few minutes.': 'Измеряет вибрации рамы акселерометром печатающей головки и настраивает компенсацию вибраций. Несколько минут принтер будет громко шуметь.'
-  'Move the trash bin the nozzle purges into': 'Переместить лоток, в который продувается сопло'
+  'Move the trash bin the nozzle purges into': 'Переместить лоток, в который сопло сбрасывает филамент'
   'Moves the nozzle over the purge box at the back. If the box isn''t under the nozzle, move it with the arrows, then Accept.': 'Перемещает сопло к лотку для отходов сзади. Если лоток не под соплом, сдвиньте его стрелками и нажмите «Принять».'
   'Needs a newer Kiln OS': 'Нужна более новая Kiln OS'
   'New Patch': 'Ещё образец'
@@ -5386,7 +5386,7 @@ translations:
   'not calibrated': 'не откалибровано'
   'Not calibrated yet: 3 s per degree the bed heats, at most 10 minutes': 'Ещё не откалибровано: 3 с на каждый градус нагрева стола, не более 10 минут'
   'Not tuned': 'Не настроено'
-  'Nozzle changed to {}': 'Сопло изменено на {}'
+  'Nozzle changed to {}': 'Размер сопла изменён на {}'
   'Nozzle Size': 'Размер сопла'
   'PID tuning for the nozzle and the bed': 'Настройка PID сопла и стола'
   'Plugins can''t be changed during a print': 'Во время печати плагины изменить нельзя'
@@ -5465,8 +5465,8 @@ translations:
   'The heaters switch off and nothing is saved.': 'Нагреватели выключатся, ничего не сохранится.'
   'The IFS is busy': 'IFS занят'
   'The nozzle fitted to the printer': 'Сопло, установленное на принтере'
-  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя.'
-  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя.'
+  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
   'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
   'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
   'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
@@ -5499,7 +5499,7 @@ translations:
   'Waiting for Klipper...': 'Ожидание Klipper...'
   'WARN': 'ВНИМАНИЕ'
   'When a spool runs out mid-print, the printer switches to a slot with the same material and colour and carries on.': 'Если катушка заканчивается во время печати, принтер переключается на слот с тем же материалом и цветом и продолжает печать.'
-  'When there is a new version, Klipper restarts to load it.': 'Когда выходит новая версия, Klipper перезапускается, чтобы загрузить её.'
+  'When there is a new version, Klipper restarts to load it.': 'Если доступна новая версия, Klipper перезапустится, чтобы загрузить её.'
   'Which slot each tool of a print uses': 'Какой слот использует каждый инструмент печати'
   'Which spool auto-refill takes over with': 'Какой катушкой автозамена продолжает печать'
   'Working on {}...': 'Обработка {}...'
@@ -5509,7 +5509,7 @@ translations:
   '{}, set in local.cfg': '{}, задано в local.cfg'
   # Setup wizard: the filament step, the live view of a running step, the Z offset
   # plan and the step's prompts (patches 0084, 0085)
-  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: тесты нагревают сопло под него. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
+  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: от него зависят температуры тестов. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
   'Toolhead: slot {} was in it, now unloaded': 'Печатающая головка: в ней был слот {}, теперь выгружен'
   'Toolhead: slot {}': 'Печатающая головка: слот {}'
   'Toolhead: slot {}, {}': 'Печатающая головка: слот {}, {}'
@@ -5531,7 +5531,7 @@ translations:
   'Unloading slot {}': 'Выгрузка слота {}'
   'Estimating the Z offset': 'Оценка смещения по Z'
   'Preparing the test print': 'Подготовка тестовой печати'
-  'Purging the nozzle': 'Продувка сопла'
+  'Purging the nozzle': 'Прочистка сопла'
   'Printing the test patch': 'Печать тестового образца'
   'Printing test patch {}': 'Печать тестового образца {}'
   'Waiting for you': 'Ожидает вашего действия'
@@ -5550,10 +5550,10 @@ translations:
   'Printer Setup: Filament': 'Настройка принтера: филамент'
   'The material in each slot and the slot in the toolhead': 'Материал в слотах и слот в печатающей головке'
   'Filament in the toolhead': 'Филамент в печатающей головке'
-  'Remove the test print from the bed': 'Уберите тестовую печать со стола'
-  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
+  'Remove the test print from the bed': 'Уберите тестовый образец со стола'
+  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».'
   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
-  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовую печать со стола.'
+  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовый образец со стола.'
   'Careful: the bed is still hot.': 'Осторожно: стол ещё горячий.'
   'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
   'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
@@ -5566,9 +5566,9 @@ translations:
   'I pulled it out by hand': 'Филамент вытянут вручную'
   # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
   'Run the setup wizard?': 'Запустить мастер настройки?'
-  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
+  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла сменить филамент, изменить смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
   # Kiln OS: a boot loader update ready, or Kiln's boot loader installable (patch 0094)
   'Boot loader update ready': 'Готово обновление загрузчика'
-  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
+  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
   'Kiln''s own boot loader': 'Собственный загрузчик Kiln'
-  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
+  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'

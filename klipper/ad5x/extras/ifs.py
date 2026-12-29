@@ -324,9 +324,9 @@ class HeadNotClear(IfsError):
 # printer.ifs.loaded_source: how Kiln knows the slot in the nozzle. "kiln":
 # a load or swap of Kiln's own (also a channel saved before this field
 # existed); "user": named (IFS_SET_CHANNEL CHANNEL=n, IFS_FIND_HEAD_SLOT
-# SLOT=n); "adopted": only a guess at startup (_adopt_loaded); "" nothing
-# loaded. Saved as ifs_loaded_source, only "user" and "adopted" (absent or
-# None: "kiln")
+# SLOT=n); "adopted": only a guess at startup (_adopt_loaded), or maybe cut
+# (_settle_strand_open, _note_maybe_cut); "" nothing loaded. Saved as
+# ifs_loaded_source, only "user" and "adopted" (absent or None: "kiln")
 LOADED_SOURCES = ("kiln", "user", "adopted")
 SAVED_SOURCES = ("user", "adopted")
 
@@ -914,6 +914,9 @@ class IFS:
         # whose strand the cut and unload are moving, 0 none; after a
         # failure it says whether that strand may be left in the tube
         self.unload_strand = 0
+        # The loaded slot's strand is maybe cut (_note_maybe_cut): how the
+        # slot was known before (LOADED_SOURCES), "" not cut
+        self.cut_source = ""
         # The strand a swap or unload is moving, saved before it moves
         # (ifs_strand_move): (slot taken out, slot loaded), 0 none; with
         # ifs_loaded it tells after a power cut how far that got
@@ -1294,6 +1297,27 @@ class IFS:
             self._save_variable('ifs_strand_move', None)
         except self.gcode.error as e:
             logging.info("ifs: ifs_strand_move not cleared: %s", e)
+    def _note_maybe_cut(self, chan):
+        """The unload of slot chan failed from its cut on, and the toolhead
+        still has filament: a cut strand doesn't reach the nozzle, so it
+        doesn't count as in it (the next print printed in the air). Recorded
+        as after a power cut there (_settle_strand_open): "adopted", loaded
+        again by a print's start or a load, and the unload stays saved as
+        under way, for the next start."""
+        if not self.cut_source:
+            self.cut_source = self.channel_source
+        self.channel_source = "adopted"
+        logging.info("ifs: the unload of slot %d failed with filament at the "
+                     "toolhead: maybe cut", chan)
+        if self.printer.is_shutdown():
+            return
+        try:
+            if self.saved_source != "adopted":
+                self._save_variable('ifs_loaded_source', "adopted")
+                self.saved_source = "adopted"
+            self._note_strand_move(chan, 0)
+        except self.gcode.error as e:
+            logging.info("ifs: slot %d maybe cut, not saved: %s", chan, e)
     def _settle_strand_open(self):
         """The strand the last session left moving, once the toolhead sensor
         has reported (the caller holds the G-code mutex). Filament there: an
@@ -2234,6 +2258,10 @@ class IFS:
             # F15 one more try, as stock retries a stuck load (issue #133).
             # A second fault is the error.
             logging.info("ifs: %s, F15 and one more try", e)
+            self.gcode.respond_info(
+                "IFS: selecting slot %d failed (IFS fault, state %d); "
+                "resetting the IFS and trying again (1 of 1)" % (
+                    chan, STATE_FAULT))
             self._request("F15")
             self._wait_ready(self.select_timeout, what, after_reset=True)
             self._track("selecting", "selecting", chan)
@@ -3083,8 +3111,9 @@ class IFS:
         then (a load refuses while the toolhead is full, a find or the user
         names the slot), and the error says why. A slot Kiln loaded keeps
         its record after the same failure (a strand that didn't cut or
-        sticks)."""
-        if self.channel != chan or self.channel_source != "adopted":
+        sticks), and after the next one (cut_source)."""
+        if (self.channel != chan or self.channel_source != "adopted"
+                or self.cut_source not in ("", "adopted")):
             return False
         logging.info("ifs: adopted channel %d is not in the toolhead (its "
                      "unload left the sensor full): dropped", chan)
@@ -3108,6 +3137,7 @@ class IFS:
         # saved source is left as it is (read only with a channel).
         # moved: a step of the swap or unload _note_strand_move saved
         self.start_slot = self.tube_left = 0
+        self.cut_source = ""
         if self.nozzle is not None and chan != self.nozzle[0]:
             self.nozzle = None
         if not moved:
@@ -3452,7 +3482,8 @@ class IFS:
             self._run(func, *args, **kw)
         except self.gcode.error as e:
             note = self._unload_left_in_tube()
-            self._drop_strand_move()
+            if not self.cut_source:
+                self._drop_strand_move()
             if note:
                 raise gcmd.error("%s; %s" % (e, note))
             raise
@@ -3467,8 +3498,8 @@ class IFS:
         way back: the next swap would see an empty toolhead, skip its
         unload and feed into it. Nothing is loaded now, and the tube is
         blocked as after IFS_FIND_HEAD_SLOT's "tube". The toolhead still
-        full (or no sensor): the slot stays recorded. Returns the note for
-        the error ("" none)."""
+        full (or no sensor): the slot stays recorded, as maybe cut
+        (_note_maybe_cut). Returns the note for the error ("" none)."""
         chan, self.unload_strand = self.unload_strand, 0
         if not chan or self.tube_blocked or self.channel != chan:
             return ""
@@ -3476,6 +3507,7 @@ class IFS:
             # A fresh reading, after the moves the reset ended
             self.reactor.pause(self.reactor.monotonic() + self.find_settle)
         if self.head_state() is not False:
+            self._note_maybe_cut(chan)
             return ""
         self._set_channel(0)
         self.tube_blocked, self.tube_slot = True, chan
@@ -4979,6 +5011,7 @@ class IFS:
         self._refuse_no_head_mcu(gcmd)
         # A slot only adopted at startup is loaded again (cut, unload: its
         # check, load, purge): what is in the nozzle may be another slot's.
+        # The same for one that is maybe cut (_note_maybe_cut).
         # So is one that ran out or was pulled out (the toolhead empty for
         # certain): only loaded, nothing to cut. Not in the middle of a
         # print: there the runout's pause is about to come, and its refill
@@ -5842,7 +5875,7 @@ class IFS:
                              "FORCE=1 resumes anyway")
     def cmd_RESUME_CHECK(self, gcmd):
         need = self.resume_needs
-        if need and self.channel == need:
+        if need and self.channel == need and not self.cut_source:
             self._resume_clear("slot %d is loaded" % (need,))
             need = 0
         if not need:
@@ -5850,6 +5883,7 @@ class IFS:
             return
         if gcmd.get_int('FORCE', 0, minval=0, maxval=1):
             self._resume_clear("RESUME FORCE=1")
+            self._trust_strand()
             gcmd.respond_info(
                 "IFS: resuming with FORCE=1, although slot %d is not loaded"
                 % (need,))
@@ -5864,20 +5898,39 @@ class IFS:
             "Load slot %d first (IFS_LOAD SLOT=%d), "
             "then RESUME. To resume anyway: RESUME FORCE=1"
             % (need, now, need, need))
+    def _trust_strand(self):
+        """RESUME FORCE=1: the user says the strand that is maybe cut
+        reaches the nozzle. The next print still loads it again."""
+        if self.cut_source:
+            self.cut_source = ""
+            self._drop_strand_move()
     def _resume_check_head(self, gcmd):
-        """A paused print whose toolhead is empty for certain (a runout)
-        would go on without filament. Not homed: nothing is printed yet,
-        and IFS_LOAD would refuse too."""
+        """A paused print whose toolhead is empty for certain (a runout), or
+        whose strand is maybe cut (an unload in the pause failed), would go
+        on without filament. Not homed: nothing is printed yet, and IFS_LOAD
+        would refuse too."""
         pr = self.printer.lookup_object('pause_resume', None)
         if (self.refill_busy or pr is None
                 or not pr.get_status(self.reactor.monotonic())['is_paused']
                 or not self._print_holds_printer() or not self._homed()
-                or not (self.end_loose or self._head_empty())):
+                or not (self.end_loose or self._head_empty()
+                        or self.cut_source)):
             return
+        cut = not (self.end_loose or self._head_empty())
         if gcmd.get_int('FORCE', 0, minval=0, maxval=1):
-            gcmd.respond_info("IFS: resuming with FORCE=1, although the "
-                              "toolhead has no filament")
+            self._trust_strand()
+            gcmd.respond_info(
+                "IFS: resuming with FORCE=1, although slot %d's filament may "
+                "be cut" % (self.channel,) if cut else
+                "IFS: resuming with FORCE=1, although the toolhead has no "
+                "filament")
             return
+        if cut:
+            raise gcmd.error(
+                "RESUME refused: the unload of slot %d failed, its filament "
+                "may be cut and not reach the nozzle. Load it again first "
+                "(IFS_LOAD SLOT=%d), then RESUME. To resume anyway: RESUME "
+                "FORCE=1" % (self.channel, self.channel))
         slot = "slot %d" % (self.channel,) if self.channel else "a slot"
         raise gcmd.error(
             "RESUME refused: the toolhead has no filament. Load %s first "

@@ -58,8 +58,10 @@ since Klipper restarts; it is greyed while a print runs or is paused.
 in the console: `kiln-host switched on: Klipper restarts now`, or
 `already switched on and running, no restart` when there is nothing to
 do. `KILN_HOST_ON` while the switch is on but Klipper still runs on Python
-klippy restarts Klipper, so the choice is made again (after a plugin
-that kept kiln-host off was turned off, for example).
+klippy restarts Klipper, so the choice is made again (after a change over
+SSH, for example). Turning off, removing or updating the plugin that kept
+kiln-host off does that by itself since v1.3.1; with another plugin that
+still needs Python klippy, Klipper restarts as usual and stays on it.
 
 They are refused while a print runs or is paused, while an update runs
 and while the IFS firmware is being switched, and while Klipper runs a

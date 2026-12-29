@@ -362,6 +362,9 @@ HOST_ERR_FILE = "/run/ad5x/kiln-host.err"
 HOST_READY_TIMEOUT = 120
 HOST_READY_LIMITS = (10, 3600)
 HOST_CHECK_TIMEOUT = 30.
+# A plugin change that lets kiln-host run again asks root for a restart of
+# the Klipper service; without one after this long: Klipper's own RESTART
+HOST_RESTART_WAIT = 30.
 HOST_REASON_MAX = 400
 HOST_BIN_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -3970,13 +3973,78 @@ class AD5XPlugins:
                           for n in list(enable) + list(disable)):
             self._restart_moonraker(gcmd)
         if restart:
-            respond("Restarting Klipper")
-            if gcmd is not None:
-                self.gcode.run_script_from_command("RESTART")
-            else:
-                self.gcode.run_script("RESTART")
+            self._restart_klipper(gcmd)
         else:
             respond("Takes effect at the next RESTART")
+    def _host_again(self):
+        """Whether kiln-host could run after this plugin change: a plugin
+        or config section kept Python klippy at this start (not a kiln-host
+        that stopped: 'fallback') and the choice made again, with what
+        kiln-host answered at this start, is kiln-host"""
+        rec = self.host_record
+        if self.host != 'klippy' or rec is None or rec.get('fallback') \
+                or not self.host_reason:
+            return False
+        ports = record_ports(rec.get('native_ports'))
+        if not ports:
+            # the binary didn't answer, or a daily Klipper package runs
+            return False
+        table = record_unported(rec.get('unported'))
+        try:
+            new = choose_host(
+                self.plugins_file, enable_file=KILN_HOST_ENABLE,
+                shipped_dir=self.shipped_dir, user_dir=self.user_dir,
+                catalog_file=self.catalog_file,
+                ifs_flag=self.ifs_klipper_flag,
+                ports_of=lambda path: (ports, None),
+                unported_of=lambda path: (
+                    table, None if table is not None else "not known"),
+                device_json=self.device_files[0], device=self.device)
+        except Exception:
+            logging.exception("ad5x_plugins: the Klipper host's choice")
+            return False
+        return new is not None and new['host'] == 'kiln-host'
+    def _restart_klipper(self, gcmd=None, say=True):
+        """Restart Klipper after a plugin change. RESTART keeps the running
+        host, so when the change lets kiln-host run again the Klipper
+        service is restarted instead (S61klipper chooses the host): root's
+        update agent does it ("service", as Fluidd's restart). RESTART when
+        that can't be asked for or doesn't come in HOST_RESTART_WAIT."""
+        respond = (gcmd.respond_info if gcmd is not None
+                   else self.gcode.respond_info)
+        if self._host_again():
+            request = os.path.join(self.agent_dir, "service")
+            try:
+                write_new(request, b"restart klipper\n")
+            except OSError as e:
+                logging.info("ad5x_plugins: %s: %s", request, e)
+            else:
+                respond("Restarting Klipper on kiln-host: no enabled plugin "
+                        "needs Python klippy now")
+                reactor = self.printer.get_reactor()
+                reactor.register_timer(
+                    lambda eventtime: self._restart_late(request, eventtime),
+                    reactor.monotonic() + HOST_RESTART_WAIT)
+                return
+        if say:
+            respond("Restarting Klipper")
+        if gcmd is not None:
+            self.gcode.run_script_from_command("RESTART")
+        else:
+            self.gcode.run_script("RESTART")
+    def _restart_late(self, request, eventtime):
+        """The service restart didn't come: take the request back, RESTART
+        (not in a print started meanwhile)"""
+        unlink_quiet(request)
+        stats = self.printer.lookup_object('print_stats', None)
+        if stats is not None and stats.get_status(eventtime).get(
+                'state') in BUSY_STATES:
+            logging.info("ad5x_plugins: no service restart, a print runs: "
+                         "the plugin change waits for the next RESTART")
+        else:
+            logging.info("ad5x_plugins: no service restart, RESTART")
+            self.gcode.run_script("RESTART")
+        return self.printer.get_reactor().NEVER
     def _restart_moonraker(self, gcmd=None):
         """Ask the root update agent to restart Moonraker (it reads the
         plugins' Moonraker parts at its start)."""
@@ -4252,7 +4320,7 @@ class AD5XPlugins:
         self._sync_ifs_mcu(self._write_active())
         if touches_moonraker(info):
             self._restart_moonraker()
-        self.gcode.run_script("RESTART")
+        self._restart_klipper(say=False)
         return msg
     cmd_INSTALL_PLUGIN_help = ("Install a plugin from the catalog: NAME= "
                                "[ENABLE=1 [ROOT=1] [FORCE=1]]")
@@ -4722,11 +4790,7 @@ class AD5XPlugins:
         if on:
             if self._write_moonraker(names) or touches_moonraker(info):
                 self._restart_moonraker(gcmd)
-            respond("Restarting Klipper")
-            if gcmd is not None:
-                self.gcode.run_script_from_command("RESTART")
-            else:
-                self.gcode.run_script("RESTART")
+            self._restart_klipper(gcmd)
     # Plugin API 1.22: which printers
     def _save_confirm(self, name, key=None):
         """The owner's confirmation of this copy of the plugin (key), or

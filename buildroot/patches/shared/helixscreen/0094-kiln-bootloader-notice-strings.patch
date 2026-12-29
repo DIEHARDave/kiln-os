@@ -40,7 +40,7 @@ shows it. Only the recovery screen's entries (Reboot / Power, Update
 Kiln's boot loader, Install Kiln's boot loader) and its
 Boot main OS stay English in those languages: the recovery screen shows
 them in English there. The Russian names the menus as the Russian
-screens show them (Настройки > Система > Загрузить систему
+screens show them (Настройки > Система > Загрузиться в систему
 восстановления, then the recovery screen's Питание > Обновить /
 Установить загрузчик Kiln). The Chinese and Japanese words are ones the
 baked CJK fonts have. Tests in test_kiln_bootloader_notice.cpp (the
@@ -80,12 +80,12 @@ index 00e9cc307d..c043ef3ced 100644
 @@ -2245,6 +2245,11 @@ translations:
    # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
    'Run the setup wizard?': 'Запустить мастер настройки?'
-   'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
+   'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла сменить филамент, изменить смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
 +  # Kiln OS: a boot loader update ready, or Kiln's boot loader installable (patch 0094)
 +  'Boot loader update ready': 'Готово обновление загрузчика'
-+  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
++  'A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln''s boot loader. Nothing is written until you start it there.': 'Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.'
 +  'Kiln''s own boot loader': 'Собственный загрузчик Kiln'
-+  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
++  'Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln''s boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md': 'У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md'
    Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом

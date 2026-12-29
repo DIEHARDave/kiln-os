@@ -41,7 +41,7 @@ index 4ca77c60fc..e16a6e31e6 100644
    '2 s': '2 с'
 +  # Kiln OS: the Creator 5's Travel Speed, Board Fan Speed and Test Board Fan on Settings > Printing (patch 0142)
 +  'Travel Speed': 'Скорость перемещений'
-+  'How fast the printer moves between places: tool changes, the purge spot, parking. A print''s own moves keep the slicer''s speeds': 'С какой скоростью принтер перемещается между точками: смена инструмента, место очистки, парковка. Движения самой печати идут на скоростях слайсера'
++  'How fast the printer moves between places: tool changes, the purge spot, parking. A print''s own moves keep the slicer''s speeds': 'С какой скоростью принтер перемещается между точками: смена инструмента, место прочистки, парковка. Движения самой печати идут на скоростях слайсера'
 +  'Board Fan Speed': 'Скорость вентилятора платы'
 +  'How fast the main board''s fan runs while the motors or a heater are on': 'Скорость вентилятора главной платы, пока включены моторы или нагреватель'
 +  'Test Board Fan': 'Проверить вентилятор платы'

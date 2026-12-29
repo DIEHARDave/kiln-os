@@ -357,8 +357,7 @@ them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
 starting with all of them enabled. A plugin's own test that is wrong at
 one pinned release, while the plugin itself works, can be skipped at that
 exact commit only, with its reason (`tools/plugin_test_skips.py`); the
-skip ends when the pin moves. Today: LaneTag v0.14.0's
-`tests/test_flsun_platform.py` (fixed upstream after the tag).
+skip ends when the pin moves. No listed pin has one today.
 
 ### Plugin list updates
 

@@ -15,9 +15,9 @@ again, so those are a little smaller.
 
 | Installed as | Public source | Built with | sha256 | Size |
 |---|---|---|---|---|
-| `/usr/bin/kiln-host` | https://github.com/kilnos-labs/kiln-host (Kiln OS bleeding-edge `fd02b42e`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `c91fcb7040c800eaa11a54e870056482479b16787bfe6bc6934fdc16948879d5` | 6,294,956 bytes |
+| `/usr/bin/kiln-host` | https://github.com/kilnos-labs/kiln-host (Kiln OS bleeding-edge `af70bc84`), crate `rust/kiln-host` | `rust/build.sh rust/kiln-host <buildroot host dir>` (release profile, no features: no test harness) | `0731081700bfb92d8e9ed6bc66d798ba780d4aebefbb9b062463fc04db89f11e` | 6,294,956 bytes |
 | `/usr/bin/kiln-metadata` | https://github.com/kilnos-labs/kiln-metadata (kiln-metadata `770281b`) | `tools/build-mips.sh <buildroot host dir>` (release profile) | `980fd58473b6ff2494957579ae3fe5841460b2d4f07ec325a17f95f2d5e0a166` | 657,712 bytes |
-| `/usr/bin/kiln-agent` | https://github.com/kilnos-labs/kiln-host (Kiln OS bleeding-edge `fd02b42e`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `cbf7718b9e28c1a81f15ba9c4339ba76c978b9a48e78df651fd430a9cafeaea5` | 264,368 bytes |
+| `/usr/bin/kiln-agent` | https://github.com/kilnos-labs/kiln-host (Kiln OS bleeding-edge `af70bc84`, which has be-13-agent `9f7b90c1`), crate `rust/kiln-agent` | `rust/build.sh rust/kiln-agent <buildroot host dir>` (release profile, opt-level "s" for the crate) | `cbf7718b9e28c1a81f15ba9c4339ba76c978b9a48e78df651fd430a9cafeaea5` | 264,368 bytes |
 
 All three: Rust nightly-2026-11-26, own target spec `mipsel-kiln-linux-gnu`
 with `-Zbuild-std`, stripped. `readelf -A`: ISA MIPS32r5, hard float with
@@ -54,7 +54,7 @@ that the switch is on but the binary is missing).
 
 | Package | Source, pinned in its .mk and .hash | Builds |
 |---|---|---|
-| `kiln-host` | git `https://github.com/kilnos-labs/kiln-host.git` commit `a6de3ae5` (the export of bleeding-edge `fd02b42e`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
+| `kiln-host` | git `https://github.com/kilnos-labs/kiln-host.git` commit `43783024` (the export of bleeding-edge `af70bc84`), workspace `rust/` | `cargo build -p kiln-host` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-agent` | the same commit as kiln-host | `cargo build -p kiln-agent` with `rust/targets/mipsel-kiln-linux-gnu.json` |
 | `kiln-metadata` | git `https://github.com/kilnos-labs/kiln-metadata.git` commit `770281b0` | `cargo build -p kiln-metadata` with `targets/mipsel-kiln-linux-gnu.json` |
 

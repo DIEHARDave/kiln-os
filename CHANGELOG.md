@@ -11,6 +11,28 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc8 (2026-12-29)
+
+- **Touches on the browser screen work with touch screens that don't say "touch" in their name** (PR #145 by DIEHARDave, thanks!). The browser screen looked for a touch screen only by name, so with some drivers every touch from the browser failed. Now a device that reports touches with absolute X and Y counts as well. Printers whose touch screen was found before keep the same one.
+
+- **Clearer Russian on the touch screen** (reported by jolting, issue #146, thanks!): "Home" beside the All, X, Y and Z buttons says «Парковка» instead of «Главная» (home page), «Продувка сопла» is now «Прочистка сопла» as in the rest of the screen, and filament that jams in a slot's tube is described as stuck, not as a clog. The recovery row in Settings > System now reads «Загрузиться в систему восстановления», and a few unclear sentences are reworded. No Russian speaker has checked the new texts yet; corrections are welcome.
+
+- **A Z offset step made in a pause survives a power cut.** If you moved the nozzle a little closer or higher while the print was paused and the power then went before the print continued, the resumed print used the old height. Now it uses the new one. If the steps made in that pause add up to more than 0.1 mm closer, they are left out of the resume, because its first seconds print over lines that are already there and the nozzle would press into them. A message says how much was left out, so you can set it again while the print runs. The Z offset saved for the next print keeps the step.
+
+- **A print can be resumed after its heaters were turned off.** If the heaters were turned off while a print ran and the power was cut later, every resume stopped with "Extrude below minimum temp". Now the resume heats the nozzle and the bed to the temperatures the print had before that.
+
+- **A lift sent while a print starts no longer makes a resume start too high.** If a command had raised the nozzle just before layer 1 and the power went while it came down again, the resumed print could be up to 4.6 mm too high. Kiln now refuses to resume in that short moment.
+
+- **The next print no longer starts without filament after an unload that failed halfway** (AD5X). When the IFS restarted during an unload, the filament was already cut, but Kiln OS still counted the slot as loaded, because the toolhead sensor still saw filament. The next print with that slot then moved in the air. Now such a slot is loaded again at the start of a print or at a color change. In a pause, Resume is refused, and the message says to load the slot again first (`RESUME FORCE=1` goes on anyway). `RESUME_INTERRUPTED` is refused in the same way.
+
+- **The console says when the IFS is reset to try a slot again** (AD5X, stock IFS firmware; reported by purp987, issue #133, thanks!). When the IFS fails while it moves to a slot, Kiln OS resets it and tries once more, but only `klippy.log` said so. Now there is one line with the slot, as for a failed load that is tried again.
+
+- **Klipper goes back to the Rust version by itself when no plugin needs the Python one any more** (AD5X; reported by goldfinv on Discord, thanks!). After you turned off or removed a plugin such as AFC, Klipper stayed on the Python version and still showed a warning that named the plugin, until you ran `KILN_HOST_ON` or turned the printer off and on. Now Kiln OS checks again right after the change.
+
+- **Plugin list:** Happy Hare v4.2.0.8, AFC 0.4.3, LaneTag 0.18.1 (FF NFC too) and DIEHARD PushRaker 0.7.0. Printers on v1.3 get the same list without this update.
+
+- **The time left on the touch screen is right when a print heats up before its first move, and after a pause** (AD5X, Creator 5; by jolting, PR #125, thanks!). It could be many times too high in the first half of a small or solid print: on a Creator 5 Pro, a 9 minute print said 55 minutes left when 5 were.
+
 ## v1.3.1-rc7 (2026-12-29)
 
 - **The bed mesh takes about a third less time** (AD5X). Between two points the bed moved up and down about 9 mm, because the travel height was counted from the switch at the bottom, not from the bed. Now the nozzle touches the middle of the bed once first and then travels 5 mm above that height, and the bed drops at 10 mm/s instead of 5 between touches. How a point is measured hasn't changed: the same speed towards the bed, three touches per point, the same tolerance. In the simulator a whole-bed mesh takes 121 seconds instead of 178, the mesh of a small print 44 instead of 62. It applies to every mesh: before a print, from the screen, the setup wizard and `KILN_BED_MESH`. For more room over the plate, for example for a clip, set `variable_travel_clearance` (mm) under `[gcode_macro BED_MESH_CALIBRATE]` in `local.cfg`; `0` there and `variable_lift_speed: 0` give the old moves back.

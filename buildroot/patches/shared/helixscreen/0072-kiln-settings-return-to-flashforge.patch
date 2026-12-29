@@ -534,7 +534,7 @@ index d756891293..b543d7d3e4 100644
    IFS updates without polling: 'Обновления IFS без опроса'
    'IFS: loading': "IFS: загрузка"
 @@ -4876,6 +4879,7 @@ translations:
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
 +  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge firmware to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть прошивку Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
@@ -543,7 +543,7 @@ index d756891293..b543d7d3e4 100644
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
 @@ -7679,6 +7683,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+   'Can''t boot into recovery: {}': 'Не удалось загрузиться в систему восстановления: {}'
    'Can''t calibrate now': 'Сейчас калибровка невозможна'
 +  'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
    'Change the nozzle size to {}?': 'Изменить размер сопла на {}?'

@@ -246,6 +246,17 @@ it that may flush, a prime tower that takes the purge, one colour only, or
 `T0` handled by a plugin (AFC, bambufy-compat). It only warns; use
 `use_trash_on_print` 1 for such files.
 
+With 2 the file must also set the new filament's temperature itself: a
+tool change here, as on zMod, keeps the temperature that is set. zMod's
+AD5X "Slicerpoop" profiles without ghzserg/zmod_preprocess #14 set it
+only after the flush and don't wait for it. With two filaments that need
+different temperatures (PLA and PETG, say), the flush and the first lines
+then run at the old filament's temperature. The fix is in the slicer: in
+the printer profile's "Change filament G-code", put `M104
+S[new_filament_temp]` on a line before `T[next_extruder]`, and `M109
+S[new_filament_temp]` on a line after the first `_GOTO_TRASH`, then slice
+again. Files with the purge in a type 2 prime tower set it in time.
+
 - Outside a print (console, screen, `IFS_LOAD`) every swap purges, as on
   zMod.
 - `_NOPOOP` (bambufy-compat) makes the next tool change prime only,
