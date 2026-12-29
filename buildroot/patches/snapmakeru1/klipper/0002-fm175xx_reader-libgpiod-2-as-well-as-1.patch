@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] fm175xx_reader: libgpiod 2 as well as 1
+
+---
+ klippy/extras/fm175xx_reader.py | 39 +++++++++++++++++++++++++--------
+ 1 file changed, 30 insertions(+), 9 deletions(-)
+
+diff --git a/klippy/extras/fm175xx_reader.py b/klippy/extras/fm175xx_reader.py
+index 044ced6d..8fef4392 100644
+--- a/klippy/extras/fm175xx_reader.py
++++ b/klippy/extras/fm175xx_reader.py
+@@ -161,6 +161,32 @@ FM175XX_COLL_LEVEL                      = 4
+ 
+ 
+ # Picc meta data
++class GpioOut:
++    """An output line of a GPIO chip, with libgpiod 1 or 2"""
++    def __init__(self, chip, offset, consumer):
++        self._offset = offset
++        if hasattr(gpiod, 'LINE_REQ_DIR_OUT'):
++            self._line = gpiod.Chip(chip).get_line(offset)
++            self._line.request(consumer=consumer,
++                               type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
++            self._values = None
++            return
++        from gpiod.line import Direction, Value
++        self._values = (Value.INACTIVE, Value.ACTIVE)
++        self._line = gpiod.request_lines(
++            '/dev/' + chip, consumer=consumer,
++            config={offset: gpiod.LineSettings(
++                direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
++
++    def set_value(self, value):
++        if self._values is None:
++            self._line.set_value(value)
++        else:
++            self._line.set_value(self._offset, self._values[1 if value else 0])
++
++    def release(self):
++        self._line.release()
++
+ class Fm175xxPiccMetaData:
+     def __init__(self) -> None:
+         self.CASCADE_LEVEL = 0
+@@ -274,15 +300,10 @@ class FM175XXReader:
+         self.__spi = spidev.SpiDev()
+ 
+         # Pins
+-        chip = gpiod.Chip('gpiochip1')
+-        self.__soc_rst_pin = chip.get_line(25)
+-        self.__soc_rst_pin.request(consumer='soc_rst_pin', type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
+-        self.__extra_rst_pin = chip.get_line(28)
+-        self.__extra_rst_pin.request(consumer='extra_rst_pin', type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
+-        self.__rf_1_pin = chip.get_line(27)
+-        self.__rf_1_pin.request(consumer='rf_1_pin', type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
+-        self.__rf_2_pin = chip.get_line(24)
+-        self.__rf_2_pin.request(consumer='rf_2_pin', type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
++        self.__soc_rst_pin = GpioOut('gpiochip1', 25, 'soc_rst_pin')
++        self.__extra_rst_pin = GpioOut('gpiochip1', 28, 'extra_rst_pin')
++        self.__rf_1_pin = GpioOut('gpiochip1', 27, 'rf_1_pin')
++        self.__rf_2_pin = GpioOut('gpiochip1', 24, 'rf_2_pin')
+ 
+         self.__rst_pin = None
+ 

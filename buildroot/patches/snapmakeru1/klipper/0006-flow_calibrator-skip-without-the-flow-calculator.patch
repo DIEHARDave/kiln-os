@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] flow_calibrator: skip without the flow calculator
+
+Snapmaker's flow calibration hands its measurements to flow_calc_server,
+a closed program that is not in the GPL source. Kiln OS runs the one in
+the printer's stock slot when there is one (S60u1-flow-calc). Without
+it, FLOW_CALIBRATE measured first and then failed, which paused the
+print. Now it checks first, says so and keeps the saved K.
+
+---
+
+--- a/klippy/extras/flow_calibrator.py
++++ b/klippy/extras/flow_calibrator.py
+@@ -647,6 +647,18 @@
+         self._abort_reason = None
+         machine_state_manager = None
+ 
++        # Kiln OS: without the flow calculator (Snapmaker's closed
++        # flow_calc_server, which Kiln runs from the stock slot when one is
++        # there) the calibration is skipped before it moves anything, and
++        # the saved K stays, instead of pausing the print after measuring
++        try:
++            self._flow_calc_client.check_server()
++        except FlowCalcError as e:
++            logging.warning("[flow_calibrate] skipped: %s", e)
++            gcmd.respond_info("[flow_calibrate] skipped, no flow calculator;"
++                              " the saved K stays (%s)" % (e,))
++            return
++
+         ######### check whether calibration is allowed or required
+         if self._task_config is None or self._filament_parameters is None:
+             raise gcmd.error("[flow_calibrate] cannot get necessary objects")
