@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the boards' firmware, before Klipper talks to them: a start
+# of Snapmaker's system may have put its own on them (u1-mcu). Without a
+# board to flash this takes a moment; each one that needs it, half a minute.
+# A failure doesn't stop the start: Klipper says what doesn't fit.
+case "$1" in
+start)
+	[ -e /usr/share/kiln/mcu/snapmakeru1/VERSION ] || exit 0
+	u1-mcu sync 2>&1 | while read -r l; do
+		echo "$l"
+		logger -t u1-mcu -- "${l#u1-mcu: }"
+	done
+	;;
+esac
+exit 0

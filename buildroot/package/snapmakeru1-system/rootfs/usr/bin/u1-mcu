@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""u1-mcu: the firmware of the Snapmaker U1's five boards.
+
+    u1-mcu show            each board's firmware, and whether Klipper takes it
+    u1-mcu sync            flash the boards whose firmware doesn't fit this
+                           Kiln OS (S60u1-mcu, before Klipper starts)
+    u1-mcu flash BOARD...  Kiln OS's firmware whatever is on it
+                           (main, head0..head3, or all)
+
+Kiln OS and Snapmaker's system share the boards but not always the firmware
+version: Snapmaker's flashes its own at every start when it finds another, so
+after a start of theirs the boards may not fit this Klipper. A board fits
+with Kiln OS's build (FW/VERSION) or one FW/COMPATIBLE names, Snapmaker's of
+the same release: that one stays.
+
+A board is known by its USB product string, <chip>-<build>-<commit>, and a
+head by its port on the heads' hub. Its flash is written over the chip's own
+USB loader (DFU): power off, BOOT line down, power on, dfu-util. A cut there
+leaves a board that no longer shows up, but its loader is in ROM: the board's
+name is in PENDING from before the write until the new firmware has answered,
+and a board in it is flashed at the next start although it can't be seen.
+
+Left alone: a build without a version (all zeros: somebody's own; u1-mcu
+flash replaces it), all boards if /data/ad5x/board-firmware.disable exists.
+
+Another main board than Kiln OS's (the newer one with a GD32H757, whose
+config Snapmaker hasn't published) has other pins: a heater's could be where
+this config has a fan. sync switches it off and writes MAIN_OFF, with which
+lava_io keeps it off: Klipper then finds no main board.
+
+Exit status: 0 all boards that are there fit, 1 not, 2 usage, 3 Klipper runs.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+SYS = os.environ.get('KILN_USB_SYS', '/sys/bus/usb/devices')
+FW = os.environ.get('KILN_U1_FW', '/usr/share/kiln/mcu/snapmakeru1')
+DATA = os.environ.get('KILN_U1_DATA', '/data/ad5x')
+PENDING = os.path.join(DATA, 'board-firmware.pending')
+DISABLED = os.path.join(DATA, 'board-firmware.disable')
+MAIN_OFF = os.environ.get('KILN_U1_MAIN_OFF', '/run/kiln/main-board-off')
+# seconds: tests make them short
+SPEED = float(os.environ.get('KILN_U1_MCU_SPEED', '1'))
+
+DFU = ('2e3c', 'df11')
+NO_VERSION = '00000000000000-0000000000'
+TRIES = 3
+NO_LOADER = "its loader doesn't answer"
+# BOARD: hub port, supply, boot line, USB id, chip in the product string, image.
+# The boot lines are numbered by hub port, not by head.
+HEAD = ('HEAD_MCU_POWER', ('1d50', '614e'), 'stm32f105xc', 'head.bin')
+MAIN = ('MAIN_MCU_POWER', ('1d50', '606f'), 'stm32f103xe', 'main.bin')
+BOARDS = {
+    'main': (None, 'MAIN_MCU_BOOT') + MAIN,
+    'head0': ('3', 'HEAD_MCU2_BOOT') + HEAD,
+    'head1': ('4', 'HEAD_MCU3_BOOT') + HEAD,
+    'head2': ('2', 'HEAD_MCU1_BOOT') + HEAD,
+    'head3': ('1', 'HEAD_MCU0_BOOT') + HEAD,
+}
+
+
+def say(text):
+    print('u1-mcu: ' + text, flush=True)
+
+
+def wait(seconds):
+    time.sleep(seconds * SPEED)
+
+
+def read(*path):
+    try:
+        with open(os.path.join(*path), encoding='utf-8', errors='replace') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def usb():
+    """[(port path, (vendor, product id), product string)]"""
+    try:
+        names = os.listdir(SYS)
+    except OSError:
+        return []
+    return [(n, (read(SYS, n, 'idVendor'), read(SYS, n, 'idProduct')), read(SYS, n, 'product'))
+            for n in sorted(names) if re.fullmatch(r'\d+-[\d.]+', n)]
+
+
+def on_port(path, port):
+    return re.fullmatch(r'\d+-1\.' + port, path) is not None
+
+
+def at(board, path):
+    """can BOARD be at this USB path? The main board: not on a head's port"""
+    port = BOARDS[board][0]
+    return on_port(path, port) if port else not on_port(path, '[1-4]')
+
+
+def product(board):
+    """the running firmware's product string, '' if the board isn't there"""
+    ids = BOARDS[board][3]
+    for path, i, text in usb():
+        if i == ids and at(board, path):
+            return text
+    return ''
+
+
+def other_main():
+    """the product string of a main board Kiln OS has no config for, or ''"""
+    for path, i, text in usb():
+        if i[0] == '1d50' and at('main', path) and text and split(text)[0] != BOARDS['main'][4]:
+            return text
+    return ''
+
+
+def split(text):
+    """(chip, version) of a product string"""
+    chip, _, version = text.partition('-')
+    return chip, version
+
+
+def wanted():
+    version = read(FW, 'VERSION')
+    if not re.fullmatch(r'\d{14}-[0-9a-f]{10}', version):
+        raise SystemExit('u1-mcu: no board firmware in %s' % FW)
+    return version, {version} | {v.split()[0] for v in read(FW, 'COMPATIBLE').splitlines()
+                                 if v.strip() and not v.startswith('#')}
+
+
+def state(board, fits):
+    """(fits, other, own, unknown or missing; text)"""
+    text = product(board)
+    if not text:
+        return 'missing', 'not there'
+    chip, version = split(text)
+    if chip != BOARDS[board][4]:
+        return 'unknown', '%s: not a board Kiln OS has firmware for' % text
+    if version in fits:
+        return 'fits', version
+    if version == NO_VERSION:
+        return 'own', 'a build without a version'
+    return 'other', version
+
+
+def pending():
+    return [b for b in read(PENDING).split() if b in BOARDS]
+
+
+def set_pending(boards):
+    if boards == pending():
+        return
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(PENDING + '.new', 'w', encoding='utf-8') as f:
+            f.write(' '.join(boards) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(PENDING + '.new', PENDING)
+        fd = os.open(DATA, os.O_RDONLY)
+        os.fsync(fd)
+        os.close(fd)
+    except OSError as e:
+        say('%s: %s' % (PENDING, e.strerror))
+
+
+def lava_io(*pins):
+    if subprocess.run(['lava_io', 'set'] + list(pins), stdout=subprocess.DEVNULL).returncode:
+        raise OSError('lava_io set %s failed' % ' '.join(pins))
+
+
+def until(seconds, check):
+    end = time.monotonic() + seconds * SPEED
+    while True:
+        r = check()
+        if r or time.monotonic() > end:
+            return r
+        time.sleep(0.2 * SPEED)
+
+
+def in_dfu(board):
+    found = [p for p, i, _ in usb() if i == DFU]
+    # one board at a time has its boot line down: a second one is a fault
+    return found[0] if len(found) == 1 and at(board, found[0]) else None
+
+
+def flash_once(board, version):
+    _, boot, power, _, chip, image = BOARDS[board]
+    # The heads stay off for 2 s: on early ones a quick off and on of their
+    # 5 V supply raised it to 24 V (Snapmaker's systemUpgrade.sh)
+    try:
+        lava_io(power + '=0', boot + '=0')
+        wait(2)
+        lava_io(power + '=1')
+        path = until(5, lambda: in_dfu(board))
+        if not path:
+            return NO_LOADER
+        r = subprocess.run(['dfu-util', '-d', ',%s:%s' % DFU, '-p', path, '-a', '0',
+                            '-s', '0x8000000:leave', '-D', os.path.join(FW, image)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        # its exit status counts the board's leaving as an error
+        if b'File downloaded successfully' not in r.stdout:
+            lines = r.stdout.decode('utf-8', 'replace').strip().splitlines()
+            return 'dfu-util: ' + (lines[-1] if lines else 'exit %d' % r.returncode)
+        wait(1)
+    except subprocess.TimeoutExpired:
+        return 'dfu-util took too long'
+    finally:
+        lava_io(power + '=0', boot + '=1')
+        wait(2)
+        lava_io(power + '=1')
+    want = '%s-%s' % (chip, version)
+    if until(10, lambda: product(board) == want):
+        return None
+    return 'after the flash: %s' % (product(board) or 'not there')
+
+
+def klipper_runs():
+    for p in os.listdir('/proc'):
+        if p.isdigit() and '/klippy.py' in read('/proc', p, 'cmdline'):
+            return True
+    return False
+
+
+def flash(boards, version):
+    """those that failed"""
+    left = [b for b in BOARDS if b in set(boards) | set(pending())]
+    set_pending(left)
+    failed = []
+    for b in boards:
+        for n in range(1, TRIES + 1):
+            say('%s: flashing %s (try %d of %d)' % (b, version, n, TRIES))
+            try:
+                why = flash_once(b, version)
+            except OSError as e:
+                why = str(e)
+            if not why:
+                say('%s: done' % b)
+                left.remove(b)
+                set_pending(left)
+                break
+            say('%s: %s' % (b, why))
+            if why == NO_LOADER and not product(b):
+                failed.append(b)        # unplugged, most likely
+                break
+        else:
+            failed.append(b)
+    return failed
+
+
+def show(fits):
+    todo = pending()
+    good = True
+    for b in BOARDS:
+        what, text = state(b, fits)
+        good = good and what in ('fits', 'missing') and b not in todo
+        print('%-6s %-8s %s%s' % (b, what, text, ', flash not finished' if b in todo else ''))
+    return good
+
+
+def main_off(text):
+    say('main: %s: not a main board Kiln OS knows. It stays off' % text)
+    try:
+        os.makedirs(os.path.dirname(MAIN_OFF), exist_ok=True)
+        with open(MAIN_OFF, 'w', encoding='utf-8') as f:
+            f.write(text + '\n')
+    finally:
+        lava_io('MAIN_MCU_POWER=0')
+
+
+def sync(version, fits):
+    # its firmware may take a moment to show up on USB after power-up
+    until(5, lambda: product('main') or other_main())
+    other = other_main()
+    if other:
+        main_off(other)
+        return False
+    if os.path.exists(DISABLED):
+        say('off (%s)' % DISABLED)
+        return True
+    todo = pending()
+    # they were powered a while ago (S03u1-io); a head may be unplugged
+    until(5, lambda: all(product(b) for b in BOARDS))
+    now = {b: state(b, fits) for b in BOARDS}
+    if all(what == 'missing' for what, _ in now.values()) and not todo:
+        say('no boards on USB')
+        return True
+    work = []
+    for b, (what, text) in now.items():
+        if what == 'fits':
+            if b in todo:
+                todo.remove(b)
+                set_pending(todo)
+        elif what == 'other' or (what == 'missing' and b in todo):
+            say('%s: %s, needs %s' % (b, text, version))
+            work.append(b)
+        else:
+            say('%s: %s: left alone' % (b, text))
+    if not work:
+        say('the boards fit')
+        return all(what in ('fits', 'missing') for what, _ in now.values())
+    failed = flash(work, version)
+    if failed:
+        say('not flashed: %s' % ' '.join(failed))
+    return not failed
+
+
+def main(argv):
+    if argv[:1] in (['show'], ['sync']) and len(argv) == 1:
+        version, fits = wanted()
+        if argv[0] == 'show':
+            return 0 if show(fits) else 1
+        boards = None
+    elif argv[:1] == ['flash'] and argv[1:] and \
+            (argv[1:] == ['all'] or all(b in BOARDS for b in argv[1:])):
+        version, fits = wanted()
+        boards = [b for b in BOARDS if argv[1] == 'all' or b in argv[1:]]
+    else:
+        print(__doc__.split('\n\n')[1], file=sys.stderr)
+        return 2
+    if klipper_runs():
+        say('Klipper is running: /etc/init.d/S61klipper stop first')
+        return 3
+    if boards is None:
+        return 0 if sync(version, fits) else 1
+    ok = []
+    for b in boards:
+        what, text = state(b, fits)
+        if what == 'unknown' or (what == 'missing' and b not in pending()):
+            say('%s: %s: not flashed' % (b, text))
+        else:
+            ok.append(b)
+    return 0 if not flash(ok, version) and ok == boards else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
