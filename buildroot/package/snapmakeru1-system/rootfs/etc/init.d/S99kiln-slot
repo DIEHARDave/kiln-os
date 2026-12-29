@@ -30,7 +30,14 @@ case "$1" in
 start)
 	st=$(u1-slot show) || { echo "kiln-slot: no slot state"; touch /run/kiln-booted; exit 0; }
 	os=$(u1-os show)
-	if [ "$(echo "$os" | sed -n 's/^RUNNING=//p')" = r ] && ! echo "$os" | grep -q '^ORDER=r'; then
+	run=$(echo "$os" | sed -n 's/^RUNNING=//p')
+	if [ "$run" = u ]; then
+		# from a USB stick (the boot picker): the systems on the eMMC keep
+		# their state, only the kernel has shown that it starts
+		echo "kiln-slot: this system runs from the USB stick"
+		u1-slot confirm
+		touch /run/kiln-booted
+	elif [ "$run" = r ] && ! echo "$os" | grep -q '^ORDER=r'; then
 		echo "kiln-slot: the recovery stepped in: the data partition can't be used (u1-os data)"
 		confirm
 		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
@@ -44,6 +51,9 @@ start)
 	else
 		confirm
 		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
+		# its second good start: the recovery gets this system, when idle
+		setsid sh -c "sleep 120; nice -n 19 u1-update recovery 2>&1 | logger -t u1-update" \
+			</dev/null >/dev/null 2>&1 &
 	fi
 	;;
 confirm)
