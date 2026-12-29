@@ -322,10 +322,16 @@ def partition(name):
     if PARTS:
         path = os.path.join(PARTS, name)
         return path, os.path.getsize(path)
-    for u in glob.glob('/sys/class/block/*/uevent'):
+    # on the eMMC: an SD card or a USB disk may have partitions of the same names
+    for u in sorted(glob.glob('/sys/class/block/mmcblk*/uevent')):
         with open(u) as f:
             v = dict(l.strip().split('=', 1) for l in f if '=' in l)
-        if v.get('PARTNAME') == name:
+        try:
+            with open(os.path.join(os.path.dirname(u), '..', 'device', 'type')) as f:
+                emmc = f.read().strip() == 'MMC'
+        except OSError:
+            emmc = False
+        if emmc and v.get('PARTNAME') == name:
             with open(os.path.join(os.path.dirname(u), 'size')) as f:
                 return '/dev/' + v['DEVNAME'], int(f.read()) * 512
     raise Failed('no partition %s' % name)
@@ -561,8 +567,21 @@ def write_kernel(part, path):
         raise
 
 
+def data_mounted():
+    """The data partition on /userdata, for the systems' files. From a USB stick,
+    and in the recovery without it, the boot picker left it alone: it is
+    mounted here after the picker's read-only check (u1-boot.sh)"""
+    if PARTS or os.path.ismount('/userdata') or not OS_DIR.startswith('/userdata/'):
+        return
+    r = subprocess.run(['sh', '-c', '. /usr/lib/kiln/u1-boot.sh && dev=$(part userdata) && '
+                        'data_check "$dev" /userdata && mount -t ext4 -o noatime "$dev" /userdata'])
+    if r.returncode:
+        raise Refused("the data partition has errors or doesn't mount: u1-os data says more")
+
+
 def install_kiln(version, kernel, system, target):
     new = '2' if running_system() == '1' else '1'
+    data_mounted()
     path = os.path.join(OS_DIR, new + '.img')
     sums = os.path.join(OS_DIR, new + '.sha256')
     os.makedirs(OS_DIR, exist_ok=True)

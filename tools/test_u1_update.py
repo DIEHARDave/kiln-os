@@ -343,6 +343,14 @@ class Test(unittest.TestCase):
         rc, out = hook()
         self.assertEqual((rc, self.slots()), (0, ([15, 3, 0], [14, 0, 1])), out)
         self.assertEqual(sorted(os.listdir(self.d + '/oem2')), ['.debug', '.printer_data', 'overlay'])
+        # its changes can't be kept now (/oem busy, or not writable): nothing set
+        self.put('parts/misc', start)
+        os.unlink(self.d + '/oem2/.debug')
+        os.mkdir(self.d + '/oem2/.debug')
+        rc, out = hook()
+        self.assertEqual((rc, "can't be kept now" in out), (3, True), out)
+        self.assertEqual(self.get('parts/misc'), start)
+        os.rmdir(self.d + '/oem2/.debug')
         # refused, nothing set: another Kiln OS there, damaged, empty, start not confirmed
         os.makedirs(self.d + '/sys/etc/kiln')
         for misc, why in ((start, 'holds Kiln OS too'), (start, 'is damaged'),
@@ -370,15 +378,50 @@ class Test(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         return dict(l.split('=') for l in out.splitlines())
 
-    def pick(self, good):
-        """one run of the picker; good: the systems that mount"""
+    def pick(self, good, data='ok'):
+        """one run of the picker; good: the systems that mount. data: the data
+        partition is ok, bad (it can't be used) or crash (the check never
+        returns: the printer restarts). The data partition's use is the last
+        word: 'r -' a start without it"""
+        up = {'ok': 'return 0', 'bad': 'return 1', 'crash': 'echo crash >&2; exit 0'}[data]
         text = ('. "%s"\nu1_boot_init || exit 9\n'
                 'usable() { case "%s" in *$1*) return 0 ;; esac; return 1; }\n'
+                'data_up() { touch "$KILN_RUN/data-tried"; %s; }\n'
                 'pick >/dev/null; echo $what; [ $what != other ] || avb_other || echo stuck\n'
-                % (LIB, good))
+                % (LIB, good, up))
+        tried = self.d + '/run/data-tried'
+        if os.path.exists(tried):
+            os.unlink(tried)
         r = subprocess.run(['sh', '-c', text], env=self.env, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
+        out = r.stdout.strip()
+        self.used_data = os.path.exists(tried)
+        return out
+
+    def disk(self, name, kind, parts):
+        """a disk in fake-sys as the kernel lays it out: KIND in device/type
+        (MMC: the eMMC), its partitions linked in class/block"""
+        base = self.d + '/fake-sys'
+        os.makedirs(base + '/devices/%s/device' % name, exist_ok=True)
+        os.makedirs(base + '/class/block', exist_ok=True)
+        with open(base + '/devices/%s/device/type' % name, 'w') as f:
+            f.write(kind + '\n')
+        for n, p in parts:
+            os.makedirs(base + '/devices/%s/%s%s' % (name, name, n))
+            with open(base + '/devices/%s/%s%s/uevent' % (name, name, n), 'w') as f:
+                f.write('DEVNAME=%s%s\nPARTNAME=%s\n' % (name, n, p))
+            os.symlink('../../devices/%s/%s%s' % (name, name, n),
+                       base + '/class/block/%s%s' % (name, n))
+
+    def rescue_start(self):
+        """the boot picker's order with a rescue stick plugged in: rescue, else pick"""
+        text = ('. "%s"\nu1_boot_init || exit 9\n'
+                'rescue() { return 0; }\n'
+                'data_up() { echo crash >&2; exit 0; }\n'
+                'if rescue; then what=u; else pick >/dev/null; fi; echo $what\n' % LIB)
+        r = subprocess.run(['sh', '-c', text], env=self.env, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
         return r.stdout.strip()
 
     def good_images(self):
@@ -592,19 +635,79 @@ class Test(unittest.TestCase):
             self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
 
     def test_picker_data_needs_repair(self):
+        """the data partition can't be used: the recovery steps in, and the
+        order stays for the next start"""
         self.put('os/1.img', b'1')
         self.sh_tool('u1-os', 'use', '1')
         self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
-        self.env['NODATA'] = '1'
-        self.assertEqual(self.pick('r'), 'r')
+        self.assertEqual(self.pick('1r', data='bad'), 'r')
         self.sh_tool('u1-os', 'confirm')
-        del self.env['NODATA']
+        self.assertEqual(self.state()['ORDER'], '1r')
         self.assertEqual(self.pick('1r'), '1')
         # for good: it ends, in Snapmaker's slot when nothing works
-        self.env['NODATA'] = '1'
-        got = [self.pick('r') for _ in range(12)]
+        got = [self.pick('1r', data='bad') for _ in range(12)]
         self.assertEqual(got[0], 'r')
         self.assertIn('other', got)
+
+    def test_picker_data_crashes(self):
+        """the check or the mount of the data partition never returns: each
+        start counts all the same, and the recovery starts without it"""
+        self.put('os/1.img', b'1')
+        self.put('os/2.img', b'2')
+        self.sh_tool('u1-os', 'use', '1')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        self.sh_tool('u1-os', 'use', '2', KILN_RUNNING='1')
+        got = [self.pick('12r', data='crash') for _ in range(10)]
+        # 2 on trial: 3 starts, 1 confirmed: 5, the recovery: 1 with it
+        self.assertEqual(got, ['crash'] * 9 + ['r'])
+        self.assertFalse(self.used_data)
+        # it reaches the end of start-up with /data in RAM: it stays so
+        os.makedirs(self.d + '/run/kiln', exist_ok=True)
+        self.put('run/kiln/data.degraded', b'')
+        for _ in range(6):
+            self.sh_tool('u1-os', 'confirm')
+            self.assertEqual(self.pick('12r', data='crash'), 'r')
+            self.assertFalse(self.used_data)
+        # the stick comes first, and the picker counts nothing for it
+        before = self.state()
+        self.assertEqual(self.rescue_start(), 'u')
+        self.assertEqual(self.state(), before)
+
+    def test_data_check(self):
+        """u1-os data and repair: the next start uses the data partition again;
+        with errors nothing changes"""
+        self.disk('mmcblk0', 'MMC', (('p9', 'userdata'),))
+        os.makedirs(self.d + '/run/kiln', exist_ok=True)
+        self.put('run/kiln/data.degraded', b'')
+        self.pick('r', data='bad')
+        self.sh_tool('u1-os', 'confirm')
+        self.assertEqual(self.state()['STARTS'], '1')
+        self.tool('e2fsck', 'echo "e2fsck $*" >> "%s/fsck"; exit $(cat "%s/fsck-rc")'
+                  % (self.d, self.d))
+        env = dict(KILN_SYS=self.d + '/fake-sys')
+        self.put('fsck-rc', b'4')
+        rc, out = self.sh_tool('u1-os', 'data', **env)
+        self.assertEqual((rc, 'has errors' in out, self.state()['STARTS']), (1, True, '1'), out)
+        rc, out = self.sh_tool('u1-os', 'repair', **env)
+        self.assertEqual((rc, '--yes' in out), (1, True), out)
+        self.assertNotIn('-fy', self.get('fsck').decode())
+        self.put('fsck-rc', b'0')
+        rc, out = self.sh_tool('u1-os', 'repair', '--yes', **env)
+        self.assertEqual((rc, self.state()['STARTS']), (0, '0'), out)
+        self.assertEqual(self.get('fsck').decode().split('\n')[-3:],
+                         ['e2fsck -fy /dev/mmcblk0p9', 'e2fsck -n /dev/mmcblk0p9', ''])
+        self.assertEqual(self.pick('r'), 'r')
+        self.assertTrue(self.used_data)
+
+    def test_part_only_on_the_emmc(self):
+        """an SD card and a USB disk with partitions of the same names"""
+        self.disk('mmcblk0', 'SD', (('p1', 'misc'), ('p2', 'userdata')))
+        self.disk('sda', '', (('1', 'misc'),))
+        self.disk('mmcblk2', 'MMC', (('p1', 'misc'), ('p9', 'userdata')))
+        r = subprocess.run(['sh', '-c', '. "%s"; part misc; part userdata; part oem || echo none'
+                            % LIB], env=dict(self.env, KILN_SYS=self.d + '/fake-sys'),
+                           stdout=subprocess.PIPE, text=True)
+        self.assertEqual(r.stdout.split(), ['/dev/mmcblk2p1', '/dev/mmcblk2p9', 'none'])
 
     def test_picker_missing(self):
         self.put('os/1.img', b'1')
@@ -622,6 +725,22 @@ class Test(unittest.TestCase):
             ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([0, 0, 0], [15, 0, 1])[2048:2080]))
         self.assertEqual(self.pick('').split(), ['other', 'stuck'])
         self.assertEqual(self.slots(), ([0, 0, 0], [15, 0, 1]))
+
+    def test_failed_kernel_then_installed_from_outside(self):
+        """Kiln OS's new kernel never starts, U-Boot gives up on the slot and
+        Snapmaker's system runs; from there Kiln OS's firmware file is installed
+        again, with the same kernel: that system starts, not the update's"""
+        rc, out = self.run_it('install', self.kiln_bin())
+        self.assertEqual((rc, self.state()['TRIAL']), (0, '1'), out)
+        self.assertEqual(self.uboot([self.get('parts/boot_a')]), 'a')
+        self.put('cmdline_a', b'ro android_slotsufix=_a\n')
+        self.sh_tool('u1-slot', 'confirm', KILN_CMDLINE=self.d + '/cmdline_a')
+        misc = bytearray(self.get('parts/misc'))
+        misc[2048:2080] = ab([14, 0, 1], [15, 7, 0], last=0)[2048:2080]
+        self.put('parts/misc', misc)
+        self.assertEqual(self.uboot([self.kernel]), 'b')
+        self.assertEqual(self.pick('r1'), 'r')
+        self.assertEqual((self.state()['ORDER'], self.state()['TRIAL']), ('r', '0'))
 
     def test_firmware_file_installed_from_outside(self):
         """Snapmaker's updater put Kiln OS's file in the slot again: that one

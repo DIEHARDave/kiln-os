@@ -31,7 +31,7 @@ index 88cf35cd9f..9f49ad0e64 100644
  
  RecoveryRow::~RecoveryRow() {
 diff --git a/translations/en.yml b/translations/en.yml
-index 3aa1903592..28efb9e811 100644
+index d49d3c36e7..6abc26fa35 100644
 --- a/translations/en.yml
 +++ b/translations/en.yml
 @@ -7512,7 +7512,7 @@ translations:
@@ -69,10 +69,10 @@ index 3aa1903592..28efb9e811 100644
    'The results so far, before Save': 'The results so far, before Save'
    'The temperature to measure, from a cold bed': 'The temperature to measure, from a cold bed'
 diff --git a/translations/ru.yml b/translations/ru.yml
-index e16a6e31e6..6dda0b6f2d 100644
+index fd81a7e78e..e6220e3736 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
-@@ -2944,12 +2944,12 @@ translations:
+@@ -2946,12 +2946,12 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
    'Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)': 'Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)'
@@ -88,8 +88,8 @@ index e16a6e31e6..6dda0b6f2d 100644
    IFS driver failure: Неисправность драйвера IFS
    IFS updates without polling: 'Обновления IFS без опроса'
    'IFS: loading': "IFS: загрузка"
-@@ -5054,7 +5054,7 @@ translations:
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+@@ -5057,7 +5057,7 @@ translations:
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
 -  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть Flashforge», чтобы начать. До этого нажатия ничего не меняется.'
@@ -97,9 +97,9 @@ index e16a6e31e6..6dda0b6f2d 100644
    'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'
    'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
-@@ -7927,7 +7927,7 @@ translations:
+@@ -7930,7 +7930,7 @@ translations:
    'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
-   'Can''t boot into recovery: {}': 'Не удалось загрузить систему восстановления: {}'
+   'Can''t boot into recovery: {}': 'Не удалось загрузиться в систему восстановления: {}'
    'Can''t calibrate now': 'Сейчас калибровка невозможна'
 -  'Can''t return to Flashforge firmware: {}': 'Не удалось вернуть прошивку Flashforge: {}'
 +  'Can''t return to Snapmaker firmware: {}': 'Не удалось вернуть прошивку Snapmaker: {}'
