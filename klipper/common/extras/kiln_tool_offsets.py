@@ -229,6 +229,11 @@ class KilnToolOffsets:
         return [n for n in tools if n < len(mats.materials)
                 and not mats.status(n)['type']]
 
+    def run_manual(self):
+        """The paper test and the printed test for every tool, from another
+        step's handler (creator5_carriage)"""
+        self._manual(list(range(self._tools().count)))
+
     def _manual(self, tools):
         s = self.setup
         done, skipped = [], []

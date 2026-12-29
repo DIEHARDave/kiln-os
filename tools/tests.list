@@ -24,6 +24,8 @@ test_extract_stock_files.py all
 test_ad5x_identity.py       ad5x
 test_ad5x_config_merge.py   ad5x
 test_ad5x_nozzle_prepare.py ad5x
+# The IFS's loaded-slot map by colour (test_ifs.py is the builder's)
+test_ifs_matching.py        ad5x
 # Start-up scripts per printer
 test_printer_gate.py        all
 test_c5_stock_pass.py       all
@@ -71,11 +73,16 @@ test_c5_mainboard_bench.py   creator5
 test_creator5_mclib.py      creator5
 test_creator5_nozzle_floor.py creator5
 test_creator5_motor.py      creator5
+test_creator5_motor_cut.py  creator5
 test_creator5_ripple_calibrate.py creator5
 test_creator5_stock_probe.py creator5
 test_creator5_toolchange.py creator5
+test_creator5_homing_z.py   creator5
+test_creator5_carriage.py   creator5
 test_creator5_dock_zone.py  creator5
 test_kiln_tools.py          all
+# Several heads (docs/multihead), with the U1 starting points
+test_kiln_multihead.py      all
 test_kiln_materials.py      all
 test_kiln_lanes_tools.py    all
 test_kiln_setup_tools.py    all
@@ -83,6 +90,9 @@ test_kiln_nozzle_wipe.py    all
 test_kiln_tool_offsets.py   all
 test_kiln_print_start.py    all
 test_creator5_print_macros.py creator5
+test_creator5_ripple_verdict.py creator5
+test_creator5_rise_trigger.py creator5
+test_creator5_temp_guard_nozzle.py creator5
 test_creator5_tool_align.py creator5
 test_creator5_pin_probe.py  creator5
 test_creator5_temp_guard.py creator5
@@ -164,6 +174,7 @@ test_kiln_lanes.py             -
 test_kiln_names.py             -
 test_kiln_os.py                -
 test_kiln_rust_arch.py         -
+test_klipper_endstop_shutdown.py -
 test_klipper_host.sh           -
 test_klipper_mcu_restart.py    -
 test_klipper_reactor.py        -

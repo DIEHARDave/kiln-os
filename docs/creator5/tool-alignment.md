@@ -7,7 +7,9 @@ does it and as Kiln's `creator5_tool_align` does it. Everything here was checked
 For X/Y there is a printed alternative: each tool prints a small cylinder and the probe pin
 touches it from the sides ([klipper.md](klipper.md), "Printed cylinders measured with the pin").
 It measures where the plastic lands; on our unit it found T3 0.33 mm off in X after the bowl.
-The bowl still gives each tool's Z.
+The bowl still gives each tool's Z. That was with stock's fast lock alone; since the tools are
+pulled all the way in ([tool-lock.md](tool-lock.md)) the bowl's X/Y repeats within about 0.02 mm,
+and the printed check hasn't been repeated yet.
 
 ## The sensor
 

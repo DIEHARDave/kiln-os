@@ -291,8 +291,8 @@ fi
 # boot loader build: checked here, before the artifacts, so a build
 # without them stops the release early (make_rescue_kit.sh checks them again)
 BLDIST=buildroot/output-recovery/images/bootloader
-for f in spl-usb2.bin u-boot.bin; do
-	[ -f "$BLDIST/$f" ] || die "$BLDIST/$f missing: the boot loader build has no USB stage 2 (u-boot/build.sh); the rescue kit needs it"
+for f in spl-usb2.bin u-boot-usb2.bin; do
+	[ -f "$BLDIST/$f" ] || die "$BLDIST/$f missing: the boot loader build has no USB rescue pair (u-boot/build.sh); the rescue kit needs it"
 done
 # The Neptune 4 Max's update file (--neptune4max): build.sh's system image
 # for one slot, renamed to the name the printer asks for (Moonraker's

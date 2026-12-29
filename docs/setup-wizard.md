@@ -521,7 +521,8 @@ differs from the AD5X:
   `ACTION=accept`, `ACTION=abort`). A probe plugin replaces the step
   with its own (the kiln-eddy plugin: the Eddy's drive current, height
   and tap). A plugin step may ask with its own buttons (`ACTION=answer
-  ANSWER=<key>`, endpoint `answer`), place the nozzle by hand (prompt
+  ANSWER=<key>`, endpoint `answer`; closed unanswered, `ACTION=show`
+  or the same step started again shows it once more), place the nozzle by hand (prompt
   `place_nozzle`, `ACTION=accept`) and take its own parameters (the
   command's, or the endpoint's `params` object). One that saves and
   restarts Klipper (`SAVE_CONFIG`) leaves the prompt `resume` after the
@@ -558,8 +559,9 @@ The wiper is the owner's, so its place is never in a config file:
 
 1. **Ready:** the printer's `prepare_gcode` (the Creator 5: home with the
    carriage empty, the bed down, T0 picked up), else `G28` when not homed.
-2. **Kind:** silicone or rubber strip, brush, bed edge, or "No wiper"
-   (removes a saved one).
+2. **Kind:** silicone or rubber strip, brush, bed edge, a pad beside the
+   purge spot (printers with `pad_from`), or "No wiper" (removes a saved
+   one).
 3. **Start and end:** jog buttons (X-, X+, Y-, Y+, the step 10/1/0.1 mm)
    at `travel_z`, at `jog_speed` (default `travel_speed`; the Creator 5:
    50 mm/s); the longer axis of start-to-end gives the direction,
@@ -570,11 +572,28 @@ The wiper is the owner's, so its place is never in a config file:
 5. **Test wipe** as often as wanted, then **Save** (`variables.cfg`,
    `nozzle_wiper`) or **Start over**.
 
+**A pad beside the purge spot** (kind `pad`, the Creator 5) is fixed to the
+frame at the nozzle's height, and the printer's Z moves the bed, so its wipe
+is X and Y only and has no height step. The setup offers the printer's
+standard place (`pad_area`; the Creator 5: X 262 to 270, Y 255 to 256.9),
+or starts at the purge spot and asks for two opposite corners of the pad.
+Then a slow test (10 mm/s) comes before the normal one. The wipe goes along
+X at the purge spot's Y, along Y onto the pad, strokes from the side far
+from the spot to the near one, and back the same way, never slanting. A
+pad's place is the toolhead's, as the purge spot's, so every tool takes the
+same path. The pad must be 3 mm or more from the spot. With less than 2 mm
+(`pad_z`) under the nozzle the bed goes down first, or with less than
+`travel_z` (10 mm) when the head is not at the purge spot yet and has to
+cross the bed; it never comes up, so
+the wipe runs whatever the print's height. On the Creator 5 `keep_out`
+refuses a pad in front of the purge spot (Y 255) past X 256: that strip is
+beside the docked T3 and its clearance has not been checked.
+
 Each move is checked first against the axis limits and the printer's
 `keep_out` areas; a refused move is shown and nothing moves. Positions are
 the nozzle's, so every tool on a tool changer meets the wiper at the same
 place. `KILN_NOZZLE_WIPE` wipes on the saved wiper (`PLAN=1`: the moves
-only); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`,
+only; `TRACE=1`: a pad at 10 mm/s); `printer.kiln_nozzle_wipe` has `ready`, `after_purge`, `wiper`,
 `wiper_error`. A wiper saved in `variables.cfg` that fails the checks
 (for example a stroke over 50 mm) is not used: `ready` is false, and
 `KILN_NOZZLE_WIPE` and `KILN_NOZZLE_WIPER` say why (`wiper_error`). The
@@ -600,6 +619,11 @@ saved wiper. Nothing moves except with `FIND=`.
   from the steps each motor made to its endstop. A tool must be on.
   X homes first, toward X 0; on the Creator 5 that is away from the docks.
   The height then needs `Z=` or `HERE=TOUCH`.
+- `KIND=pad` alone takes the printer's standard place when no pad is saved.
+  A saved pad is kept: `KIND=none` first goes back to the standard place.
+  For another pad, `START` and `END` are two opposite corners, and there is no
+  `Z=` or `TOUCH`; `LENGTH=` along `DIRECTION=` from the corner `X=`, `Y=`,
+  the strokes `STEP=` apart to the left of it.
 - `KIND=none` removes the wiper. `AUTO=0`/`AUTO=1` turns the wipe after
   each purge off or on (saved as `nozzle_wiper_auto`).
 

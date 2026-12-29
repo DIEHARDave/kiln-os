@@ -270,6 +270,8 @@ class AD5XSetup:
         self.bed_timer = self.reactor.register_timer(self._bed_tick)
         self.answer = None          # ask: the key answered, None not yet
         self.ask_keys = []          # ask: the keys its buttons send
+        self.ask_shown = None       # ask: its prompt, to show again
+        self.step_params = {}
         if self.kiln:
             self.tuning_sections = tuple(
                 t.strip() for t in config.get('tuning_sections', '').split(
@@ -300,6 +302,7 @@ class AD5XSetup:
         # Runtime
         self.inline = False         # step runs inside the G-code command
         self.abort_requested = False
+        self.steps_run = 0          # until their cleanup is over too
         self.stubbed = []           # (heater, control) replaced on abort
         self.z_deltas = []
         self.z_accept = False
@@ -489,6 +492,16 @@ class AD5XSetup:
         results[key] = text
         self.results = results
     def _handle_ready(self):
+        vsd = self.printer.lookup_object('virtual_sdcard', None)
+        if vsd is not None:
+            # Every start of a file (SDCARD_PRINT_FILE, M24) goes through it
+            do_resume = vsd.do_resume
+            def start_file():
+                refusal = self.print_refusal()
+                if refusal is not None:
+                    raise self.gcode.error(refusal)
+                do_resume()
+            vsd.do_resume = start_file
         # Results of earlier steps survive restarts (variables.cfg), so the
         # summary after finish's SAVE_CONFIG restart still has them.
         saved = self._variables().get(self.name)
@@ -631,6 +644,13 @@ class AD5XSetup:
             return "%s: bed cleared" % (self.label,)
         if self.kiln and action == 'answer':
             return self._answer(params.get('ANSWER'))
+        if self.kiln and action == 'show':
+            # The open question again: its prompt was closed unanswered
+            if not self._show_again():
+                raise self._refuse("not_waiting", "SETUP_WIZARD_STEP: "
+                                   "ACTION=show works only while a step asks "
+                                   "you something")
+            return "%s: %s" % (self.label, self.message)
         if (self.kiln and action == 'accept' and self.state == "waiting_user"
                 and self.prompt not in (None, "place_nozzle", "paper_test",
                                         "clear_bed")
@@ -672,12 +692,38 @@ class AD5XSetup:
         raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: unknown "
                            "ACTION '%s'" % (action,))
     def _printing(self):
+        # (an interrupted print being continued heats and homes before its
+        # file runs)
+        resume = self.printer.lookup_object('kiln_resume', None)
+        if resume is not None and resume.resuming:
+            return True
         ps = self.printer.lookup_object('print_stats', None)
         return ps is not None and ps.get_status(
             self.reactor.monotonic()).get('state') in BUSY_STATES
+    def print_refusal(self):
+        """Why no print may start now, None when one may: a step's next
+        command would run between the lines of the file, and its cleanup
+        turns the heaters off. (A step that waits for Continue after a
+        restart isn't running.) A step's wait for the user ends by itself
+        after user_timeout."""
+        if not self.steps_run:
+            return None
+        if self.abort_requested or self.state not in ("running",
+                                                      "waiting_user"):
+            return ("The setup step '%s' is still stopping. Start the print "
+                    "again in a moment" % (self.step,))
+        if self.prompt == "clear_bed":
+            return ("No print can start yet: the setup's test print is still "
+                    "on the bed. Remove it and continue the setup (or send "
+                    "SETUP_WIZARD_STEP ACTION=accept in the console), then "
+                    "start the print again")
+        return ("No print can start while the setup step '%s' runs, it would "
+                "go on during the print. Finish the step or press Abort "
+                "there (or send SETUP_WIZARD_STEP ACTION=abort in the "
+                "console), then start the print again" % (self.step,))
     def _start(self, step, params, inline):
         error = self.printer.command_error
-        if step not in self.steps:
+        if not self._known_step(step):
             raise self._refuse("bad_parameter", "SETUP_WIZARD_STEP: STEP "
                                "must be one of %s" % (", ".join(self.steps),))
         if getattr(self, 'held_off', None):
@@ -689,6 +735,9 @@ class AD5XSetup:
                     and self.state == "waiting_user" and self.prompt is None):
                 self.z_reprint = True     # another patch beside the last
                 return
+            if (step == self.step and params == self.step_params
+                    and not inline and self._show_again()):
+                return      # its question, closed unanswered
             if self.prompt == "clear_bed":
                 raise self._refuse("step_running", "SETUP_WIZARD_STEP: the "
                                    "Z offset is saved: remove the test print "
@@ -705,6 +754,7 @@ class AD5XSetup:
             else:
                 self._bed_off()
         self.step = step
+        self.step_params = dict(params)
         self.state = "running"
         self.abort_requested = False
         self.guard_hit = None
@@ -715,6 +765,7 @@ class AD5XSetup:
         self.prompt = None
         self.step_started = round(time.time(), 1)
         self._set("Starting", 0.)
+        self.steps_run += 1
         if inline:
             self._run_step(step, params, True)
             if self.state == "failed":
@@ -723,6 +774,11 @@ class AD5XSetup:
         self.reactor.register_callback(
             lambda e: self._run_step(step, params, False))
     def _run_step(self, step, params, inline):
+        try:
+            self._do_step(step, params, inline)
+        finally:
+            self.steps_run -= 1
+    def _do_step(self, step, params, inline):
         self.inline = inline
         try:
             # A plugin's step (plugin API 1.23); another printer: its own
@@ -2413,6 +2469,8 @@ class AD5XSetup:
             have.add("soak")
         added = []
         for name, entry in self.plugin_steps.items():
+            if entry['on_request']:
+                continue
             if not self._step_available(entry):
                 have.discard(name)
             elif entry['replaces']:
@@ -2429,6 +2487,12 @@ class AD5XSetup:
                     break
             steps.insert(at, name)
         return tuple(steps)
+    def _known_step(self, step):
+        """One of the wizard's, or one only started by its name"""
+        entry = self.plugin_steps.get(step)
+        return step in self.steps or (
+            entry is not None and entry['on_request']
+            and self._step_available(entry))
     def _step_available(self, entry):
         if entry['available'] is None:
             return True
@@ -2922,7 +2986,8 @@ class AD5XSetup:
     # step's handler (it runs as the core steps do, in the background,
     # taking the G-code lock per command).
     def register_step(self, name, label, handler, after=None,
-                      replaces=False, available=None, kiln=False):
+                      replaces=False, available=None, kiln=False,
+                      on_request=False):
         """Add a step (or replace one of Kiln's, replaces=True: its name
         and place). handler(params): the step, params the command's
         parameters (upper case names); returning is done, a command error
@@ -2932,8 +2997,10 @@ class AD5XSetup:
         printer (asked at Klipper's connect). kiln: a step of Kiln's own
         modules (KILN_MODULE_STEPS, or replacing a core step): a plugin's
         step with replaces=True takes its place, whichever registers
-        first. True when added (False also for a Kiln module's step a
-        plugin already replaced)."""
+        first. on_request: not one of the wizard's steps, only started
+        by its name (STEP=, a macro, a screen's page). True when added
+        (False also for a Kiln module's step a plugin already
+        replaced)."""
         if not self.kiln:
             return False
         error = self.printer.config_error
@@ -2983,7 +3050,8 @@ class AD5XSetup:
         self.plugin_steps[name] = {
             'name': name, 'label': str(label or name), 'handler': handler,
             'after': None if core else after, 'replaces': core,
-            'available': available, 'kiln': bool(kiln)}
+            'available': available, 'kiln': bool(kiln),
+            'on_request': bool(on_request)}
         self._restep()
         return True
     def _restep(self):
@@ -3070,8 +3138,9 @@ class AD5XSetup:
         self.state = "waiting_user"
         self._act("waiting")
         self._set(title)
-        self._prompt(title, list(text), shown, [
+        self.ask_shown = (title, list(text), shown, [
             ("Abort", "SETUP_WIZARD_STEP ACTION=abort", "error")])
+        self._prompt(*self.ask_shown)
         end = self.reactor.monotonic() + self.user_timeout
         try:
             while self.answer is None:
@@ -3083,10 +3152,19 @@ class AD5XSetup:
             return self.answer
         finally:
             self.ask_keys = []
+            self.ask_shown = None
             self.prompt = None
             if self.state == "waiting_user":
                 self.state = "running"
             self._prompt_end()
+    def _show_again(self):
+        """Show ask's open question again. A prompt closed in one place
+        (Fluidd's X) is closed everywhere, while the step still waits."""
+        if (self.state != "waiting_user" or not self.ask_shown
+                or self.answer is not None or self.abort_requested):
+            return False
+        self._prompt(*self.ask_shown)
+        return True
     def _answer(self, key):
         """ACTION=answer ANSWER=<key> while a plugin step asks"""
         if self.state != "waiting_user" or not self.ask_keys:
@@ -3139,7 +3217,7 @@ class AD5XSetup:
         params = saved.get('params')
         if not isinstance(params, dict):
             params = {}
-        if step not in self.steps or step not in self.plugin_steps:
+        if not self._known_step(step) or step not in self.plugin_steps:
             # (a core step of that name, the stock probe's when the probe
             # plugin is off, isn't the step that restarted)
             self.message = ("Step %s is not here any more (its plugin is "

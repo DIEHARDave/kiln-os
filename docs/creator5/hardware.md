@@ -139,8 +139,8 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PC1 | Chamber thermistor |
 | PC0 | A thermistor named `ptcTemp` |
 | PB5 | Chamber light |
-| PD14 | Main board fan |
-| PE14 | Heater controller fan |
+| PD14 | Main board fan: over the motor drivers, its air in past the Z motor |
+| PE14 | "Heater controller fan" in stock's names: over the power supply (seen on our unit, 2026-12-27) |
 | PE11, PD12, PB10, PE5 | Chamber fans: exhaust, heater, loop, cooling |
 | PE0 | Front door switch |
 

@@ -18,11 +18,12 @@
 # move on the board (a stopped or detached oscillator; a full push is
 # under 2 %). Within one session (a G28 Z, a PROBE's samples, one bowl
 # measurement) a rest value more than half trigger_delta over the one
-# before it (either way: off it) stops the command: the sensor is still
-# being pressed by the last touch. Against the one before, not the first:
-# the rest value drifts slowly (-211 Hz over one sideways cylinder
-# measurement started right after a print, the toolhead cooling), more
-# than half a light trigger over a long session.
+# before it (either way: off it) is measured again for up to SETTLE_TIME
+# (the bowl settles over a few seconds after a firm touch), then stops the
+# command: the sensor is still being pressed by the last touch. Against the
+# one before, not the first: the rest value drifts slowly (-211 Hz over one
+# sideways cylinder measurement started right after a print, the toolhead
+# cooling), more than half a light trigger over a long session.
 #
 # Config options, in the section of the module that uses it:
 #   freqcount_mcu, freqcount_rate, ...: as creator5_eddy's counter
@@ -40,6 +41,7 @@ from .creator5_eddy import FreqCountSensor, FLAG_FREQ, MAX_RAW
 
 RANGE_FRACTION = 0.10
 MIN_SAMPLES = 5
+SETTLE_TIME = 8.  # s a rest value may take to come back after a touch
 DIRECTIONS = {'rise': 'rise', 'either': 'either'}
 
 
@@ -107,18 +109,26 @@ class RiseTrigger:
                 "%s: no samples from the sensor's counter" % (self.name,))
         return vals[len(vals) // 2]
 
+    def _held(self, rest):
+        """Whether a rest value reads as the last touch still pressing"""
+        off = rest - self.session_rest
+        return (abs(off) if self.direction == 'either'
+                else off) > self.delta / 2.
+
     def arm(self, what):
         """Measure rest and arm the trigger for the next move"""
         rest = self.rest_value()
         if self.session_rest is None:
             self.session_rest = rest
         else:
+            # A firm touch leaves the sensor off for a few seconds: wait
+            # for it, the toolhead still
+            reactor = self.printer.get_reactor()
+            end = reactor.monotonic() + SETTLE_TIME
+            while self._held(rest) and reactor.monotonic() < end:
+                rest = self.rest_value()
             off = rest - self.session_rest
-            if self.direction == 'either':
-                held = abs(off) > self.delta / 2.
-            else:
-                held = off > self.delta / 2.
-            if held:
+            if self._held(rest):
                 raise self.printer.command_error(
                     "%s: the %s still reads pressed (%.0f Hz, %+.0f against"
                     " the rest value before the last touch)"

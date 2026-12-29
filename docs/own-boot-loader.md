@@ -467,7 +467,7 @@ or without a serial cable (u-boot patches 0034-0048, PRs #75, #77, #78,
 past its first MiB. Nothing of them runs on a normal start.
 
 - **The eMMC as a USB disk.** With the printer in USB boot mode on J28,
-  `u-boot/tools/ad5x_usbboot.py run-uboot spl-usb2.bin u-boot.bin` starts
+  `u-boot/tools/ad5x_usbboot.py run-uboot spl-usb2.bin u-boot-usb2.bin` starts
   Kiln's SPL (memory only) and then Kiln's U-Boot from the computer, which
   offers the whole eMMC as a USB disk. The start itself writes nothing.
   How to use it: `u-boot/USB-BOOT.md` ("The eMMC as a USB disk"); backing

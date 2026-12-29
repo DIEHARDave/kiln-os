@@ -1224,6 +1224,70 @@ int main(int argc, char **argv)
               && r.dr.open > 0 && r.dr.open * ms < STAGEC_DROP_OPEN_MS,
               "at 5000 mm/s^2 each reversal a dropped re-close (5), recorded with its open-loop time");
     }
+    printf("\nZ. hold = run (no hold_current), and currents changed at rest\n");
+    {
+        // open loop past its voltage limit (the sense offset not learned):
+        // 120 mm at 380 mm/s from rest (1.8 A fits up to about 290)
+        Scenario so = scen("overspeed", "", {{120, 380, 5000, 0.1}});
+        Stream st;
+        make_steps(so, st);
+        for (uint16_t hold : {1000, 1800}) {
+            RunOpts o;
+            o.run_ma = 1800;
+            o.hold_ma = hold;
+            o.sense_told = false;
+            RunResult r = run(st, o);
+            CHECK(!r.fault && r.handovers == 0 && r.sat_pct > 1,
+                  "open loop at 380 mm/s, hold %d mA: the current is cut (%.0f %% of the periods), no"
+                  " overcurrent (fault %d, peak %.2f A)", hold, r.sat_pct, r.fault, r.peak_a);
+        }
+        // at rest: a current change reaches the motor without a step, both
+        // ways, and a large cut doesn't trip on the old current
+        static const struct { uint16_t run0, hold0, run1, hold1; } T[] = {
+            {1800, 1800, 1200, 1200}, {1800, 1000, 1800, 1800}, {1800, 1000, 800, 800},
+            {1800, 1800, 800, 800}, {1800, 1800, 500, 500}, {1800, 1800, 800, 400}};
+        for (auto &c : T) {
+            int faults = 0;
+            double worst = 0;
+            for (int pos = 0; pos < 64; pos += 4) {
+                stepglue_reset();
+                for (auto &h : g_hw) h = HwChan();
+                HybridStepperParams pp;
+                HybridStepper plant(pp);
+                g_clock = 1000;
+                stepglue_config cfg = {16, 50, 1700, 2600, 172900, 75};
+                stepglue_configure(0, &cfg);
+                stepglue_set_current(0, c.run0, c.hold0, 100);
+                stepglue_set_sense_offset(0, 0, 0);
+                stepglue_set_mode(0, STEPGLUE_MODE_HYBRID);
+                for (uint32_t w; (w = stepglue_init_step(0));) g_clock += w * 600;
+                stepglue_pin_enable(0, 1);
+                uint32_t clk = g_clock;
+                auto run_for = [&](int n, int steps) {
+                    for (int k = 0; k < n; k++) {
+                        clk += 30000;
+                        g_clock = clk;
+                        if (steps > 0 && k % 20 == 0) { stepglue_pin_step(0, clk - 100); steps--; }
+                        g_hw[0].ia = (float)plant.s.ia;
+                        g_hw[0].ib = (float)plant.s.ib;
+                        stepglue_control(clk);
+                        if (stepglue_fault()) return;
+                        const HwChan &h = g_hw[0];
+                        plant.step((h.active[1] - h.active[0]) * pp.Vbus, (h.active[3] - h.active[2]) * pp.Vbus, TS);
+                        memcpy(g_hw[0].active, g_hw[0].pending, sizeof(g_hw[0].active));
+                    }
+                };
+                run_for(16000, pos + 1);
+                stepglue_set_current(0, c.run1, c.hold1, 100);
+                run_for(4000, 0); // 200 ms, no step
+                faults += stepglue_fault() != 0;
+                worst = std::max(worst, std::fabs(std::hypot(plant.s.ia, plant.s.ib) - c.hold1 * 1e-3));
+            }
+            CHECK(!faults && worst < 0.02, "at rest, %d/%d -> %d/%d mA: there in 200 ms without a step"
+                  " (off by %.0f mA at most), %d faults in 16 rest angles", c.run0, c.hold0, c.run1,
+                  c.hold1, worst * 1e3, faults);
+        }
+    }
     printf("\n%s\n", g_fail ? "FAIL" : "ok");
     return g_fail;
 }

@@ -11,6 +11,76 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc7 (2026-12-29)
+
+- **The bed mesh takes about a third less time** (AD5X). Between two points the bed moved up and down about 9 mm, because the travel height was counted from the switch at the bottom, not from the bed. Now the nozzle touches the middle of the bed once first and then travels 5 mm above that height, and the bed drops at 10 mm/s instead of 5 between touches. How a point is measured hasn't changed: the same speed towards the bed, three touches per point, the same tolerance. In the simulator a whole-bed mesh takes 121 seconds instead of 178, the mesh of a small print 44 instead of 62. It applies to every mesh: before a print, from the screen, the setup wizard and `KILN_BED_MESH`. For more room over the plate, for example for a clip, set `variable_travel_clearance` (mm) under `[gcode_macro BED_MESH_CALIBRATE]` in `local.cfg`; `0` there and `variable_lift_speed: 0` give the old moves back.
+
+- **Colour changes can waste less filament and take less time** (AD5X, all off until you set it in `local.cfg`). With `purge_by_color: True` in `[ifs]`, a change between two slots of the same material purges what the two colours need: white to black 108 mm of filament instead of 180, black to white 248 mm instead of 360. It never purges more than before, and the full length stays when a colour or material isn't set, when the material changes, for a print's first colour, for the first change after a start, and after a change that stopped halfway. You can also set how fast each material is purged (`purge_flow_pla` and so on) and how long the pauses at the purge box last. `docs/ifs-purge-tuning.md` explains the settings and how to measure good values for your printer.
+
+- **Kiln picks the loaded slots by color the way you see it** (AD5X; by marianomd, kiln-host PR #3, thanks!). When a print uses the loaded slots (`IFS_MAP_MODE MODE=loaded`, and zMod files by default), pale magenta and light cyan could both go to the white spool, although magenta and cyan were loaded. Kiln now compares how different two colors look instead of their RGB numbers, and gives different filaments a slot each when that costs no visible color match. An `IFS_MAP_TOOL` in the file still wins, and auto-refill picks its backup slot as before. `docs/orcaslicer.md` has examples.
+
+- **`IFS_PURGE_TEST` skips a wipe that had nothing to wipe** (AD5X), so it is a few seconds shorter.
+
+- **`UNLOAD_FILAMENT` no longer names a command that doesn't work in a pause** (AD5X). When filament was stuck in the tube above the toolhead, it pointed to `IFS_FIND_HEAD_SLOT`, which is refused while a print runs or is paused. Now it says what works there: pull the filament out by hand, then `IFS_SET_CHANNEL CHANNEL=0`.
+
+- **A splitter's `T4` to `T15` as a print file's very first line loads the slot of this print** (AD5X with an IFS splitter). With the tool map mode `loaded`, it used the map from before the print and could load the wrong color. `T0` to `T3` were always right.
+
+- **The warning that two tools use the same slot goes by the file's own tool map** (AD5X). It came before the file's `IFS_MAP_TOOL` lines had run, so it could name a clash that the next line ended, or miss one the file made. Now it comes about a second later, and only once for each pair.
+
+- **A new spool that was fed in too far no longer blocks the other slots** (AD5X). The IFS feeds a new spool 600 mm in, and depending on the tubes the tip can end up where the four tubes meet. The next load of another slot then failed three times and named the wrong slot. Now, after the first failed try, that filament is pulled back 100 mm and the load goes on. If it can't be pulled back, the message names its slot and says what to do. Feeding in a new spool takes as long as before. After a restart Kiln OS no longer knows how far a spool was fed in, so there it stays as it was.
+
+- **Filament that jams while it is pulled back is noticed with the IFS on Klipper firmware too** (AD5X). The unload counted as done, and the next slot was fed into the filament still in the tube. Now Kiln OS looks at the small wheel in the IFS that the filament turns. If it turned at first and then stood still for the whole pull, Kiln OS checks again at rest and tries twice more. Only if nothing moves does it stop, name the slot and say what to do. Flashforge's IFS firmware always noticed this.
+
+- **A Z offset step made in a pause stays after Resume** (AD5X). Klipper's `RESUME` put the offset from before the pause back, so the step was saved for the next print but missing in the rest of this one.
+
+- **A power cut during a colour change no longer prints the last lines again in the new colour** (AD5X). Up to 14 seconds of the old colour's lines came a second time after `RESUME_INTERRUPTED`, out of the new slot. Now the print goes on at the colour change itself. If the file had already moved the head into the purge box for that change, the way back there goes around the lever beside the box, not across it.
+
+- **After a lift that the file makes itself, a print can be continued again at once** (AD5X). A power cut in the first second after the nozzle came down again was refused by `RESUME_INTERRUPTED`, though the nozzle was back on its layer.
+
+- **A print that ends with an error or an emergency stop no longer says that Z was moved when nobody moved it** (AD5X). After an error in the middle of a lift the print can now be continued, from the height the nozzle has stopped at. After an emergency stop in one it still can't, and the message says why.
+
+- Creator 5 (experimental): **the motor ripple calibration runs with the motors as shipped.** It refused every motor in `mode: hybrid`, which is how X and Y ship. It now measures below the speed the loop closes at, where the correction acts. Tried on the simulator, not yet on a printer.
+
+- Creator 5 (experimental): **the motor ripple calibration says how well it went**: how much less ripple each motor has than before, and an offer to measure again when that is less than usual. As before, a correction is kept only where it measured better.
+
+- Creator 5 (experimental): **a missing nozzle is called a missing nozzle.** The temperature sensor is part of the nozzle, so a nozzle that is out or not pushed in all the way stopped the printer with "ADC out of range" or "not heating at expected rate". The message now starts with the tool and what to do. Only on printers set up for it (`sensor_in_nozzle` in `[creator5_temp_guard]`).
+
+- Creator 5 (experimental): **a bowl measurement no longer stops with "still reads pressed"** while the sensor settles after a firm touch: it waits up to 8 s first.
+
+- Creator 5 (experimental): **`KILN_Z_OFFSET SAVE=1` no longer moves the nozzle a second time.** It saved the right height, but added your adjustment to the running print again.
+
+- Creator 5 (experimental): **quieter board fans, and a setting for each.** The fan over the motor drivers now runs at 40 % (`SET_BOARD_FAN`) and the one over the power supply at 30 % (`SET_PSU_FAN`), more by itself when the board gets hot (its temperature now shows as `mainboard`) or the heaters draw more; both ran at 100 %. Settings, Printing on the screen has the speed and a test button of the first. A speed you had saved stays.
+
+- Creator 5 (experimental): **cleaner corners in PETG at normal speed.** The `Flashforge HS PETG` profile for OrcaSlicer has pressure advance 0.055 instead of 0.095, which was tuned for slow walls and left ragged corners at 200 mm/s. The Slow profile keeps 0.095. Import the profile again to get it.
+
+- For plugin authors: **plugin API 1.30** (`docs/plugin-api.md`). A setup step can be one that is only started by its name (`on_request=True`), and `SETUP_WIZARD_STEP ACTION=show` shows a step's question again after it was closed. The nozzle wiper knows a pad beside the purge spot (`KIND=pad`). From PR #125 by jolting, thanks! With Kiln's IFS part turned off (`enable: False`), Kiln no longer writes four empty lanes (PR #143 by DIEHARDave, thanks!). Plugins made for 1.29 run as they are.
+
+- For people porting Kiln OS: **printers that swap whole heads share one tool change and one nozzle measurement** (`docs/multihead/`), moved out of the Creator 5's modules. A new printer gives its docks, how a head locks, and its touch sensor. It works for any number of carriages, from one with a single fixed head (an ordinary printer) to a fixed head beside one that changes. A starting point for the Snapmaker U1 is there, not tried on one. The Creator 5's commands and moves are the same.
+
+- Creator 5 (experimental): **a main board with older Kiln firmware keeps the lower holding current.** Holding X and Y at full current needs the newer main board firmware; without it a fast move could stop with "Motor overcurrent". The console says so at the start.
+
+- Creator 5 (experimental): **the tool lock closes in two steps; measure your nozzle heights and X/Y again after this update.** On our printer the fast turn alone left every tool 0.2 mm low and one of them 0.5 mm off in X, and no switch shows it. A slow squeeze now follows, and the tools come back within about 0.02 mm. The saved heights and X/Y belong to the old lock: `KILN_NOZZLE_BOWL` and `KILN_NOZZLE_XY` measure them. Do the same if you go back to an older version. A tool change takes about 2.5 s longer. `docs/creator5/tool-lock.md` has the measurements and settings.
+
+- Creator 5 (experimental): **guided calibrations, step by step.** Start them as macros, on the screen's Macros page or in Fluidd or Mainsail; each question comes as a dialog. `CALIBRATE_TOOLS` is for after the carriage was off: it finds how far the carriage moved, corrects the docks and tries every tool slowly. `KILN_NOZZLE_CLEAN` heats each nozzle in turn to wipe it, the tool held in your hand. `KILN_NOZZLE_BOWL` measures all nozzle heights on the alignment bowl under the build plate and, if you like, X/Y; when the bowl shows that the carriage moved, the docks are corrected with you first. `KILN_NOZZLE_XY` measures X/Y alone, on the bowl or with a small print, and `KILN_MOTOR_RIPPLE` corrects the X and Y motors' ripple. The dialogs are in English.
+
+- Creator 5 (experimental): **one purge routine, with a wipe on a pad beside the purge box.** The nozzle wiper has a new kind for a pad fixed to the frame at the nozzle's height, such as the one on OpenCreator's bucket: `KILN_NOZZLE_WIPER KIND=pad`, or "Pad beside the purge spot", "Standard place" in the setup. With it set up, a purge ends with the part fan at full and a wipe at 50 mm/s across X 262 to 270, Y 255 to 256.9. That covers print start (which now purges 20 mm by default when a wiper is set up; `PURGE=0` turns it off for a file), resume, `LOAD_FILAMENT` and `PURGE_FILAMENT`; a tool change that heats at the purge spot wipes there too. The wipe is X and Y only, so it runs whatever the print's height, and it stays clear of the docked T3. Without a pad nothing changes. After OpenCreator's wipe.
+
+- Creator 5 (experimental): **X and Y keep their full current at rest.** Half a second after its last step a motor dropped from 1.8 A to 1.0 A, and one of the two rests during a long 45° line, so the head could move slightly in the middle of it. Klipper's docs advise against a lower hold current for this reason. The motors may get warmer on a printer that is on and idle.
+
+- Creator 5 (experimental): **motor currents changed by hand behave.** `MOTOR_SET_CURRENT` on a motor at rest now takes effect at once instead of at its next step, a large cut no longer stops the printer with a false "Motor overcurrent", lowering `CURRENT` and raising it again brings the hold current back with it, and a `RESTART` puts the config's currents and sense offset back on the main board. Needs the new main board firmware for all but the last two.
+
+- **No more empty lanes on a printer without an IFS or tool changer** (Neptune 4 Max, FLSUN). Kiln OS wrote four blank lanes for slicers there at every Klipper start, which also kept other programs, such as a filament tag reader, from saving the loaded spool. Now it leaves them out and removes the old ones. The same goes for a plugin that turns Kiln's IFS part off, such as Happy Hare. Thanks to DIEHARDave (PR #143).
+
+- **The USB rescue also works when the printer's partition table is damaged** (AD5X). The rescue kit started, but the printer's storage never showed up as a disk on the computer. Now it does. If the storage chip itself doesn't answer, the kit tries it a second time and writes the reason to the serial console, and the PC tool waits longer and no longer says "started" before it knows. An installed Kiln boot loader stays as it is, no update is needed (issue #68).
+
+- **No print starts while a step of the setup wizard still runs.** A print started from Fluidd, Mainsail or a slicer during a bed mesh, self-check or another step ran at the same time as that step, which could press the nozzle into the bed. Now the start is refused, also when an interrupted print is continued, and the message says how to go on: finish the step or press Abort there (or `SETUP_WIZARD_STEP ACTION=abort` in the console). A wizard left waiting for an answer ends its step after 15 minutes, so it can't keep prints away for good.
+
+- **Loading a slot by hand is refused while a print runs** (AD5X). `IFS_LOAD` from the screen, the console or a macro waited for the current line and then put its slot in, so the print could go on in the wrong color. The message says to pause first. Loads in a pause, in the print file and the auto-refill work as before.
+
+- **`FIRMWARE_RESTART` works after an emergency stop just before the nozzle touches the bed.** When the stop came in the moment before a homing or probing move started, Klipper waited for a touch that could never come, and a firmware restart waited with it; only a restart of the Klipper service or the printer helped.
+
+- **A power cut before the first layer no longer lets the print go on in the air**. When a slot was loaded or a macro lifted the nozzle right after the start sequence and the power failed then, the print went on up to 5 mm too high. Now the saved height follows such a lift as it does later in the print.
+
 ## v1.3.1-rc6 (2026-12-28)
 
 - **Load works on the screen while a print is paused** (AD5X). The screen refused it in every pause, also after a slot had run out, so the only ways on were a web page or cancelling. Now you can load a slot from the filament pages, and with the Load button of the "Filament runout" window, which used to send a command Kiln OS doesn't have. The nozzle keeps the print's temperature and goes back to where the print paused; then tap Resume. If the toolhead still holds filament, it is cut and changed as in a colour change. The Load button beside the slots stayed grey when the slot of the first tool had run out; that works too. When the printer is no longer homed, loading stays refused, because homing could hit the part; the message now says so. Unloading during a pause is still refused.

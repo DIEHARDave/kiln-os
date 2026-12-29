@@ -176,6 +176,12 @@ FW_ID_STEPS = 90
 DEFAULT_LEAD = 0.000075
 MIN_LEAD, MAX_LEAD = -0.002, 0.0005
 
+# Firmware without the constant STEPGLUE_CUT_BELOW_HOLD cuts open loop's
+# current near the bus voltage no lower than the hold current: with hold =
+# run it cuts nothing, and a fast move stops with an overcurrent. The hold
+# current stays at or below this there (amps).
+OLD_CUT_MAX_HOLD = 1.0
+
 CMD_CONFIG = ("config_motor oid=%c channel=%c microsteps=%hu pole_pairs=%c"
               " r_mohm=%u l_uh=%u ke_uvs=%u lead_us=%hi")
 CMD_CURRENT = ("motor_set_current oid=%c run_ma=%hu hold_ma=%hu"
@@ -185,6 +191,7 @@ CMD_QUERY = "motor_query oid=%c"
 CMD_RIPPLE = "motor_set_ripple oid=%c harmonic=%c dir=%c cos=%hi sin=%hi"
 CMD_QUERY_OFFSET = "motor_query_offset oid=%c"
 RESP_OFFSET = "motor_offset oid=%c a_ma=%hi b_ma=%hi learned_ms=%hu"
+OFFSET_LEARNED_MS = 2000    # learned (or set): stepglue.c's OFS_TAU_S
 # The ripple correction: harmonics 1..RIPPLE_K, mrad electrical; the
 # firmware takes 1e-4 rad (0.1 mrad) within 3000
 RIPPLE_K = 8
@@ -604,11 +611,18 @@ class Creator5Motor:
         self.hold_current = config.getfloat('hold_current',
                                             self.run_current, above=0.,
                                             maxval=self.run_current)
+        # What was asked for: a lower run current caps the hold current for
+        # as long as it lasts (None: hold at the run current)
+        self.hold_wanted = (self.hold_current if config.get(
+            'hold_current', None) is not None else None)
         read = [self._read_ripple(config, k) for k in range(1, RIPPLE_K + 1)]
         # per harmonic, each term a (forward, reverse) pair of (cos, sin):
         self.ripple = [r[0] for r in read]   # constants
         self.knots = [r[1] for r in read]    # schedules [(mm/s, fwd, rev)]
         self.sense_offset = self._read_offset(config)
+        # The main board's firmware can't cut below the hold current (known
+        # once connected)
+        self.old_cut = False
         self.hold_delay = config.getfloat('hold_delay', 0.5, minval=0.,
                                           maxval=MAX_HOLD_DELAY)
         self._read_speed_limit(config, sconfig)
@@ -728,6 +742,10 @@ class Creator5Motor:
     def ripple_hz(self, speed):
         """Electrical Hz at a motor speed (mm/s)"""
         return speed / self.travel_per_rev * self.pole_pairs
+
+    def crossover_mms(self):
+        """The motor speed (mm/s) a hybrid motor closes its loop at"""
+        return self.stagec['up'] * self.travel_per_rev
 
     def fw_dirs(self):
         """The firmware's directions for forward and reverse (Klipper's
@@ -1007,6 +1025,37 @@ class Creator5Motor:
                             % (section, self.mcu.get_name(),
                                fmt.split()[0]))
 
+    def hold_for(self, run_current, wanted):
+        """The hold current for RUN_CURRENT and the one asked for (None:
+        the run current), as far as the firmware allows"""
+        hold = run_current if wanted is None else min(wanted, run_current)
+        return min(hold, OLD_CUT_MAX_HOLD) if self.old_cut else hold
+
+    def _check_cut(self):
+        """Limit the hold current on firmware from before the cut below it"""
+        self.old_cut = not int(self.mcu.get_constants().get(
+            'STEPGLUE_CUT_BELOW_HOLD', 0))
+        hold = self.hold_for(self.run_current, self.hold_wanted)
+        if hold < self.hold_current:
+            # One message for all of the board's motors (_handle_ready)
+            names = getattr(self.mcu, 'creator5_old_cut', None)
+            if names is None:
+                names = self.mcu.creator5_old_cut = []
+            names.append(self.stepper_name)
+        self.hold_current = hold
+
+    def _warn_old_cut(self):
+        names = getattr(self.mcu, 'creator5_old_cut', None)
+        if not names or names[0] != self.stepper_name:
+            return
+        msg = ("The main board needs Kiln's newer firmware: until then %s"
+               " hold with %.1f A at rest instead of the current set, so that"
+               " fast moves don't stop with a motor overcurrent"
+               " (docs/creator5/stepglue.md, \"Voltage limit\")"
+               % (" and ".join(names), OLD_CUT_MAX_HOLD))
+        logging.warning("creator5_motor: %s", msg)
+        self.printer.lookup_object('gcode').respond_info(msg)
+
     def config_cmds(self, oid):
         """The setup, in the order the firmware wants it."""
         cmds = [
@@ -1072,7 +1121,22 @@ class Creator5Motor:
         start (queue_digital_out) reached the MCU late, a 'Timer too close'
         shutdown at every start (R9, docs/creator5/stepglue.md section 12).
         Every harmonic is sent, zeros too: an MCU kept over a RESTART still
-        has the terms last set."""
+        has the terms last set. The currents and the sense offset for the
+        same reason."""
+        if self.set_current_cmd is not None:
+            self.set_current_cmd.send(
+                [self.oid] + list(self._current_args(self.run_current,
+                                                     self.hold_current)))
+        if self.set_offset_cmd is not None and self.offset_cmd is not None:
+            if self.sense_offset is not None:
+                self.set_offset(self.sense_offset[0], self.sense_offset[1],
+                                False)
+            else:
+                # Learning, on from what the MCU has: one fixed by hand
+                # before the RESTART would stay fixed
+                now = self.offset_cmd.send([self.oid])
+                if now['learned_ms'] >= OFFSET_LEARNED_MS:
+                    self.set_offset(now['a_ma'], now['b_ma'], True)
         if self.ripple_cmd is None:
             return
         for knot, a in self.ripple_sends(clear=True):
@@ -1084,6 +1148,7 @@ class Creator5Motor:
 
     def _build_config(self):
         self._check_firmware()
+        self._check_cut()
         _, both_edges = self.stepper.get_pulse_duration()
         if not both_edges:
             raise self.printer.config_error(
@@ -1153,6 +1218,7 @@ class Creator5Motor:
             waiters[self.channel] = self
 
     def _handle_ready(self):
+        self._warn_old_cut()
         if self.query_cmd is None or self.mcu.is_fileoutput():
             return
         self.query_timer = self.reactor.register_timer(
@@ -1253,8 +1319,9 @@ class Creator5Motor:
         if run_current is not None or hold_current is not None:
             if run_current is None:
                 run_current = self.run_current
+            wanted = self.hold_wanted if hold_current is None else hold_current
             if hold_current is None:
-                hold_current = min(self.hold_current, run_current)
+                hold_current = self.hold_for(run_current, wanted)
             try:
                 self.check_currents(run_current, hold_current)
             except ValueError as e:
@@ -1269,12 +1336,18 @@ class Creator5Motor:
             if self.set_current_cmd is None:
                 raise gcmd.error("MOTOR_SET_CURRENT %s: the main board is"
                                  " not configured" % (self.stepper_name,))
+            if self.hold_for(run_current, hold_current) < hold_current:
+                hold_current = self.hold_for(run_current, hold_current)
+                gcmd.respond_info("%s: hold current limited to %.1f A by the"
+                                  " main board's older firmware"
+                                  % (self.stepper_name, hold_current))
             # Change it between moves, not during one
             self.printer.lookup_object('toolhead').wait_moves()
             self.set_current_cmd.send(
                 [self.oid] + list(self._current_args(run_current,
                                                      hold_current)))
             self.run_current, self.hold_current = run_current, hold_current
+            self.hold_wanted = wanted
         gcmd.respond_info("%s: run current %.3f A, hold current %.3f A"
                           " (limit %.2f A)"
                           % (self.stepper_name, self.run_current,

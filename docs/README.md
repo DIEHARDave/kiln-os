@@ -24,11 +24,16 @@ not yet in the public copy on GitHub.
 - [creator5/opencreator-and-kiln-os.md](creator5/opencreator-and-kiln-os.md): how Kiln OS on the Creator 5 differs from OpenCreator, and what it owes to it.
 - [borrowed.md](borrowed.md): every piece Kiln OS takes from zMod, Kalico and OpenCreator, with source, license and changes.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
+- [ifs-purge-tuning.md](ifs-purge-tuning.md): shorter purges and faster colour changes on the AD5X, and how to measure the values.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
 - [logs.md](logs.md): where the logs are and how to get more detail.
 - [network.md](network.md): Ethernet and Wi-Fi with NetworkManager, the files you edit, the old way and the safety net.
 - [memory.md](memory.md): 256 MiB and 512 MiB boards, and what Kiln OS changes at start-up for each.
 - [web-interface.md](web-interface.md): Fluidd or Mainsail on the printer's address, and how to switch.
+
+## Adding a printer
+
+- [multihead/README.md](multihead/README.md): printers with several heads (tool changers): the shared code, and adding one, with a starting point for the Snapmaker U1.
 
 ## Writing plugins
 
@@ -88,6 +93,7 @@ Each printer's hardware and stock behaviour has its own folder.
 - [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
 - [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
+- [creator5/tool-lock.md](creator5/tool-lock.md): the tool lock: half-seated tools no switch shows, the measurements, the second squeeze, when to calibrate again.
 - [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
 
 ## Internal notes

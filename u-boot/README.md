@@ -99,6 +99,7 @@ few small reads (below, "What a normal start does more").
 | `patches/0060` | Creator 5: the host controller takes the X2600 match and is forced into host mode (`hnp-srp-disable`); netconsole puts `ad5x.net=off\|no-eth\|no-dhcp\|on` (after `usb start` also `:usb=ok\|failed:hubs=N:devs=M`) on the kernel's command line and skips DHCP without an Ethernet device. Bench (2026-12-14): 6 USB devices, an RTL8153 adapter bound, DHCP and ping from the prompt. Open question: the first DHCP after power-on, netconsole's, got no answer within its 10 s (`Rx: failed to receive: -5`, a bulk read with nothing in it); every DHCP after that, back to back with `usb reset` too, was answered. Suspected: a freshly linked port not forwarding yet (switch side), not proven |
 | `patches/0061` | the board code split by printer, U-Boot's vendor/common way: `board/flashforge/common/` what Flashforge's X2600 printers share (the start, the boot rules, the stop key, the touch hold, netconsole, the rescue), with hooks in `board.h` a printer may fill (`ff_board_ethaddr`: the AD5X's usershare `/MAC`; `ff_board_net_up`, `ff_board_net_cmd`: the Creator 5's `usb start`); `board/flashforge/ad5x/` and `board/flashforge/creator5/` each printer's own. `TARGET_CREATOR5` and `creator5_defconfig`; both defconfigs include `configs/flashforge-x2600.config`, both `.env` files `include/env/flashforge/x2600.env`, both device trees `flashforge-x2600.dtsi` (`creator5.dts` no longer includes `ad5x.dts`). `u-boot/creator5.config` is gone: `build.sh` builds `BOARD_defconfig`. The AD5X's device tree and environment are the same, the SPL is the same for both printers; the Creator 5 drops the AD5X's MAC driver (its MAC has no PHY) |
 | `patches/0062` | `disk: part_efi`: a primary GPT written for a larger eMMC (`last_usable_lba`, `alternate_lba` past the device) is read when `first_usable_lba` is on the device and every used entry starts at or after it and ends by the last LBA: `last_usable_lba` limited to the last LBA in memory, one warning ("GPT header written for a larger disk ..."). Only on `find_valid_gpt()`'s read of the primary header: `gpt verify`, `gpt repair` and the write paths stay strict, nothing is written. As the kernels' 6.6 0023 / 7.3 0092 (issue #68: an ST74IH board, 14942208 sectors, header 15065087); `ad5x-bootloader-install` looks for that warning text in the image it installs |
+| `patches/0063` | the rescue build (`CONFIG_AD5X_USB_RESCUE`, off by default; `build.sh` makes `spl-usb2.bin` and `u-boot-usb2.bin` with it): the pair a PC sends over USB, never installed. U-Boot proper runs `ums 0 mmc 0:0` (the whole eMMC, no partition lookup) instead of `ums 0 mmc 0`, which ends in "Invalid partition 1" with a good protective MBR and both GPT copies bad. The SPL prints what stopped the eMMC's setup and tries once more from the controller's reset and CMD0; CMD1 at most 2.5 s a try, so that the watchdog doesn't come first (`USB-BOOT.md`, "When no disk appears"). Without the option the code is the same after the preprocessor (`test_spl_emmc.py`) and the installed images are the same bytes, so the build date stays (`epoch.sh`, "Boot-loader: unchanged") |
 | `USB-BOOT.md` | starting the SPL from the boot ROM over J28 (phase 4): wiring, soft entry and K4, the cold-start test; the eMMC as a USB disk (`run-uboot`) |
 | `build.sh` | fetch v2026.10 (sha256-pinned), patch, build, check; `--container` for the laptop |
 | `Containerfile` | the builder's pinned Debian base + Debian's `gcc-mipsel-linux-gnu` |
@@ -107,6 +108,7 @@ few small reads (below, "What a normal start does more").
 | `tools/spl_stack.py` | worst-case SPL stack from GCC's call graph (`--nm` for merged functions) |
 | `../tools/ad5x_netconsole.py` | PC: U-Boot's netconsole, any OS with Python 3 (UDP 6666; Ctrl-C sends the stop key) |
 | `tools/bootlogic_cli.c` | host driver for the boot rules (tests) |
+| `tools/spl_emmc_cli.c` | host driver for the SPL's eMMC setup: a simulated MSC0 (`test_spl_emmc.py`) |
 | `tools/spl_uimage_cli.c` | host driver for the SPL's uImage loader, cut out of `spl.c` (`test_spl_uimage.py`) |
 | `tools/ad5x_start_cli.c` | host driver for the start-up tries, the stop key, the touch hold and the chip variant decision (`test_ad5x_start.py`, `test_touchhold.py`) |
 | `tools/test_touchhold.py` | the touch hold and its boot rule on the laptop, with the GT911 patterns measured on the Creator 5 (`USRC=` a patched tree) |
@@ -143,6 +145,8 @@ Output in `$WORK/out/dist` (`WORK` default `~/workspace/u-boot-ad5x-build`):
 `u-boot-kernel-slot.img` (the same as a Linux uImage, load = entry
 0x80100000, for a kernel slot), `spl-mmc.img` (boot ROM image),
 `spl-usb.bin` (the same with the USB tag, for `tools/ad5x_usbboot.py`),
+`spl-usb2.bin` and `u-boot-usb2.bin` (the rescue pair, a build of its own
+with `CONFIG_AD5X_USB_RESCUE`, for `ad5x_usbboot.py run-uboot`),
 `spl-chainload.bin` (chainload tests only), the SPL's map and `nm`,
 `report.txt`, `SHA256SUMS`; with a dump also `first-mib.img` (a file:
 nothing here writes a device), `first-mib-plan.json` (what an installer
@@ -151,7 +155,12 @@ may write for it, below) and `first-mib-uboot.img` (`first-mib.img` with
 below, "U-Boot proper at 0xA400"). `SOURCE_DATE_EPOCH` comes from `epoch.sh`: the
 last commit to what goes into the binaries (patches, `build.sh`, the tools
 it runs, `Containerfile`; not the READMEs), at least rc6's date, so a build
-is reproducible and a docs edit offers no boot loader update.
+is reproducible and a docs edit offers no boot loader update. A change to
+the rescue pair only doesn't either: check that `spl-mmc.img` and
+`u-boot-emmc.img` are the same bytes before and after (same
+`SOURCE_DATE_EPOCH`) and put the line `Boot-loader: unchanged` in the
+commit message. The pair's banners say `2026.10-usb-rescue`, with the
+installed build's date.
 
 The build fails when: the SPL image exceeds what the boot ROM loads (48
 blocks, 24 KiB); code/data/BSS leave the SRAM window or reach the stack
@@ -184,6 +193,7 @@ Results 2026-11-15 (Debian gcc 14.2.0, laptop container, patches
 | with 0034-0048, then 0049-0050 (2026-11-17, #68, PR #81) | 0034-0048: SPL 16,072 bytes (0x80001800-0x800056C8), 36 blocks with the header; BSS 1,040 bytes to 0x80005AE0; 3,360 bytes free in the window; worst-case stack 584 bytes of 2,048; U-Boot proper 461,444 bytes. With 0049-0050: SPL 16,184 bytes (0x80001800-0x80005738; +112, the pad check and its log line), still 36 blocks; BSS 1,040 bytes, 0x80005740-0x80005B50; 3,248 bytes free in the window; worst-case stack 584 bytes (the same path); spl-usb.bin and spl-usb2.bin 18,432 bytes; chainload-test SPL 12,480 bytes; U-Boot proper 462,948 bytes (+1,504: ADMA2 and `board_early_init_r`), uImage 463,012 (sectors 82-986); first-MiB check and write plan pass for both dumps, with U-Boot at 0xA400 too |
 | with 0051 (2026-11-18) | SPL 16,008 bytes (0x80001800-0x80005688; -176, the TRIM1 read and its two log lines), still 36 blocks; BSS 1,040 bytes, 0x80005690-0x80005AA0; 3,424 bytes free in the window; worst-case stack 584 bytes; spl-usb.bin and spl-usb2.bin 18,432 bytes; chainload-test SPL and U-Boot proper unchanged (byte for byte); first-MiB check passes for the bench dump with alexshev86's as the other |
 | with 0052 (2026-11-19, #83) | SPL, chainload-test SPL, spl-usb.bin and spl-usb2.bin unchanged (byte for byte; 16,008 bytes, 36 blocks: the formatters are only in U-Boot proper's image); U-Boot proper 463,612 bytes (+664), uImage 463,676 of 1,006,080 (sectors 82-987) |
+| with 0063 (2026-12-28, #68) | `spl-mmc.img`, `u-boot-emmc.img`, `spl-usb.bin` and `spl-chainload.bin` the same bytes as with 0062, AD5X and Creator 5. The rescue SPL: 16,968 bytes (0x80001800-0x80005A48), 38 blocks; BSS 1,056 bytes to 0x80005E70; 2,448 bytes free in the window; worst-case stack 584 bytes; `spl-usb2.bin` 19,456 bytes; `u-boot-usb2.bin` 466,187 bytes |
 | first MiB | both stock dumps: candidate passes the check (only the SPL range and the length fields differ; the SPL is `spl-mmc.img`'s; DDR table and clocks as the unit's stock SPL); the write plan gives the same first MiB |
 
 jolting's SPL, for comparison: 22,400 bytes of code with BSS at

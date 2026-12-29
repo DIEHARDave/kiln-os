@@ -14,6 +14,10 @@
 #   [creator5_temp_guard]
 #   #mcus: eheaterboard   # the [mcu] names to guard, comma separated
 #   #count: 4             # readings in a row outside the range, 1 to 10
+#   #sensor_in_nozzle: False # the thermistor is part of the nozzle, which
+#                         # pulls out: a hotend without a reading most
+#                         # likely has no nozzle, and Klipper's shutdown
+#                         # message says so first, whichever check saw it
 #
 # A board whose firmware does check (Kiln's) needs no entry; guarding it as
 # well does no harm. Readings come every 0.3 s, as on the board.
@@ -31,12 +35,19 @@ TRIP_MSG = ("%s: %.1f C outside %.1f..%.1f C (%d readings, host range check"
             " for board '%s')")
 
 
+NOZZLE_MSG = ("%s: no temperature reading. Its nozzle is most likely missing"
+              " or not pushed in all the way (the sensor is part of the"
+              " nozzle). Switch the printer off, let the nozzle cool, push it"
+              " in until it sits, then switch on again.")
+
+
 class Guarded:
     """One heater or temperature_sensor: wraps its sensor's callback."""
     def __init__(self, guard, name, obj, mcu_name):
         self.guard, self.name, self.obj = guard, name, obj
         self.mcu_name = mcu_name
         self.outside = 0
+        self.last = None
         self.tripped = False
         sensor = obj.sensor
         self.callback = sensor.temperature_callback
@@ -46,6 +57,7 @@ class Guarded:
         # Klipper calls this from its serial thread: no reactor calls here
         # except invoke_async_shutdown
         self.callback(read_time, temp)
+        self.last = temp
         lo, hi = self.obj.min_temp, self.obj.max_temp
         if lo <= temp <= hi:
             self.outside = 0
@@ -65,8 +77,13 @@ class Creator5TempGuard:
         if not self.mcu_names:
             raise config.error("creator5_temp_guard: mcus is empty")
         self.count = config.getint('count', 4, minval=1, maxval=10)
+        self.sensor_in_nozzle = config.getboolean('sensor_in_nozzle', False)
         self.guarded = []
         self.last_trip = ''
+        # after Klipper's own explanation of a board's shutdown
+        self.printer.load_object(config, 'error_mcu')
+        self.printer.register_event_handler("klippy:analyze_shutdown",
+                                            self._handle_analyze)
         self.printer.register_event_handler("klippy:connect",
                                             self._handle_connect)
 
@@ -99,6 +116,18 @@ class Creator5TempGuard:
                 self.guarded.append(Guarded(self, name, obj, mcu_name))
         logging.info("creator5_temp_guard: checking %s",
                      ", ".join(g.name for g in self.guarded) or "nothing")
+
+    def _handle_analyze(self, msg, details):
+        if not self.sensor_in_nozzle:
+            return
+        # An open thermistor reads far below anything a room has
+        off = [g.name for g in self.guarded if g.name.startswith('extruder')
+               and g.last is not None and g.last < g.obj.min_temp]
+        if off:
+            tools = ", ".join("T%d" % (int(n[8:] or 0),) for n in off)
+            now = self.printer.get_state_message()[0]
+            self.printer.update_error_msg(
+                now, "%s\n\n%s" % (NOZZLE_MSG % (tools,), now))
 
     def trip(self, msg):
         self.last_trip = msg

@@ -127,7 +127,8 @@ purge less, measure what your printer needs once:
 `IFS_PURGE_TEST FROM=<dark slot> TO=<light slot>` prints a row of dots on
 the bed front, and `IFS_PURGE_RESULT DOT=<first clean dot>` saves it
 (`docs/deviations-from-stock.md`, "Colour-change purge length"); every
-colour change then purges once, the push plus that length.
+colour change then purges once, the push plus that length. Or let the two
+colours decide the length: `purge_by_color` (`docs/ifs-purge-tuning.md`).
 
 With the prime tower on, the start G-code above sets purge mode 0: the
 printer only primes the nozzle at the box (12 mm), and OrcaSlicer's tower
@@ -258,10 +259,29 @@ G-code by matching each tool's material and colour against the slots.
 
 To print with whatever is loaded, without a plugin: `IFS_MAP_MODE MODE=loaded`
 (saved; it applies at each print start). Each tool then goes to the loaded slot
-with the same material and the nearest colour, read from the file's
+with the same material and the nearest color, read from the file's
 `; filament_type` and `; filament_colour` lines when it starts, so an older
 file that maps to the wrong slot is corrected too. Without those lines, tools
 use the loaded slots in slot order; with only slot 2 loaded, every tool uses it.
+
+"Nearest" is how different two colors look (distance in the Oklab color space, a
+wrong hue counting 1.5 times a wrong lightness), not the difference of their RGB
+numbers. Different filaments the file prints
+with get a slot each, as long as every one of them stays about as close to its
+color as with its nearest slot (at most 0.02 further, a barely visible
+difference in lightness, less in hue). If that isn't possible, each takes its nearest slot, two may share
+one, and the console says so a second after the start. Examples, all PLA:
+
+| The file's colors | Loaded | Slots |
+|---|---|---|
+| pale magenta `#FF80FF`, yellow, light cyan `#89DCF8`, white | magenta, yellow, cyan, white | 1, 2, 3, 4 |
+| white, very light gray `#F5F5F5` | white, blue | 1, 1 (blue would be wrong) |
+| two grays, `#F5F5F5` and `#F6F6F6` | `#F0F0F0`, `#F8F8F8` | 1, 2 |
+
+If no loaded color is close, a tool still gets the nearest one: with only black
+and bright green loaded, red prints black. Load the color, or say which slot to
+use with `IFS_MAP_TOOL`.
+
 An `IFS_MAP_TOOL` line in the file still wins, so a file exported by the
 kiln-orca plugin keeps the map the plugin wrote.
 `IFS_MAP_MODE MODE=fixed` goes back to T0-T3 -> slots 1-4. An explicit

@@ -1,0 +1,261 @@
+From 0ba5c0c858224dc5dd4cc58a8b0863f28a8b9562 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:12:52 -0500
+Subject: [PATCH] flashforge: X2600: a rescue build of the SPL and U-Boot over
+ USB
+
+The SPL and U-Boot proper a PC sends over USB (ad5x_usbboot.py
+run-uboot) were the installed boot loader's own. On a Flashforge AD5X
+with a damaged partition table and an eMMC that didn't answer the SPL
+they gave neither a USB disk nor a reason.
+
+CONFIG_AD5X_USB_RESCUE, off by default, builds the pair for that start:
+
+- U-Boot proper runs "ums 0 mmc 0:0" instead of "ums 0 mmc 0". Without
+  a ":" ums looks up partition 1 as soon as a partition table type is
+  detected; a good protective MBR with both GPT copies bad then ends in
+  "Invalid partition 1", and no disk is offered. "0:0" is the whole
+  device without a lookup.
+- The SPL prints what stopped the eMMC's setup: the command, the error,
+  the OCR, the controller's interrupt status and present state with the
+  CMD and DAT levels, and MSC0CDR. It then tries once more from the
+  controller's reset and CMD0. CMD1 is given 2.5 s a try, so a controller
+  that never answers is reported before the watchdog resets the board.
+
+Without the option the SPL and U-Boot proper are byte for byte the same
+as before.
+
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ arch/mips/mach-jz47xx/x2600/spl_emmc.c | 101 +++++++++++++++++++++++++
+ board/flashforge/common/Kconfig        |  10 +++
+ board/flashforge/common/board.c        |  15 +++-
+ 3 files changed, 125 insertions(+), 1 deletion(-)
+
+diff --git a/arch/mips/mach-jz47xx/x2600/spl_emmc.c b/arch/mips/mach-jz47xx/x2600/spl_emmc.c
+index 793c7440..a22198d9 100644
+--- a/arch/mips/mach-jz47xx/x2600/spl_emmc.c
++++ b/arch/mips/mach-jz47xx/x2600/spl_emmc.c
+@@ -27,6 +27,7 @@
+ #include <linux/errno.h>
+ #include <linux/types.h>
+ #include <stdio.h>
++#include <time.h>
+ #include <mach/x2600.h>
+ #include "spl.h"
+ 
+@@ -52,6 +53,8 @@
+ #define SD_PRESENT_STATE	0x24
+ #define  PS_CMD_INHIBIT		BIT(0)
+ #define  PS_DAT_INHIBIT		BIT(1)
++#define  PS_DAT_LEVEL(ps)	((ps) >> 20 & 0xf)	/* DAT3-DAT0 */
++#define  PS_CMD_LEVEL(ps)	((ps) >> 24 & 1)
+ #define SD_HOST_CONTROL		0x28	/* 8 bit */
+ #define  HC_4BIT		BIT(1)
+ #define SD_CLOCK_CONTROL	0x2c	/* 16 bit */
+@@ -68,6 +71,7 @@
+ #define  INT_XFER_DONE		BIT(1)
+ #define  INT_BUF_RD		BIT(5)
+ #define  INT_ERROR		BIT(15)
++#define  INT_CMD_TIMEOUT	BIT(16)	/* error status: no response */
+ #define  INT_DATA_CRC		BIT(21)	/* error status: data CRC */
+ #define SD_INT_ENABLE		0x34
+ #define SD_SIGNAL_ENABLE	0x38
+@@ -107,6 +111,26 @@ static bool emmc_slow_ok;	/* a read worked that way (logged) */
+ /* SD_INT_STATUS and SD_PRESENT_STATE when a command or read failed */
+ static u32 emmc_bad_st, emmc_bad_ps;
+ 
++/*
++ * The rescue build only, for emmc_report(): the last command and its result,
++ * and the last OCR the card sent. By the preprocessor, not IS_ENABLED():
++ * dead branches still move GCC's code around, and the installed SPL must
++ * stay the same bytes.
++ */
++#ifdef CONFIG_AD5X_USB_RESCUE
++#define EMMC_NO_CMD		0xff	/* the controller's reset, no command */
++#define EMMC_TRY_US		2500000	/* CMD1 at most this long, a try */
++static u32 emmc_last_cmd, emmc_last_ocr, emmc_try_t0;
++static int emmc_last_ret;
++#define EMMC_LAST_CMD(cmd)	(emmc_last_cmd = (cmd))
++#define EMMC_LAST_RET(ret)	(emmc_last_ret = (ret))
++#define EMMC_LAST_OCR(ocr)	(emmc_last_ocr = (ocr))
++#else
++#define EMMC_LAST_CMD(cmd)
++#define EMMC_LAST_RET(ret)
++#define EMMC_LAST_OCR(ocr)
++#endif
++
+ /*
+  * 0 when (register & mask) == want within usec. 8- and 16-bit registers
+  * are read through their aligned 32-bit word.
+@@ -185,6 +209,8 @@ static int emmc_cmd(u32 idx, u32 arg, u32 flags, u32 *resp)
+ {
+ 	u32 inhibit = PS_CMD_INHIBIT, st;
+ 
++	EMMC_LAST_CMD(idx);
++	EMMC_LAST_RET(-EBUSY);
+ 	if ((flags & CMD_DATA) || (flags & 3) == CMD_RESP_BUSY)
+ 		inhibit |= PS_DAT_INHIBIT;
+ 	if (wait_reg(SD_PRESENT_STATE, inhibit, 0, 100000)) {
+@@ -210,8 +236,10 @@ static int emmc_cmd(u32 idx, u32 arg, u32 flags, u32 *resp)
+ 			goto err;
+ 		writel(INT_XFER_DONE, MSC0 + SD_INT_STATUS);
+ 	}
++	EMMC_LAST_RET(0);
+ 	return 0;
+ err:
++	EMMC_LAST_RET(st ? -EIO : -ETIMEDOUT);
+ 	emmc_note();
+ 	emmc_reset(RESET_CMD | RESET_DATA);
+ 	return st ? -EIO : -ETIMEDOUT;
+@@ -287,8 +315,18 @@ static int emmc_start(bool slow)
+ 	for (t = 0; t < 2000; t++) {
+ 		if (!emmc_cmd(1, EMMC_OCR, R3, &ocr) && (ocr & OCR_BUSY))
+ 			break;
++#ifdef CONFIG_AD5X_USB_RESCUE
++		/*
++		 * A controller that never answers takes 100 ms a command:
++		 * minutes here, and the watchdog would reset the board
++		 * before it said a word.
++		 */
++		if ((u32)get_ticks() - emmc_try_t0 > EMMC_TRY_US * 24)
++			break;
++#endif
+ 		udelay(1000);
+ 	}
++	EMMC_LAST_OCR(ocr);
+ 	if (!(ocr & OCR_BUSY))
+ 		return -ETIMEDOUT;
+ 	emmc_sector_mode = !!(ocr & OCR_HCS);
+@@ -313,6 +351,65 @@ static int emmc_start(bool slow)
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_AD5X_USB_RESCUE
++/*
++ * Which step the setup stopped at, and what the controller and the lines
++ * said then. "still busy": the command itself was answered, but the card
++ * never got ready (CMD1: bit 31 of the OCR; CMD13: its programming state).
++ */
++static void emmc_report(void)
++{
++	const char *why;
++
++	if (!emmc_last_ret || emmc_last_cmd == EMMC_NO_CMD)
++		emmc_note();
++	if (!emmc_last_ret)
++		why = "still busy";
++	else if (emmc_last_ret == -EBUSY)
++		why = "not sent, lines busy";
++	else if (emmc_last_ret == -ETIMEDOUT)
++		why = "controller silent";
++	else
++		why = emmc_bad_st & INT_CMD_TIMEOUT ? "no answer" : "bad answer";
++	if (emmc_last_cmd == EMMC_NO_CMD)
++		puts("SPL: eMMC: controller reset");
++	else
++		printf("SPL: eMMC: CMD%u", emmc_last_cmd);
++	printf(" failed: %s (%d); OCR 0x%x, status 0x%x, present 0x%x "
++	       "(CMD %u, DAT 0x%x), MSC0CDR 0x%x\n", why, emmc_last_ret,
++	       emmc_last_ocr, emmc_bad_st, emmc_bad_ps,
++	       PS_CMD_LEVEL(emmc_bad_ps), PS_DAT_LEVEL(emmc_bad_ps),
++	       readl(CPM_MSC0CDR));
++}
++
++static int emmc_try(void)
++{
++	int ret;
++
++	x2600_wdt_start(AD5X_SPL_WDT_MS);
++	emmc_last_cmd = EMMC_NO_CMD;
++	emmc_last_ret = -ETIMEDOUT;
++	emmc_last_ocr = 0;
++	emmc_try_t0 = (u32)get_ticks();
++	ret = emmc_start(false);
++	if (ret)
++		emmc_report();
++	return ret;
++}
++
++/* say what failed, and once more from the controller's reset and CMD0 */
++static int emmc_start_rescue(void)
++{
++	if (!emmc_try())
++		return 0;
++	puts("SPL: eMMC: once more, from the controller's reset and CMD0\n");
++	if (emmc_try())
++		return -EIO;
++	puts("SPL: eMMC: up at the second try\n");
++	return 0;
++}
++#endif
++
+ /*
+  * @usb: the SPL came over USB, so the boot ROM never set the eMMC up and
+  * MSC0CDR holds what the hardware starts with, not the ROM's phase. It
+@@ -352,6 +449,10 @@ int ad5x_emmc_init(bool usb)
+ 		printf("SPL: eMMC over USB: MSC0CDR 0x%x, now 0x%x: RX phase 3, "
+ 		       "tuning off\n", was, readl(CPM_MSC0CDR));
+ 	}
++#ifdef CONFIG_AD5X_USB_RESCUE
++	if (usb)
++		return emmc_start_rescue();
++#endif
+ 	return emmc_start(false);
+ }
+ 
+diff --git a/board/flashforge/common/Kconfig b/board/flashforge/common/Kconfig
+index c6c700f5..5e08e6b1 100644
+--- a/board/flashforge/common/Kconfig
++++ b/board/flashforge/common/Kconfig
+@@ -15,4 +15,14 @@ config AD5X_SPL_CHAINLOAD
+ 	  out. Such an SPL can't start from the boot ROM; the image tools in
+ 	  Kiln's u-boot/ refuse to make a boot ROM image from it.
+ 
++config AD5X_USB_RESCUE
++	bool "SPL and U-Boot proper for the start over USB only (rescue)"
++	help
++	  Build the two files a PC sends over USB to a board that doesn't
++	  start (ad5x_usbboot.py run-uboot: the SPL as stage 1, U-Boot proper
++	  as stage 2). The SPL says why the eMMC didn't come up and tries it
++	  once more; U-Boot proper offers the whole eMMC as a USB disk without
++	  reading its partition table. Never for the eMMC: the installed boot
++	  loader is built without this and stays as it is.
++
+ endif
+diff --git a/board/flashforge/common/board.c b/board/flashforge/common/board.c
+index 00ecb9c3..17b703fb 100644
+--- a/board/flashforge/common/board.c
++++ b/board/flashforge/common/board.c
+@@ -610,6 +610,19 @@ static int ad5x_rescue(void)
+ 	return 1;
+ }
+ 
++/*
++ * "0:0", the whole device: with a plain "0" ums looks for partition 1 first
++ * and offers nothing when the MBR is good and both GPT copies are bad, the
++ * very board to rescue. Only in the rescue build, the one a PC sends: the
++ * installed U-Boot never runs this, and its bytes (so its build date, which
++ * printers compare) stay as they are.
++ */
++#ifdef CONFIG_AD5X_USB_RESCUE
++#define AD5X_UMS_CMD	"ums 0 mmc 0:0"
++#else
++#define AD5X_UMS_CMD	"ums 0 mmc 0"
++#endif
++
+ int board_late_init(void)
+ {
+ 	/*
+@@ -625,7 +638,7 @@ int board_late_init(void)
+ 		       "Ctrl-C stops it\n");
+ 		env_set_default(NULL, 0);
+ 		ad5x_ethaddr();
+-		env_set("bootcmd", "ums 0 mmc 0");
++		env_set("bootcmd", AD5X_UMS_CMD);
+ 		env_set("bootdelay", "0");
+ 		return 0;
+ 	}
+-- 
+2.56.1
+

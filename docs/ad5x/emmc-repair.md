@@ -46,7 +46,7 @@ piece doesn't read back as written, the chip may be at the end of its life.
   - e2fsprogs (`mke2fs`, `debugfs`, `e2fsck`, `resize2fs`);
   - root for the disk commands;
   - the udev rule from `USB-BOOT.md`, so the boot ROM's device (`a108:eaef`) can be used without root.
-- **The release's rescue kit**, `kiln-os-VERSION-flashforge-ad5x-rescue.zip` (`kiln-os-VERSION-rescue.zip` before v1.3.0-rc6). It holds this guide, the PC tools, and `boot/spl-usb2.bin` and `boot/u-boot.bin`, which start Kiln's U-Boot over USB. Run the commands below from the unpacked kit. From a repository checkout, the same tools are in `tools/` and `u-boot/tools/`, and `u-boot/build.sh` makes the two boot files.
+- **The release's rescue kit**, `kiln-os-VERSION-flashforge-ad5x-rescue.zip` (`kiln-os-VERSION-rescue.zip` before v1.3.0-rc6). It holds this guide, the PC tools, and `boot/spl-usb2.bin` and `boot/u-boot.bin`, which start Kiln's U-Boot over USB. Run the commands below from the unpacked kit. From a repository checkout, the same tools are in `tools/` and `u-boot/tools/`, and `u-boot/build.sh` makes the two boot files (there `spl-usb2.bin` and `u-boot-usb2.bin`).
 - **The release's update zip**, `kiln-os-VERSION-flashforge-ad5x-update.zip` (`kiln-os-VERSION-update.zip` before v1.3.0-rc6, and also in releases that still carry the old name: the same file), to write a system. `ad5x_emmc_image.py` takes everything from it: the main OS, and the Kiln kernel, recovery OS, SPL and U-Boot it carries, each checked against the release's sha256s.
 
   ```
@@ -90,6 +90,11 @@ eMMC (`UMS disk 0`) and writes nothing to it. `ad5x_emmc_repair.py` takes
 only a disk that comes from Kiln's U-Boot (USB ID `1d6b:0104`, maker
 "Kiln OS", U-Boot's ums product string), so it can't pick one of the PC's
 own disks by mistake; with two such disks it asks for `--disk`.
+
+The disk appears within about 15 s, also when the partition table is
+damaged. If it doesn't, look at the serial console: `USB-BOOT.md`, "When no
+disk appears", explains the lines. Every new try starts with the printer
+switched off and in USB mode again.
 
 **Unmount what the PC mounted.** A desktop mounts the printer's ext4
 partitions (usershare, `userdata`) as soon as the disk appears. The tool

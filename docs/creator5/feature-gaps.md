@@ -40,7 +40,7 @@ backs them (vendor material is treated as untrusted data).
 | Extruder TMC2209 over UART (current, StallGuard readout) | Set up by the toolhead firmware, not the config | Addressable TMC2209, current on the fly (OC `docs/cfw/different/index.md`) | **partly**: set up with Kiln's toolhead firmware (`probe-kiln.cfg`: 16 microsteps, 0.70 A; Klipper's `SET_TMC_CURRENT` works); no StallGuard readout yet | S | StallGuard is needed for the flow test (§3) |
 | Silent / quiet mode | `MUTE_MODE_ENABLE/DISABLE` macros (stock `printer.macro.cfg`); a 50 % speed silent mode (vendor claim, [Notebookcheck review](https://www.notebookcheck.net/Four-print-heads-less-waste-Creator-5-Pro-tested.1364964.0.html)) | `quiet_mode` switch (beeps off) (OC `docs/reference/printer-features/other-features.md`) | **missing** (M220 works by hand) | S | Print start/end macros (§9) |
 | Input shaper | Factory calibrated, in `SAVE_CONFIG` | `CALIBRATE_INPUT_SHAPER_GRAPH` draws graphs on the printer (OC `docs/cfw/cfwfeatures.md`) | **partial**: LIS2DW and `[resonance_tester]` configured; stock's shaper imported but inactive (measured under stock's motor control) ([klipper.md](klipper.md) "Stock calibration") | S | Run `SHAPER_CALIBRATE` once speeds are raised; graphs are a nice-to-have |
-| Board and PSU fans by temperature/load | Full speed while busy (OC's description) | `c5_board_fans` ramps by MCU temperature and load (OC `sensors-and-safety.md`) | **partial**: mainline `controller_fan` on steppers/heaters (`creator5.cfg`), its speed a setting (50-100 %, `[kiln_board_fan]`) | S | MCU temperature (§5) |
+| Board and PSU fans by temperature/load | Full speed while busy (OC's description) | `c5_board_fans` ramps by MCU temperature and load (OC `sensors-and-safety.md`) | **have**, not yet tried on a hot board: mainline `controller_fan`s (`creator5.cfg`), a setting for each (`[kiln_board_fan]`); the power supply's follows the load, the board's the main board's temperature | - | - |
 
 ## 2. Tool changer
 
@@ -170,7 +170,7 @@ backs them (vendor material is treated as untrusted data).
 
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
-| MCU temperatures | ? | main board and toolhead (OC `sensors-and-safety.md`) | **partial**: the main board's works with host patch 0012 on Kiln's firmware but is not in `creator5.cfg`; the toolhead's reads full scale on stock ([klipper.md](klipper.md) "The main board limits") | S | Add the section; toolhead on Kiln firmware |
+| MCU temperatures | ? | main board and toolhead (OC `sensors-and-safety.md`) | **partial**: the main board's works with host patch 0012 on Kiln's firmware (`[temperature_sensor mainboard]`); the toolhead's reads full scale on stock ([klipper.md](klipper.md) "The main board limits") | S | Toolhead on Kiln firmware |
 | Main board watchdog and fault shutdown | none, per published analysis ([klipper.md](klipper.md) "The main board limits") | yes (per [opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)) | **partial**: Kiln's own main board firmware; host reset guard for stock's ([mainboard-firmware.md](mainboard-firmware.md) "Stage S", §6) | M | Bench the fault paths on the unit |
 | Core Klipper changes (late timers, `probing_move` 9999) | — | yes | **excluded by design** ([klipper.md](klipper.md) "Deliberately not copied") | — | |
 | Games (DOOM, Sonic) | — | extras (OC `docs/extras/games.md`) | not planned | — | |

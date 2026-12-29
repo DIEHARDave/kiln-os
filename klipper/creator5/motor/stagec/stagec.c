@@ -1042,7 +1042,7 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     float vmax = VFF_SHARE * c->s.vlimit;
     if ((c->ke + c->pp * c->l * i_ol) * aw > vmax) {
         float fit = (vmax / aw - c->ke) / (c->pp * c->l);
-        i_ol = fit > in->hold ? fit : in->hold;
+        i_ol = fit > in->cut_min ? fit : in->cut_min;
         if (al < 1.0f)
             ev |= STAGEC_EV_SATURATED;
     }
@@ -1178,6 +1178,11 @@ STEPGLUE_RAM int stagec_run(uint8_t ch, const struct stagec_in *in)
     c->prev_ia = in->ia;
     c->prev_ib = in->ib;
     return ev;
+}
+
+STEPGLUE_RAM int stagec_closed(uint8_t ch)
+{
+    return sc[ch].alpha >= 1.0f;
 }
 
 int stagec_voltage(uint8_t ch, float *ua, float *ub)

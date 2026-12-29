@@ -43,8 +43,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | `tools/test_creator5_mainboard_guard.py` | Its test (Python 3 only, stand-in printer and reset command) |
 | [`klipper/creator5/extras/creator5_restart_check.py`](../../klipper/creator5/extras/creator5_restart_check.py) | Shuts Klipper down when a board answers that it is no longer configured: asks each board `get_config` every 2 s while ready. Klipper checks only at connect, and missed a main board NRST reset once ([mainboard-firmware.md](mainboard-firmware.md), "Stage A status") |
 | `tools/test_creator5_restart_check.py` | Its test (stand-in printer, reactor and boards) |
-| [`klipper/creator5/extras/creator5_temp_guard.py`](../../klipper/creator5/extras/creator5_temp_guard.py) | The host checks min_temp..max_temp for the heaters and sensors on the heater board, whose stock firmware doesn't, and shuts down after four readings in a row outside it ([Heater, toolhead board firmware](#open-questions)) |
-| `tools/test_creator5_temp_guard.py` | Its test (stand-in printer, heaters, sensors and boards) |
+| [`klipper/creator5/extras/creator5_temp_guard.py`](../../klipper/creator5/extras/creator5_temp_guard.py) | The host checks min_temp..max_temp for the heaters and sensors on the heater board, whose stock firmware doesn't, and shuts down after four readings in a row outside it; with `sensor_in_nozzle` (on here: the thermistor is part of the nozzle) a shutdown while a hotend has no reading says first that its nozzle is most likely out ([Heater, toolhead board firmware](#open-questions)) |
+| `tools/test_creator5_temp_guard.py`, `tools/test_creator5_temp_guard_nozzle.py` | Its tests (stand-in printer, heaters, sensors and boards) |
 | [`klipper/creator5/extras/purge_box.py`](../../klipper/creator5/extras/purge_box.py) | The purge spot: a factory position plus an offset saved in `variables.cfg`, `TRASH_OFFSET` as on the AD5X ([Purge location](#purge-location)) |
 | `tools/test_purge_box.py` | Its test (stand-in printer, save_variables and toolhead) |
 | [`klipper/creator5/extras/kiln_travel.py`](../../klipper/creator5/extras/kiln_travel.py), [`klipper/creator5/extras/kiln_board_fan.py`](../../klipper/creator5/extras/kiln_board_fan.py) | The travel speed and the main board fan's speed, saved in `variables.cfg`: `SET_TRAVEL_SPEED`, `SET_BOARD_FAN` ([Settings](#settings)) |
@@ -57,8 +57,8 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 | [`klipper/creator5/extras/creator5_rise_trigger.py`](../../klipper/creator5/extras/creator5_rise_trigger.py) | The touch trigger shared by the pin probe and the bowl: an LC sensor on Kiln's frequency counter, `trigger_analog` armed at the rest frequency plus `trigger_delta` (or either way: plus or minus) before each touch, a held sensor refused ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/extras/creator5_pin_probe.py`](../../klipper/creator5/extras/creator5_pin_probe.py) | The probe pin on Kiln's toolhead firmware as Klipper's `probe` on `creator5_rise_trigger`; refuses every probing move unless the carriage reads empty ([below](#the-probe-and-the-toolhead-firmware)) |
 | `tools/test_creator5_pin_probe.py` | Its test (Python 3 only, stand-ins for Klipper's probe helpers, trigger_analog and the counter) |
-| [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the `toolchanger` objects, `SELECT_TOOL`, `UNSELECT_TOOL` ([Tool change](#tool-change)) |
-| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE`, `_QUERY`, `_CLEAR` ([Tool alignment](#tool-alignment)) |
+| [`klipper/creator5/extras/creator5_toolchange.py`](../../klipper/creator5/extras/creator5_toolchange.py) | Our tool change: the docks, the grip motor, `TOOL_RECOVER`; `SELECT_TOOL`, `UNSELECT_TOOL`, the checks and the `toolchanger` objects are shared (`kiln_multihead_change.py`, [multihead](../multihead/README.md)) ([Tool change](#tool-change)) |
+| [`klipper/creator5/extras/creator5_tool_align.py`](../../klipper/creator5/extras/creator5_tool_align.py) | Tool alignment on the bowl: `TOOL_ALIGN_MEASURE`, `_RESULTS`, `_SAVE`, `_QUERY`, `_CLEAR`; the sequence, the circle and the saving are shared (`kiln_multihead_align.py`) ([Tool alignment](#tool-alignment)) |
 | `tools/test_creator5_toolchange.py` | Its test (Python 3 only, stand-in printer; nothing moves) |
 | [`klipper/creator5/extras/creator5_nozzle_floor.py`](../../klipper/creator5/extras/creator5_nozzle_floor.py) | The Z floor with a tool on the carriage, `NOZZLE_FLOOR` ([Main board firmware](#main-board-firmware), "The floor with a tool on") |
 | `tools/test_creator5_nozzle_floor.py` | Its test (Python 3 only, stand-in printer) |
@@ -136,12 +136,12 @@ an ordinary shutdown. While the main board runs stock firmware the config theref
 - Stock's raw ADC readings dressed as thermistors (`extruder_servo_value`,
   `adc_current_value`, `motor_value`) are left out on every board: they are not
   temperatures and would shut Klipper down out of range.
-- **No MCU die temperatures yet.** The stock toolhead firmware's `ADC_TEMPERATURE` reads full
+- **MCU die temperatures: the main board's only.** The stock toolhead firmware's `ADC_TEMPERATURE` reads full
   scale and the stock heater board firmware rejects the pin (bench, 2026-12-10), so neither
   can report one. The main board's GD32H7 sensor works with host patch 0012
   (`temperature_mcu`, factory calibration words; it read 39 C idle with the board fan on on
-  Kiln's main board firmware). Its range check is the out-of-range case that hangs the stock
-  main board, so it goes in with Kiln's own main board firmware, not here.
+  Kiln's main board firmware) and is `[temperature_sensor mainboard]` in `creator5.cfg`. On the
+  stock main board firmware leave it out: an out-of-range reading hangs that board.
 
 These limits go away only with main board firmware that shuts down on a bad reading, runs a
 watchdog and switches the motor drive off on shutdown and on a fault (Kiln's own GD32 build,
@@ -603,7 +603,7 @@ an interface fact in [../borrowed.md](../borrowed.md)):
 
 | Object | Fields |
 |---|---|
-| `toolchanger` | `status` (`ready`, `changing` while a change runs, `error` after a failed one until the next command), `tool_number` (0-3, -1 none, -2 the switches disagree), `tool_numbers` [0..3], `tool_names` [`T0`..`T3`] |
+| `toolchanger` | `status` (`ready`, `changing` while a change runs, `error` after a failed one until the next command), `tool_number` (0-3, -1 none, -2 the switches disagree), `tool_numbers` [0..3], `tool_names` [`T0`..`T3`], `head_z_offset` (the mounted tool's height inside the live Z offset; 0 with none on, or after something cleared the offset) |
 | `tool T0`..`tool T3` | `active`, `mounted` (on the carriage), `detect_state` (`present`, `absent`), `extruder` (`extruder`, `extruder1`-`3`), `fan` (`fan`, the one part fan), `dock_state` |
 | `creator5_toolchange` | `enabled`, `dry_run`, `status`, `phase` (`picking`, `dropping`), `tool_number`, `target_tool`, `docks`, `last_error`, `last_plan` |
 
@@ -674,7 +674,11 @@ Then `dry_run: True` (the default) writes the plan to the console, `klippy.log` 
 
 Grip and release use stock's values ([stock-klipper.md](stock-klipper.md), "The tool changer"):
 grip at reference 0.25 with +0.07 mm at 0.25 mm/s; release at 0.35 with -0.1 mm at 0.5 mm/s
-stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). The moves and
+stopping on the endstop, then 0.05 after 1 s (here a `G4` in the sequence). `creator5.cfg` adds
+a second, slow squeeze (`squeeze_move`) and a longer, slower release, because the fast grip alone
+can leave a tool half seated, which no switch shows: [tool-lock.md](tool-lock.md). Heights and X/Y
+belong to the lock they were measured with. A release that fails leaves the tool in its dock and
+the lock motor at rest current. The moves and
 the switch states along the way are stock's, observed ([stock-klipper.md](stock-klipper.md),
 "Tool docks"); opening the grip before going in to pick up is ours (the switches can't show
 it). The checks sit where the switches settle: both pressed only at the dock, so the docked
@@ -903,17 +907,24 @@ used: the default instead):
   `printer.kiln_travel.feedrate` (mm/min). `PRINT_START`'s and `_KILN_TOOL_CHANGE`'s
   `leave_speed` and `_PRIME_LINE`'s `travel_speed` are 0 (the travel speed) unless set. A G-code
   file's own moves keep the slicer's speeds. Save variable `travel_speed`.
-- **Board fan** (`[kiln_board_fan]`): `SET_BOARD_FAN SPEED=<%>`, 50 to 100, default 100
-  (stock's; `RESET=1`, `SAVE=0` as above). Klipper's `[controller_fan board_fan]` still decides
-  when the fan runs (X/Y/Z enabled or T0 with a target, then 5 s); this only sets how fast, by
-  setting the controller_fan's `fan_speed` and `idle_speed`, which its once-a-second check
-  applies. Why at least 50 %: Kiln has no main board temperature to slow the fan by. Stock runs
-  it at 100 % or off; OpenCreator keeps it at 40 % or more while the motors are powered and
-  otherwise by the MCU's temperature (30 % from 54.5 C to 100 % at 65 C). Save variable
-  `board_fan_speed`. `SET_BOARD_FAN TEST=<s>` (1-60; HelixScreen's Test board fan, 10 s) runs
-  the fan at the setting even with the printer idle, to hear it or see it turn; `TEST=0` stops
-  it. It holds the controller_fan's idle countdown at 0, so after the test the fan runs out its
-  `idle_timeout` (5 s) as usual.
+- **The two board-side fans** (`[kiln_board_fan]`, `[kiln_board_fan psu]`), each with a setting of
+  how fast it runs while something keeps it on (`RESET=1`, `SAVE=0` as above):
+
+  | Fan | Cools | On while | Command, range | Default | Save variable |
+  |---|---|---|---|---|---|
+  | `board_fan` (PD14) | the motor drivers | X, Y or Z is powered or T0 has a target, then 5 s | `SET_BOARD_FAN SPEED=<%>`, 40 to 100 | 40 | `board_fan_speed` |
+  | `heater_board_fan` (PE14) | the power supply | any motor is powered or any heater has a target, then 60 s | `SET_PSU_FAN SPEED=<%>`, 30 to 100 | 30 | `psu_fan_speed` |
+
+  The defaults, which are also the least, are OpenCreator's; stock runs both at 100 % or off.
+  The board fan speeds up by itself with the main board chip's temperature, the setting its
+  least: 30 % from 54.5 C to 100 % at 65 C, OpenCreator's. That chip sits beside the motor
+  drivers and reads lower than they are. The power supply fan speeds up by itself with the 24 V load, the setting its least: about 45 W a hotend at full power and 30 W for
+  the motors, 100 % at 120 W, and at least 50 % while a hotend has a target. After the load it runs
+  on at the speed it had, 80 % at most. The bed's heater is on mains and doesn't count.
+  Klipper's `controller_fan`s still decide when the fans run; the module sets their `fan_speed` and
+  `idle_speed`, which their once-a-second check applies. `TEST=<s>` (1-60; HelixScreen's Test
+  board fan, 10 s; it has no button for the power supply's yet) runs a fan at its setting even with the printer idle, to hear it or see it turn;
+  `TEST=0` stops it.
 
 ## Tool alignment
 
@@ -979,7 +990,8 @@ frequency now, and open or closed against the last armed thresholds).
 holding what is measured (`PROBE`: all four tools docked; `Tn`: Tn on the carriage, the others
 docked); `creator5_nozzle_floor` loaded; the contact open. Before every touch the contact must
 read open (on the rise trigger: a rest value within half `trigger_delta` of the one before
-it, either way, else "still reads pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
+it, either way; a sensor still settling after a firm touch gets up to 8 s, then "still reads
+pressed"), and a touch must travel 0.01 mm before it closes (Klipper's own "triggered prior to
 movement" check is off: it needs every attached stepper to move, and a touch moves Z or X/Y). A
 circle off by more than `max_residual` (0.1 mm) after one dropped contact, a radius off
 `rim_radius` by more than `rim_tolerance`, or a nozzle's radius off the pin's of the same session
@@ -1109,7 +1121,10 @@ No purge by default: each tool keeps its own filament, so there is no color to f
 prime line primes the nozzle. `PURGE=<mm>` purges at the purge spot first, for old plastic after a
 long idle. Bench, 2026-12-14 (T3, PETG, 245 C): a purge strand at the spot doesn't reliably
 break off before the move to the prime line, whatever the purge, pumping, cooling or shaking
-tried; the spot has no wiper yet, and purging by default waits for one.
+tried. With a nozzle wiper set up (`KILN_NOZZLE_WIPER KIND=pad` for a pad beside the purge box)
+the default is `purge_wiper`, 20 mm, then the part fan at full for `purge_cool` s and the wipe.
+Tested on the printer 2026-12-23 with OpenCreator's bucket and wiper (T0, PETG, 245 C, 20 mm):
+the strand came off. `LOAD_FILAMENT`, `PURGE_FILAMENT` and resume end the same way.
 
 ### `PRINT_START`, step by step
 
@@ -1348,7 +1363,9 @@ the bed only, then one tool.
 - **Stock's widened limits**: `min_temp: -200`, `min_extrude_temp: -200`, the runaway checks
   at 4000 s, the hotends' 24 V left on after a shutdown.
 - **The stall stop of the lift before homing** (`safe_z_home pin: PJ11`): Kiln has no stall
-  detection yet, so that lift is blind.
+  detection on Z yet. Near the bottom it shortens that lift from the bed's last known Z
+  (`_KILN_Z_LIFT`); with none (a power cut) the lift is blind. Planned:
+  [mainboard-firmware.md](mainboard-firmware.md) "Stage D".
 - **`ff_eddy`**: a GPL module, but it drives Flashforge's own probe commands on the boards'
   stock firmware; the probe gets mapped on mainline instead (open questions).
 
@@ -1413,11 +1430,16 @@ the cylinders' X/Y correction (`tool_xy_offset_t<n>`) on top; the next save writ
 | `KILN_Z_OFFSET` | Each tool's nozzle height and where it came from |
 | `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's height (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
 | `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step (+ raises the nozzle off the plate) |
-| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset (its height plus a babystep made during a print, the screen's Z adjust) as its height, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself |
+| `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset (its height plus a babystep made during a print, the screen's Z adjust) as its height, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself. The live offset stays as it is |
 | `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
 | `KILN_XY_OFFSET` | Each tool's X/Y offset |
 | `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's X/Y (either axis alone keeps the other) |
 | `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
+
+The live Z offset (`gcode_move.homing_origin`) holds the mounted tool's height, about 3 mm, plus
+whatever was adjusted. `printer.toolchanger.head_z_offset` is the height alone, so the
+adjustment is the live offset less it. The touch screen doesn't use it yet: it shows the whole
+live offset, about 3 mm with nothing adjusted.
 
 `printer.creator5_nozzle_floor` has `offsets` (each tool's `[x, y, z]`) and `drops` (each Z);
 `z_offsets` stays, all 0, for the screen's paper-test page (patch 0132), which reads

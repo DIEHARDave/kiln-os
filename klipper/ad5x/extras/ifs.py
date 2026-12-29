@@ -151,6 +151,15 @@ MISSED_POLLS = 3
 # MCU mode: length of one feeder move, in seconds at the feed speed (the
 # overshoot past a sensor is at most two of them)
 MCU_FEED_STEP_TIME = .5
+# MCU mode: a slot's strand turns a magnet wheel in the IFS, its reading (raw
+# counts, one a WHEEL_REPORT) goes through its range every 10.5 mm. An unload
+# whose wheel turned (WHEEL_TURNS counts) until the toolhead was clear and then
+# stood still (under WHEEL_STILL) for the whole tube pull is looked at
+# (_check_pulled) WHEEL_STEP mm apart, a third of a turn
+WHEEL_TURNS = 600.
+WHEEL_STILL = 100.
+WHEEL_REPORT = .3
+WHEEL_STEP = 3.5
 # Toolhead runout sensor stays off this long after a pre-feed (seconds)
 RUNOUT_SETTLE_TIME = 2.
 # The loaded slot's IFS sensor and the toolhead sensor both read empty this
@@ -161,6 +170,9 @@ LOADED_GONE_TIME = 12.
 # Until then it is looked at every LOADED_END_POLL: a new spool goes in soon
 LOADED_END_TIME = 2.
 LOADED_END_POLL = 1.
+# "T0 and T1 both use slot n" waits this long (seconds) for the file's own map
+# lines (_look_shared)
+SHARED_WARN_TIME = 1.
 # A pre-feed's back-off leaves this much (mm) of a strand fed less than
 # prefeed_backoff in the feeder until it is known not to be behind an old end
 PREFEED_KEEP = 25.
@@ -172,6 +184,22 @@ HEAD_REPORT_TIME = 10.
 # much more than the slot's tube (its tuned load distance, else
 # load_length) the extruder may push out before the swap gives up
 PURGE_OUT_MARGIN = 100.
+# Loaded-slot map (_map_loaded): the distance of a colour nobody knows, above
+# that of any two colours; how much a difference in hue or saturation counts
+# next to one in lightness (plain Oklab, 1, takes a wrong hue of the right
+# lightness: sky blue for green); and how much further from its nearest slot a
+# tool may go so that two filaments don't share one (0.02: one just noticeable
+# difference in lightness in Oklab, CSS Color 4; less in hue, by the weight)
+UNKNOWN_COLOR_DISTANCE = 2.
+HUE_WEIGHT = 1.5
+MAX_EXTRA_DISTANCE = .02
+# mm2 of 1.75 mm filament: mm3 (flush volume, flow) to mm
+FILAMENT_AREA = 2.405
+# purge_by_color: at least this much (mm) after the new colour has reached
+# the nozzle, and no single push or flush shorter than PURGE_MIN_PIECE (a
+# few mm stay on the nozzle instead of dropping into the box)
+PURGE_COLOR_MIN = 20.
+PURGE_MIN_PIECE = 15.
 # MCU mode: the IFS's status light, two output pins of
 # generic-flashforge-ifs.cfg (a leading "_" keeps them out of Fluidd's and
 # Mainsail's outputs). Green while ready, blinking while an operation runs,
@@ -362,6 +390,107 @@ def flush_volume(old, new):
                     + hs_flush * lumi_flush)
     return 60 if vol < 60. else min(int(vol), 800)
 
+# The loaded-slot map's colour matching (kiln-host PR #3 by marianomd). Its
+# Rust side, rust/kiln-host/src/extras/ifs/matching.rs, does the same float
+# operations in the same order, so both choose the same slots: no sum() here
+# (it compensates rounding since Python 3.12), and change both together.
+
+def color_oklab(rgb):
+    """(r, g, b) 0..255 as Oklab (L, a, b), where distance is about how
+    different two colours look (bottosson.github.io/posts/oklab)."""
+    def linear(x):
+        x = x / 255.
+        return x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4
+    r, g, b = [linear(x) for x in rgb]
+    cbrt = 1. / 3.
+    l = (.4122214708 * r + .5363325363 * g + .0514459929 * b) ** cbrt
+    m = (.2119034982 * r + .6806995451 * g + .1073969566 * b) ** cbrt
+    s = (.0883024619 * r + .2817188376 * g + .6299787005 * b) ** cbrt
+    return (.2104542553 * l + .7936177850 * m - .0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + .4505937099 * s,
+            .0259040371 * l + .7827717662 * m - .8086757660 * s)
+
+def slot_costs(mtype, lab, slots):
+    """What each of the slots (type, Oklab or None) costs a filament: the
+    distance of the colours, hue weighted. Another material is out of the
+    question (infinite) while one of the slots has the right one."""
+    same = mtype is not None and any(t == mtype for t, _ in slots)
+    costs = []
+    for slot_type, slot_lab in slots:
+        if same and slot_type != mtype:
+            costs.append(math.inf)
+        elif lab is None or slot_lab is None:
+            costs.append(UNKNOWN_COLOR_DISTANCE)
+        else:
+            dl, da, db = [x - y for x, y in zip(lab, slot_lab)]
+            da, db = HUE_WEIGHT * da, HUE_WEIGHT * db
+            costs.append(math.sqrt(dl * dl + da * da + db * db))
+    return costs
+
+def nearest_slot(costs):
+    """Index of the lowest cost, the first of equal ones."""
+    return min(range(len(costs)), key=costs.__getitem__)
+
+def minimum_assignment(costs):
+    """A column of its own for each row at the lowest total cost (the
+    Hungarian algorithm), or None if there is no such choice. An infinite
+    cost forbids the pair; of equal choices the first columns win."""
+    n = len(costs)
+    if not n:
+        return []
+    m = len(costs[0])
+    if n > m:
+        return None
+    u, v = [0.] * (n + 1), [0.] * (m + 1)
+    p, way = [0] * (m + 1), [0] * (m + 1)
+    for i in range(1, n + 1):
+        p[0] = i
+        j0 = 0
+        best, visited = [math.inf] * (m + 1), [False] * (m + 1)
+        while True:
+            visited[j0] = True
+            i0, delta, j1 = p[j0], math.inf, 0
+            for j in range(1, m + 1):
+                if visited[j]:
+                    continue
+                cur = costs[i0 - 1][j - 1] - u[i0] - v[j]
+                if cur < best[j]:
+                    best[j] = cur
+                    way[j] = j0
+                if best[j] < delta:
+                    delta = best[j]
+                    j1 = j
+            if delta == math.inf:
+                return None
+            for j in range(m + 1):
+                if visited[j]:
+                    u[p[j]] += delta
+                    v[j] -= delta
+                else:
+                    best[j] -= delta
+            j0 = j1
+            if not p[j0]:
+                break
+        while j0:
+            j1 = way[j0]
+            p[j0] = p[j1]
+            j0 = j1
+    result = [0] * n
+    for j in range(1, m + 1):
+        if p[j]:
+            result[p[j] - 1] = j - 1
+    return result
+
+def bounded_assignment(costs):
+    """minimum_assignment with only the slots that are at most
+    MAX_EXTRA_DISTANCE further than the row's nearest one. None: sharing the
+    nearest slot is better than a colour that is off."""
+    bounded = []
+    for row in costs:
+        limit = min(row) + MAX_EXTRA_DISTANCE
+        bounded.append([c if c <= limit else math.inf for c in row])
+    return minimum_assignment(bounded)
+
 def stock_color_quirk(rgb):
     """The colour the stock app actually feeds the formula: its call passes
     the bytes one place off (alpha=R, r=G, g=B, b=255), and a zero 'alpha'
@@ -485,6 +614,28 @@ class IFS:
         # variables.cfg); with that, swaps purge one round of it.
         self.flush_length = config.getfloat('flush_length', 90., minval=0.)
         self.flush_speed = config.getfloat('flush_speed', 300., above=0.)
+        # Purge length from the colours (not stock, off by default): a
+        # change between two slots of the same material, both colours
+        # known, feeds purge_head_length (toolhead sensor to nozzle tip:
+        # until then only the old colour comes out) plus the flush volume
+        # x purge_multiplier, in as few pushes and flushes as it takes;
+        # never more than without it (_color_plan).
+        self.purge_by_color = config.getboolean('purge_by_color', False)
+        self.purge_multiplier = config.getfloat('purge_multiplier', .7,
+                                                above=0., maxval=3.)
+        self.purge_head_length = config.getfloat('purge_head_length', 85.,
+                                                 minval=0.)
+        # Push and flush speed by material (not stock, none by default):
+        # purge_flow_<type> in mm3/s, e.g. purge_flow_pla: 19. A change
+        # runs at the slower of its two materials; one without a value
+        # counts with push_speed / flush_speed. purge_nozzle: the nozzle
+        # size the values are for; a smaller one is never purged faster
+        # than push_speed / flush_speed (_purge_speed).
+        self.purge_flows = {}
+        for opt in config.get_prefix_options('purge_flow_'):
+            self.purge_flows[opt[len('purge_flow_'):].upper()] = \
+                config.getfloat(opt, minval=4., maxval=40.)
+        self.purge_nozzle = config.getfloat('purge_nozzle', .4, above=0.)
         # Pre-feed, as stock at power-on: each channel the IFS flags as
         # newly inserted is fed up to prefeed_length (stopped when the IFS
         # goes idle or the toolhead sensor sees it; then backed off
@@ -725,6 +876,16 @@ class IFS:
                       'load_dist': [None for c in range(MAX_CHANNELS)]}
         self.tune_progress = None     # 0..1 while IFS_TUNE runs
         self.first_swap_pending = False  # next swap in a print is its first
+        self.first_purge = False         # the swap running is (_swap_purges)
+        # (slot, type, colour) whose filament a finished purge left in the
+        # nozzle, for the next purge's length and speed; None: not known (no
+        # purge since the start, only primed, or a change that stopped
+        # halfway: the old colour is still in there)
+        self.nozzle = None
+        # "Both use slot n" (_warn_shared_slots): when to look (0. not), and
+        # what this print's console has already
+        self.shared_due = 0.
+        self.shared_said = set()
         # The toolhead sensor has seen no filament since this print started:
         # no runout is on its way that a load in the print would meet
         self.print_empty = False
@@ -779,9 +940,16 @@ class IFS:
         # accepted, or the feeder moved); after a failure it says the
         # lane's tip may sit in the merge (_pull_back_failed_load)
         self.load_fed = False
+        # Slots (a mask) whose pre-feed didn't end at the toolhead sensor:
+        # the tip may sit where the tubes meet, in every other slot's way
+        # (_clear_way). Not saved: where a strand is after a power cycle,
+        # nobody knows
+        self.prefeed_short = 0
         self.tune_message = ""
         self.last_feed = 0.           # mm fed by the last measured feed
         self.mcu_stop_at = None       # MCU: mm moved when the stop fired
+        self.wheel_seen = []          # MCU: the wheel's readings in the last
+                                      # feeder move: the lowest, the highest
         # _runout_off: operations holding the toolhead runout off now, and
         # the timer that switches it back on after the last one
         self.runout_holds = 0
@@ -852,6 +1020,9 @@ class IFS:
         if tool not in self.tools:
             raise gcmd.error("T%d: the IFS has %d channels (T0-T%d)" % (
                 tool, len(self.channels), self.tools[-1]))
+        # The file's first line: this print's map, as T0-T3 get it from
+        # printer.ifs
+        self._catch_print_start(self.reactor.monotonic())
         self._tool_change(gcmd, self.tool_map[tool])
     def _set_channel_count(self, count):
         """Channels in use: 1..count, tools T0..T<count-1>. The tool map
@@ -1492,6 +1663,9 @@ class IFS:
         ps = self.printer.lookup_object('print_stats', None)
         if ps is not None:
             self._note_print_state(ps.get_status(eventtime).get('state'))
+        if self.shared_due and eventtime >= self.shared_due:
+            self.shared_due = 0.
+            self._warn_shared_slots()
         if self.print_empty and self.head_state():
             self.print_empty = False
         if (self.pushed_end and not self.busy) or (
@@ -1553,7 +1727,8 @@ class IFS:
             self.file_filaments_cache = self.file_filaments_warned = None
             if self.map_mode == "loaded":
                 self._map_loaded()
-            self._warn_shared_slots()
+            self.shared_said = set()
+            self._look_shared()
             try:
                 self._warn_no_flush()
             except Exception:
@@ -1564,6 +1739,7 @@ class IFS:
             self.file_filaments_cache = self.file_filaments_warned = None
             # Not at the start: START_PRINT may ask before the state is seen
             self.file_first_tool = -1
+            self.shared_due = 0.
             self._refill_disarm("the print ended")
             # Ended, cancelled or stopped by an error: nothing to resume
             self._resume_clear("the print ended")
@@ -2199,6 +2375,7 @@ class IFS:
                            "IFS_SET_CHANNEL CHANNEL=n if slot n is in the "
                            "nozzle)" % (chan,), fault=False)
         self.load_fed = False
+        self.prefeed_short &= ~(1 << (chan - 1))
         try:
             return self._load_tries(chan, length, speed)
         except IfsError as e:
@@ -2211,6 +2388,10 @@ class IFS:
             note = self._pull_back_failed_load(chan)
             if note:
                 e.args = ("%s; %s" % (e.args[0] if e.args else e, note),)
+            for slot in self._in_the_way(chan):
+                e.args = ("%s; slot %d's filament may be in the way where the "
+                          "tubes meet: take it out of the IFS by hand, then "
+                          "load slot %d again" % (e.args[0], slot, chan),)
             raise
         finally:
             self.load_fed = False
@@ -2236,6 +2417,8 @@ class IFS:
                         raise
                     self._note_load_retry(chan, e, attempt)
                     self._unload_start(chan, self.backoff_length, self.unload_speed)
+                    if not attempt:
+                        self._clear_way(chan)
             return self.last_status
         for attempt in range(self.load_retries + 1):
             self._track("feeding", "loading", chan)
@@ -2258,6 +2441,47 @@ class IFS:
                     self._fmt_move(self.unload_speed)))
                 self._wait_ready(self.unload_timeout,
                                  "back off channel %d" % (chan,))
+                if not attempt:
+                    self._clear_way(chan)
+    def _in_the_way(self, chan):
+        """The slots other than chan (and the loaded one) that a short
+        pre-feed left where the tubes meet, maybe. One that reads empty, or
+        newly filled and not fed yet, has had that strand pulled out."""
+        st = self.last_status
+        return [slot for slot in self._mask(
+            self.prefeed_short & st.get('silk_state', 0)
+            & ~st.get('ffs_channels_insert', 0))
+            if slot not in (chan, self.channel)]
+    def _clear_way(self, chan):
+        """Slot chan's first load try failed and it is backed off: pull the
+        strands that may be in its way (_in_the_way) back as far as a
+        pre-feed that reaches the toolhead does, then select chan again. One
+        that doesn't move stays marked: the load's error names it."""
+        slots = self._in_the_way(chan)
+        for slot in slots:
+            self.gcode.respond_info(
+                "IFS: slot %d's filament may be in the way where the tubes "
+                "meet (its pre-feed ended about there): pulling it back"
+                % (slot,))
+            what = "pull slot %d back" % (slot,)
+            try:
+                self._select(slot)
+                self._track("unloading", "unloading", slot)
+                self._lane_move(slot,
+                                -(self.prefeed_backoff or self.backoff_length),
+                                self.unload_speed, what)
+                self.prefeed_short &= ~(1 << (slot - 1))
+            except IfsError as e:
+                if self.stop_requested:
+                    raise
+                logging.info("ifs: %s: %s", what, e)
+                if not self.is_mcu_mode:
+                    self._request("F15")
+                    self._wait_ready(self.select_timeout, what,
+                                     after_reset=True)
+        if slots:
+            self._select(chan)
+            self._track("feeding", "loading", chan)
     def _note_load_retry(self, chan, e, attempt):
         """A load attempt failed and another follows: said on the console
         too. Each try can take up to load_timeout plus the back-off, and
@@ -2390,7 +2614,9 @@ class IFS:
         next queued while one runs. After STOP() at most the running and
         the queued move still go. EXTRUDE: the extruder moves with it.
         self.mcu_stop_at: the mm moved when STOP() was seen (from the
-        moves' timing; for measuring), None if it never was."""
+        moves' timing; for measuring), None if it never was.
+        self.wheel_seen: the slot's wheel meanwhile (not the first two
+        reports: they may be from the move before)."""
         toolhead = self.printer.lookup_object('toolhead')
         mcu = self.printer.lookup_object('mcu')
         speed_mms = max(1.0, float(speed) / 60.)
@@ -2399,6 +2625,7 @@ class IFS:
         total = abs(length)
         end = self.reactor.monotonic() + timeout
         self.mcu_stop_at = None
+        self.wheel_seen, wheel_from = [], end - timeout + 2. * WHEEL_REPORT
         self.gcode.run_script_from_command(
             "MANUAL_STEPPER STEPPER=%s ENABLE=1 SET_POSITION=0"
             % (self.feeder_name,))
@@ -2445,6 +2672,8 @@ class IFS:
                 while True:
                     self._check_stop(what)
                     now = self.reactor.monotonic()
+                    if now >= wheel_from:
+                        self._see_wheel()
                     if stop():
                         self.mcu_stop_at = moved_at(now)
                         return queued, True
@@ -2575,25 +2804,27 @@ class IFS:
         # Stock sends this after every purge: clears the channel's inserted
         # flag in the IFS. TODO(phase4): confirm why on the wire.
         self._command("F23 C%d" % (chan,))
-    def _push(self, chan, length=None):
+    def _push(self, chan, length=None, speed=None):
         # Extruder and IFS feed together; the extruder move is queued first
         # so both start within a lookahead flush of each other. length:
-        # push_length, or prime_length for a swap without purge.
+        # push_length, or prime_length for a swap without purge. speed:
+        # push_speed unless given (purge_flow_<type>).
         toolhead = self.printer.lookup_object('toolhead')
         length = self.push_length if length is None else length
+        speed = self.push_speed if speed is None else speed
         self._track(activity="loading", chan=chan)
         if self.is_mcu_mode:
             # Feeder and extruder together, in short moves, so IFS_STOP cuts
             # the push (see _mcu_move)
-            self._mcu_move(length, self.push_speed, "push", self.unload_timeout,
+            self._mcu_move(length, speed, "push", self.unload_timeout,
                            extrude=True)
             self.gcode.run_script_from_command(
                 "MANUAL_STEPPER STEPPER=%s ENABLE=0" % (self.feeder_name,))
             return
         self.gcode.run_script_from_command("M83\nG1 E%s F%s" % (
-            self._fmt(length), self._fmt(self.push_speed)))
+            self._fmt(length), self._fmt(speed)))
         self._command("F10 C%d L%s S%s" % (
-            chan, self._fmt_move(length), self._fmt_move(self.push_speed)))
+            chan, self._fmt_move(length), self._fmt_move(speed)))
         toolhead.wait_moves()
         self._wait_ready(self.load_timeout, "purge push channel %d" % (chan,))
         self._request("F112")       # stock stops the feed after the push
@@ -2605,7 +2836,7 @@ class IFS:
             return float(settings['extruder']['nozzle_diameter']) / .4
         except (AttributeError, KeyError, TypeError, ValueError):
             return 1.
-    def _sensor_purge(self, chan):
+    def _sensor_purge(self, chan, speed):
         """Sensor-checked purge (sensor_purge): with the IFS released, the
         extruder feeds purge_confirm mm in purge_step steps; before each
         step and at the end the head sensor must still see filament (a
@@ -2625,7 +2856,7 @@ class IFS:
                 break
             step = min(self.purge_step, total - done)
             self.gcode.run_script_from_command("M83\nG1 E%s F%s" % (
-                self._fmt(round(step, 3)), self._fmt(self.push_speed)))
+                self._fmt(round(step, 3)), self._fmt(speed)))
             toolhead.wait_moves()
             done += step
         return round(self.purge_finish * scale, 3)
@@ -2671,9 +2902,53 @@ class IFS:
         self._wait_ready(self.unload_timeout, what)
         tube = self._tube_len()
         if tube:
+            turned = mcu and self._wheel_span() >= WHEEL_TURNS
             self._unload_start(chan, tube, self._tube_speed())
             self._wait_ready(self.unload_timeout, what)
+            if turned and self._wheel_span() < WHEEL_STILL:
+                self._check_pulled(chan, tube, what)
         return cleared
+    def _see_wheel(self):
+        """MCU mode: the selected slot's wheel reading into wheel_seen"""
+        sensor = self.printer.lookup_object(
+            "temperature_sensor ifs_spool%d_stall" % (self.mcu_selected,), None)
+        if sensor is not None:
+            now = sensor.get_status(self.reactor.monotonic())['temperature']
+            seen = self.wheel_seen + [now]
+            self.wheel_seen = [min(seen), max(seen)]
+    def _wheel_span(self):
+        return self.wheel_seen[1] - self.wheel_seen[0] if self.wheel_seen \
+            else 0.
+    def _check_pulled(self, chan, tube, what):
+        """MCU mode: slot chan's wheel read the same all through the tube
+        pull, as if the strand were jammed. Or it made a whole turn from one
+        report to the next: so three readings at rest, a third of a turn
+        apart; a strand that moves can't show the same in all. The same all
+        along: an error, as the stock IFS's stall. The first one differs: it
+        did move. A later one: it may have come free only now, so the tube
+        pull once more."""
+        pull = self.wheel_seen
+        seen = list(pull)
+        for i in range(3):
+            if i:
+                self._unload_start(chan, WHEEL_STEP, self.unload_speed)
+            # The second report from now was measured at rest
+            self.reactor.pause(self.reactor.monotonic() + 2.5 * WHEEL_REPORT)
+            self._check_stop(what)
+            self.wheel_seen = seen
+            self._see_wheel()
+            seen = self.wheel_seen
+            if self._wheel_span() >= WHEEL_STILL:
+                break
+        logging.info("ifs: %s: the wheel read %.0f-%.0f in the tube pull, "
+                     "%.0f-%.0f with reading %d at rest", what, pull[0],
+                     pull[1], seen[0], seen[1], i + 1)
+        if self._wheel_span() < WHEEL_STILL:
+            raise IfsError("%s: slot %d's strand does not move back (its "
+                           "wheel in the IFS stands still)" % (what, chan))
+        if i:
+            self._unload_start(chan, tube, self._tube_speed())
+            self._wait_ready(self.unload_timeout, what)
     def _name_way_out(self, chan, err):
         """An unload pulled a recorded lane and the toolhead stayed full."""
         err.args = (
@@ -2708,6 +2983,7 @@ class IFS:
             return
         self._select(chan)
         self._track("feeding", "loading", chan)
+        self.prefeed_short |= 1 << (chan - 1)
         self._command("F10 C%d L%s S%s" % (
             chan, self._fmt_move(self.prefeed_length),
             self._fmt_move(self.prefeed_speed)))
@@ -2741,6 +3017,7 @@ class IFS:
                     self._fmt_move(self.prefeed_speed)))
                 self._wait_ready(self.unload_timeout, what)
             self._prefeed_back(chan, fed, back)
+            self.prefeed_short &= ~(1 << (chan - 1))
         self._clear_inserted(chan)
         self._release(chan)
     def _prefeed_back(self, chan, fed, back):
@@ -2773,6 +3050,7 @@ class IFS:
         if not use_head:
             # The stock IFS ends this feed by itself; on Klipper firmware
             # only the toolhead sensor can, and it can't see this strand
+            self.prefeed_short &= ~(1 << (chan - 1))
             self._clear_inserted(chan)
             self.gcode.respond_info(
                 "IFS: channel %d not pre-fed: the toolhead sensor can't see"
@@ -2784,6 +3062,7 @@ class IFS:
         # sees it. Short moves (_mcu_feed): a disabled manual_stepper is
         # enabled again by its next queued step, so one long move can't be
         # cut short (it fed the whole 600 mm past the sensor on 2026-11-05)
+        self.prefeed_short |= 1 << (chan - 1)
         fed, reached = self._mcu_feed(
             self.prefeed_length, self.prefeed_speed,
             lambda: bool(self._head_has_filament()), what,
@@ -2794,6 +3073,7 @@ class IFS:
         if reached and self.prefeed_backoff:
             self._prefeed_back(chan, fed, lambda length: self._unload_start(
                 chan, length, self.prefeed_speed))
+            self.prefeed_short &= ~(1 << (chan - 1))
         self._clear_inserted(chan)
         self._release(chan)
     def _adopted_disproved(self, chan, err):
@@ -2828,6 +3108,8 @@ class IFS:
         # saved source is left as it is (read only with a channel).
         # moved: a step of the swap or unload _note_strand_move saved
         self.start_slot = self.tube_left = 0
+        if self.nozzle is not None and chan != self.nozzle[0]:
+            self.nozzle = None
         if not moved:
             self._drop_strand_move()
         # (named by hand: the user's word, also over an old record of its end)
@@ -2893,6 +3175,62 @@ class IFS:
         if vol is None:
             return 2, vol
         return (2 if vol > self.purge_threshold else 1), vol
+    def _slot_is(self, chan):
+        m = self.materials[chan - 1]
+        return chan, m['type'], m['color']
+    def _color_plan(self, old, new, flush, rounds):
+        """purge_by_color: the change's purge as [(push mm, flush mm)] per
+        round, or (None, why) for the usual ROUNDS of push_length + FLUSH:
+        a colour or material not known, another material, a load into an
+        empty toolhead, the print's first load (the start's nozzle may hold
+        more than the slot's colour), or nothing saved. The feed starts at
+        the toolhead sensor, so the first purge_head_length mm only push
+        the old colour out. stock_color_quirk doesn't count here."""
+        usual = rounds * (self.push_length + flush)
+        if self.first_purge:
+            return None, "the print's first colour"
+        if not old:
+            return None, "what is in the nozzle isn't known"
+        if old == new:
+            return None, "the same slot again"
+        a, b = self.materials[old - 1], self.materials[new - 1]
+        for chan, slot in ((old, a), (new, b)):
+            if parse_color(slot['color']) is None or not slot['type']:
+                return None, "slot %d has no %s set" % (
+                    chan, "material" if slot['color'] else "colour")
+        if a['type'] != b['type']:
+            return None, "%s after %s" % (b['type'], a['type'])
+        vol = flush_volume(parse_color(a['color']), parse_color(b['color']))
+        left = math.ceil(self.purge_head_length + max(
+            vol * self.purge_multiplier / FILAMENT_AREA, PURGE_COLOR_MIN))
+        plan = []
+        while left > 0. and sum(p + f for p, f in plan) < usual:
+            pieces = []
+            for limit in (self.push_length, flush):
+                piece = min(max(left, PURGE_MIN_PIECE), limit) \
+                    if left > 0. else 0.
+                pieces.append(piece)
+                left -= piece
+            plan.append(tuple(pieces))
+        if sum(p + f for p, f in plan) >= usual:
+            return None, "these colours need it"
+        return plan, None
+    def _purge_speed(self, old, new, speed):
+        """SPEED (push_speed or flush_speed, mm/min), or what purge_flow_
+        <type> of the two slots' materials gives: the slower of the two, a
+        material without a value (or an unknown old slot) counting with
+        SPEED. Never faster than SPEED with a nozzle smaller than
+        purge_nozzle."""
+        if not self.purge_flows:
+            return speed
+        flows = [self.purge_flows.get(self.materials[c - 1]['type'])
+                 if c else None for c in (old, new)]
+        best = min(speed if f is None
+                   else float(math.floor(f * 60. / FILAMENT_AREA))
+                   for f in flows)
+        if self._nozzle_scale() * .4 < self.purge_nozzle - 1e-6:
+            best = min(best, speed)
+        return best
     def _run_template(self, template, **params):
         context = self.gcode_macro.create_template_context()
         context['params'] = params
@@ -3242,6 +3580,7 @@ class IFS:
                 self._select(chan)      # as IFS_FEED
             self._unload_start(chan, length, speed)
             self._wait_ready(self.unload_timeout, "retract channel %d" % chan)
+            self.prefeed_short &= ~(1 << (chan - 1))
         self._run_runout_off(retract, op="retract", target=chan)
     cmd_IFS_RELEASE_help = "Release a channel's filament path"
     def cmd_IFS_RELEASE(self, gcmd):
@@ -3340,15 +3679,15 @@ class IFS:
         vsd = self.printer.lookup_object('virtual_sdcard', None)
         return (vsd is not None and vsd.is_active()
                 and not vsd.is_cmd_from_sd())
-    def _refuse_printing(self, gcmd, cmd):
+    def _refuse_printing(self, gcmd, cmd, what="without filament"):
         """Taking the filament out of the toolhead by hand while a print
-        runs: the print would go on without. The print file's own (its end
-        G-code, END_PRINT, a plugin's end) is let through."""
+        runs: the print would go on without (a load: with another slot's).
+        The print file's own (its end G-code, END_PRINT, a plugin's end) is
+        let through."""
         if self._hand_in_print():
             raise gcmd.error(
-                "%s: refused while a print runs, it would go on without "
-                "filament. Pause the print first (PAUSE), then send it again"
-                % (cmd,))
+                "%s: refused while a print runs, it would go on %s. Pause "
+                "the print first (PAUSE), then send it again" % (cmd, what))
     # Slot materials
     cmd_IFS_SET_COLOR_help = "Set a channel's spool colour (#RRGGBB)"
     def cmd_IFS_SET_COLOR(self, gcmd):
@@ -3720,6 +4059,8 @@ class IFS:
         # The file's first line: this print's own map first, not over this
         # one at the next status read (kiln-host PR #2)
         self._catch_print_start(self.reactor.monotonic())
+        if self.print_state in ("printing", "paused"):
+            self._look_shared()
         if gcmd.get_int('RESET', 0):
             self.tool_map = list(self.channels)
             gcmd.respond_info("IFS: tool map reset (T0-T%d -> slots 1-%d)" % (
@@ -3882,11 +4223,16 @@ class IFS:
             return [], [], [], {}
         self.file_filaments_cache = (key, res)
         return res
+    def _look_shared(self):
+        """_warn_shared_slots by a poll, SHARED_WARN_TIME after the print's
+        start and after each IFS_MAP_TOOL in it: the file's own map lines
+        count, and a clash that the next of them ends isn't named."""
+        self.shared_due = self.reactor.monotonic() + SHARED_WARN_TIME
     def _warn_shared_slots(self):
         """Message only: two tools that map to one slot, but the file names
         different filament for them (type or colour), print with that slot's
-        filament. Only tools the file prints with (_used_tools). Shown once,
-        when a print starts."""
+        filament. Only tools the file prints with (_used_tools). Shown once
+        a print (_look_shared)."""
         types, colours, used, _ = self._file_filaments()
         if not types and not colours:
             return
@@ -3903,7 +4249,9 @@ class IFS:
             tools = [t for t in printing if self.tool_map[t] == slot]
             for i, a in enumerate(tools):
                 for b in tools[i + 1:]:
-                    if filament(a) != filament(b):
+                    if (filament(a) != filament(b)
+                            and (a, b, slot) not in self.shared_said):
+                        self.shared_said.add((a, b, slot))
                         self.gcode.respond_info(
                             "IFS: warning: T%d (%s) and T%d (%s) both use "
                             "slot %d; the print uses that slot's filament "
@@ -3977,43 +4325,54 @@ class IFS:
                 many, name, name,
                 "in the slicer's start G-code" if in_file
                 else "(SAVE_VARIABLE VARIABLE=%s VALUE=1)" % (name,)))
-    def _match_slot(self, mtype, color, present):
-        """The loaded slot for one tool's filament: a slot with the same
-        material and the nearest colour; if no loaded slot has that material,
-        the nearest colour of any loaded slot. None if nothing is loaded."""
-        rgb = parse_color(color)
-        def distance(chan):
-            orgb = parse_color(self.materials[chan - 1]['color'])
-            if rgb is None or orgb is None:
-                return 441.     # unknown colour: no preference
-            return math.sqrt(sum((a - b) ** 2 for a, b in zip(rgb, orgb)))
-        same = [c for c in present
-                if mtype and self.materials[c - 1]['type'] == mtype]
-        pool = same or list(present)
-        return min(pool, key=distance) if pool else None
     def _map_loaded(self):
         """Loaded-slot mode: each tool uses the loaded slot that matches its
-        filament in the file (material, then nearest colour). Without file
-        colours, tool t uses the (t mod n)th loaded slot in slot order. Returns
-        the loaded slots; none loaded leaves the map as it is. Tools the file
-        doesn't print with are matched too: a Tn outside the file (a macro, the
-        console) still gets the nearest filament."""
+        filament in the file: the same material (if no loaded slot has it,
+        any), then the nearest colour. Different filaments the file prints
+        with get slots of their own if every one of them stays close to its
+        nearest colour (bounded_assignment), else each its nearest, shared
+        or not (_warn_shared_slots says so). Without file colours, tool t
+        uses the (t mod n)th loaded slot in slot order. Returns the loaded
+        slots; none loaded leaves the map as it is. Tools the file doesn't
+        print with are matched too, but keep no slot from the others: a Tn
+        outside the file (a macro, the console) still gets the nearest
+        filament."""
         loaded = self._mask(self.last_status.get('silk_state', 0))
         if not loaded:
             return loaded
-        types, colours, _, _ = self._file_filaments()
+        types, colours, used, _ = self._file_filaments()
+        def oklab(text):
+            rgb = parse_color(text)
+            return None if rgb is None else color_oklab(rgb)
+        slots = [(self.materials[c - 1]['type'],
+                  oklab(self.materials[c - 1]['color'])) for c in loaded]
         new = []
+        wanted = {}             # tool -> (type, colour), costs per slot
         for t in self.tools:
-            fallback = loaded[t % len(loaded)]
             if t >= len(colours) and t >= len(types):
-                new.append(fallback)
+                new.append(loaded[t % len(loaded)])
                 continue
             try:
                 mtype = parse_material(types[t]) if t < len(types) else None
             except ValueError:
                 mtype = None
             color = colours[t] if t < len(colours) else None
-            new.append(self._match_slot(mtype, color, loaded) or fallback)
+            costs = slot_costs(mtype, oklab(color), slots)
+            wanted[t] = (mtype, parse_color(color)), costs
+            new.append(loaded[nearest_slot(costs)])
+        # Tools with the same filament share a slot; one that isn't known
+        # is a filament of its own
+        groups = {}
+        for t in self._used_tools(used):
+            if t in wanted:
+                filament = wanted[t][0]
+                groups.setdefault(t if None in filament else filament,
+                                  []).append(t)
+        chosen = bounded_assignment([wanted[tools[0]][1]
+                                     for tools in groups.values()])
+        for tools, column in zip(groups.values(), chosen or ()):
+            for t in tools:
+                new[t] = loaded[column]
         self.tool_map = new
         return loaded
     cmd_IFS_MAP_MODE_help = ("Tool map mode: fixed (tool n -> slot n + 1) or "
@@ -4129,6 +4488,13 @@ class IFS:
     def _swap(self, old, new, flush=None, rounds=None, purge=True,
               at_print=False, allow_pre_cut=False):
         toolhead = self.printer.lookup_object('toolhead')
+        # The slot whose filament is in the nozzle, for the purge length and
+        # speed: only after a purge that went to its end, and not when the
+        # slot was given another colour or material since (a new spool
+        # behind the strand in the toolhead), nor one adopted (a guess)
+        known = old if (old and self.nozzle == self._slot_is(old)
+                        and self.channel_source != "adopted") else 0
+        self.nozzle = None
         if old:
             self._track("cutting", "unloading", old)
         else:
@@ -4196,7 +4562,10 @@ class IFS:
         # IFS, wipe and purge (purge_gcode), then F23.
         auto_rounds, vol = self._purge_rounds(old, new)
         # FLUSH=/ROUNDS= (IFS_PURGE_TEST), else the measured flush in one
-        # round (it was measured for a hard change), else stock
+        # round (it was measured for a hard change), else stock; less for
+        # an easy change with purge_by_color
+        by_color = (self.purge_by_color and flush is None and rounds is None
+                    and not self.sensor_purge)
         if flush is None and self.tuned['flush'] is not None:
             flush = self.tuned['flush']
             if rounds is None and not self.purge_rounds:
@@ -4209,25 +4578,44 @@ class IFS:
             rounds = 1
         logging.info("ifs: swap %d -> %d, flush volume %s, %d rounds of "
                      "%.0f mm", old, new, vol, rounds, flush)
-        for rnd in range(1, rounds + 1):
+        plan = None
+        if by_color:
+            usual = rounds * (self.push_length + flush)
+            plan, why = self._color_plan(known, new, flush, rounds)
+            if plan is None:
+                self.gcode.respond_info("IFS: purge %.0f mm, the full length: "
+                                        "%s" % (usual, why))
+            else:
+                self.gcode.respond_info(
+                    "IFS: purge %.0f mm for slot %d to %d by colour (%.0f mm "
+                    "without purge_by_color)" % (
+                        sum(p + f for p, f in plan), old, new, usual))
+        self.first_purge = False
+        if plan is None:
+            plan = [(self.push_length, flush)] * rounds
+        rounds = len(plan)
+        push_speed = self._purge_speed(known, new, self.push_speed)
+        flush_speed = self._purge_speed(known, new, self.flush_speed)
+        for rnd, (push, flush) in enumerate(plan, 1):
             self._track("purging", "loading", new)
             self._run_template(self.purge_start_template, OLD=old,
                                NEW=new, ROUND=rnd, ROUNDS=rounds)
             toolhead.wait_moves()
             self._ensure_hot()
-            if self.push_length:
-                self._push(new)
+            if push:
+                self._push(new, push, push_speed)
             self._release(new)
             self._set_channel(new, moved=True)
             # The extruder purges (the IFS has let go)
             self._track("purging", "loading", new)
-            extra = {'FLUSH': flush, 'FLUSH_SPEED': self.flush_speed}
+            extra = {'FLUSH': flush, 'FLUSH_SPEED': flush_speed}
             if self.sensor_purge:
-                extra['FLUSH'] = self._sensor_purge(new)
+                extra['FLUSH'] = self._sensor_purge(new, push_speed)
             self._run_template(self.purge_template, OLD=old, NEW=new,
                                ROUND=rnd, ROUNDS=rounds, **extra)
             toolhead.wait_moves()
             self._clear_inserted(new)
+        self.nozzle = self._slot_is(new)
         self._run_template(self.after_template, OLD=old, NEW=new)
         self.swap_open = None
     def _strand_left_free(self, old):
@@ -4420,6 +4808,7 @@ class IFS:
         purge = gcmd.get_int('PURGE', None, minval=0, maxval=1)
         # Any swap ends the wait for the first load, one in a pause too
         first, self.first_swap_pending = self.first_swap_pending, False
+        self.first_purge = False
         if first and self._in_print() and self._current_layer() < 1:
             if purge is None and self._purge_mode() == 0:
                 # The slicer's prime tower on the bed does the purge, so the
@@ -4433,6 +4822,7 @@ class IFS:
             # (the slicer flushes at the box) too: its files have no prime
             # tower, and the slicer doesn't flush before the first tool.
             logging.info("ifs: first tool load of the print: purging")
+            self.first_purge = True
             return True
         if purge is not None:
             return bool(purge)
@@ -4521,6 +4911,7 @@ class IFS:
         self._wait_ready(self.eject_timeout, "eject channel %d" % (chan,))
         if chan == self.tube_left:
             self.tube_left = 0
+        self.prefeed_short &= ~(1 << (chan - 1))
         self._release(chan)
     def _tool_change(self, gcmd, new):
         # busy is set only once _run has waited for the queued moves: a
@@ -4645,6 +5036,7 @@ class IFS:
     cmd_IFS_LOAD_help = ("Load a slot into the nozzle, unloading the current "
                          "one first: SLOT= [TEMP=] [HOME=1]")
     def cmd_IFS_LOAD(self, gcmd):
+        self._refuse_printing(gcmd, "IFS_LOAD", "with this slot's filament")
         self._tool_change(gcmd, self._get_channel(gcmd, 'SLOT'))
     cmd_IFS_UNLOAD_help = ("Take the filament out of the nozzle (cut, unload); "
                            "the lane stays threaded: [SLOT=] [TEMP=] "

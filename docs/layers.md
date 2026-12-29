@@ -112,6 +112,7 @@ between printers is given, not coded:
 | Capability | Shared module | Properties (`device.toml`) | Interface the printer provides | Printers |
 |---|---|---|---|---|
 | Several hotends (`tool.multi`) | `klipper/common/extras/kiln_tools.py` (`[kiln_tools]`: `KILN_TOOL_TEMP`, idle temperatures, the heat-up limit, `KILN_REQUIRE_TOOL`, pressure advance per tool on a shared extruder motor), `klipper/common/kiln-tools.cfg` (`M104`, `M109`, `SET_HEATER_TEMPERATURE`) | `idle_heating` (a tool not in use may heat), `max_heating` (hotends heating up at once, for the supply's current), `count`, `kind` | a `toolchanger` object: `mounted()` (the tool in use, the others parked; -1 none, -2 the sensors disagree) and `explain()`, or klipper-toolchanger's status `tool_number`; without one, the active extruder | Creator 5 (`creator5_toolchange` provides `toolchanger`) |
+| Docked heads (`tool.multi` `kind = "docked_head"`) | `klipper/common/extras/kiln_multihead_change.py`, `kiln_multihead_align.py`, `kiln_multihead_offsets.py` ([multihead](multihead/README.md)) | `count` | a subclass per printer: its carriages and which heads each has, its docks, the steps that lock and release a head and that switch carriages, its touch sensor | Creator 5; a starting point for the U1 |
 | Nozzle wiper (`nozzle.clean`) | `klipper/common/extras/kiln_nozzle_wipe.py` (`[kiln_nozzle_wipe]`: the setup step, `KILN_NOZZLE_WIPE`) | none: the wiper is the owner's, saved by the setup | config: `prepare_gcode`, `travel_gcode` (a safe way to X/Y), `keep_out` areas | Creator 5 |
 | Print start waits | `klipper/common/extras/kiln_print_start.py` (`[kiln_print_start]`: `_PRINT_START_HEAT`, `_PRINT_START_SLEEP`, the cancel) | none | none | Creator 5; the AD5X's `ad5x_soak` imports its helpers (its section names stay the AD5X's in 1.x) |
 | Filament lanes (`filament.lanes`) | Moonraker's `kiln_lanes.py` | `count`, `primary`, `eject`, ... | lane data (`lane_data`) | AD5X (IFS) |
@@ -119,14 +120,11 @@ between printers is given, not coded:
 Not done yet, in the order a second printer with the capability would
 need them:
 
-- **Docked tool changer** (`tool.multi` `kind = "docked_head"`): the change
-  sequence in `creator5_toolchange.py` (dock positions, approach path,
-  switch checks, the plan, `TOOL_RECOVER`) is generic; the grip motor is
-  the Creator 5's. A shared changer module with the grip and release as
-  printer hooks, and the tool-change and print-start macros in
-  `klipper/creator5/print.cfg` (`_KILN_TOOL_CHANGE`, the idle and pick-up
-  steps of `PRINT_START`) as shared macros over it. Its purge spot and
-  prime line are printer positions.
+- **The tool change macros** (`tool.multi` `kind = "docked_head"`): the
+  change itself is shared (`kiln_multihead_change`); the tool-change and
+  print-start macros in `klipper/creator5/print.cfg` (`_KILN_TOOL_CHANGE`,
+  the idle and pick-up steps of `PRINT_START`) and `TOOL_RECOVER` are not
+  yet. The purge spot and prime line are printer positions.
 - **One spool per tool as filament lanes**: the Creator 5 lists no
   `filament.lanes` yet; its per-tool filament switches and motion sensors
   could publish lane data as the IFS does, so lane plugins and screens work
