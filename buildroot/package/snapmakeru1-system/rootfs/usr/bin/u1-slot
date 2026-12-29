@@ -36,10 +36,17 @@ def die(msg):
 def misc():
     if os.environ.get('KILN_MISC'):
         return os.environ['KILN_MISC']
-    for u in glob.glob('/sys/class/block/*/uevent'):
+    # on the eMMC: an SD card or a USB disk may have partitions of the same
+    # names
+    for u in sorted(glob.glob('/sys/class/block/mmcblk*/uevent')):
         with open(u) as f:
             v = dict(l.strip().split('=', 1) for l in f if '=' in l)
-        if v.get('PARTNAME') == 'misc':
+        try:
+            with open(os.path.join(os.path.dirname(u), '..', 'device', 'type')) as f:
+                emmc = f.read().strip() == 'MMC'
+        except OSError:
+            emmc = False
+        if emmc and v.get('PARTNAME') == 'misc':
             return '/dev/' + v['DEVNAME']
     die('no misc partition')
 

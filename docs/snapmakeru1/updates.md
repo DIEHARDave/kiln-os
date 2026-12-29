@@ -27,5 +27,12 @@ Snapmaker's files are left as they are. `/oem` is mounted read-only, Kiln
 OS's data is one folder, `/userdata/kiln`, and the G-code folder is the same
 for both.
 
-If the data partition can't be mounted, the recovery starts, repairs it, and
-the next start is the usual one.
+Each start is counted before anything of it is used, so a start that
+crashes or hangs on the way counts like one that fails later. The data
+partition is checked read-only (`e2fsck -n`, after a mount that replays its
+journal) and never repaired by itself: Snapmaker's system shares it. If it
+can't be used, the recovery starts with `/data` in RAM, and so do the
+recovery's starts after its first. `u1-os data` checks it again, and when it
+is fine, the next start uses it. `u1-os repair --yes` repairs it with
+`e2fsck -fy`, which may move damaged files to `lost+found`, Snapmaker's
+included.

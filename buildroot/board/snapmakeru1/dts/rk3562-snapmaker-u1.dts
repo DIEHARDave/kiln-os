@@ -455,6 +455,11 @@
 	status = "okay";
 };
 
+/* The SoC's watchdog (S00kiln-wdt); rk3562.dtsi leaves it off */
+&wdt {
+	status = "okay";
+};
+
 /* Not fitted */
 &gmac0 {
 	/delete-property/ phy-handle;

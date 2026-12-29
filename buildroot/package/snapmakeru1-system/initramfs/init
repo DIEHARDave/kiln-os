@@ -6,9 +6,13 @@
 # says it got through, and with none left hands the printer to the other
 # slot, Snapmaker's.
 #
-# The data partition is checked and mounted here, because systems 1 and 2 are
-# files on it; the system finds it mounted on /userdata (S04kiln-data). If it
-# can't be mounted, the recovery starts and repairs it.
+# The start is counted first (pick), and then the data partition is checked,
+# read-only, and mounted here, because systems 1 and 2 are files on it; the
+# system finds it mounted on /userdata (S04kiln-data). Nothing is repaired by
+# itself: Snapmaker's system shares the partition (u1-os data, u1-os repair).
+# Without it the recovery starts, and a start that crashes or hangs on the way
+# counts like any other.
+# shellcheck disable=SC2154 # slot, order, starts, confirmed: u1-boot.sh
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 umask 022
 is_mounted() { grep -q " $1 " /proc/mounts 2>/dev/null; }
@@ -54,13 +58,13 @@ until u1_boot_init && SYSTEM=$(part "system$slot") && DATA=$(part userdata); do
 done
 
 OS=/userdata/kiln/os
-e2fsck -p "$DATA"
-if [ $? -lt 4 ] && mount -t ext4 -o noatime "$DATA" /userdata; then
-	:
-else
-	NODATA=1
-	say "the data partition can't be used now: the recovery starts"
-fi
+
+# data_up: the data partition on /userdata (pick calls it)
+data_up() {
+	data_check "$DATA" /userdata && mount -t ext4 -o noatime "$DATA" /userdata && return 0
+	say "the data partition can't be used now (u1-os data)"
+	return 1
+}
 
 pick
 if [ "$what" = other ]; then
@@ -72,6 +76,7 @@ if [ "$what" = other ]; then
 	say "the other slot never worked: trying the recovery again"
 	starts=1 what=r
 	state_write
+	[ -n "$data" ] || data_up || :
 	usable r || restart
 fi
 say "starting $what (order $order, start $starts, confirmed $confirmed)"

@@ -13,7 +13,16 @@
 #                    the one to go back to
 #   u1-os kernel ID  the boot partition is about to be written, with a header
 #                    of this BOOTID (then: u1-slot trial)
-# KILN_RUNNING replaces what is running (tests).
+#   u1-os data       the data partition, while it isn't mounted: checked
+#                    read-only (e2fsck -n). When it is fine, the recovery uses
+#                    it again from its next start
+#   u1-os repair --yes  the same after e2fsck -fy, which repairs it: it may
+#                    move damaged files to lost+found, also those of
+#                    Snapmaker's system, which shares the partition
+# The boot picker leaves the data partition alone when it can't be used, and
+# the recovery's starts after its first: /data is in RAM then.
+# KILN_RUNNING replaces what is running, KILN_RUN /run (tests).
+# shellcheck source=../lib/kiln/u1-boot.sh
 . "${KILN_BOOT_LIB:-/usr/lib/kiln/u1-boot.sh}"
 OS=${KILN_OS_DIR:-/userdata/kiln/os}
 
@@ -46,7 +55,27 @@ confirm)
 	# already and waits for the restart. That one stays on trial.
 	[ "$run" != "$first" ] || confirmed=1
 	starts=0 trial=0 bootid=$(boot_id)
+	# the recovery without the data partition: its next start goes without it
+	# too, until "u1-os data" finds it fine
+	[ ! -e "${KILN_RUN:-/run}/kiln/data.degraded" ] || [ "$run$first" != rr ] || starts=1
 	state_write || die "the state did not read back as written"
+	;;
+data|repair)
+	! mountpoint -q /userdata || die "the data partition is mounted: it is in use, not checked"
+	dev=$(part userdata) || die "no userdata partition"
+	if [ "$1" = repair ]; then
+		[ "${2:-}" = --yes ] || die "e2fsck -fy may move damaged files to lost+found, also Snapmaker's: u1-os repair --yes"
+		e2fsck -fy "$dev"
+		[ $? -lt 4 ] || die "e2fsck could not repair everything"
+	fi
+	mkdir -p "${KILN_RUN:-/run}/kiln/data-check"
+	KILN_FSCK_LOG=/dev/stdout data_check "$dev" "${KILN_RUN:-/run}/kiln/data-check" ||
+		die "$dev has errors, or doesn't mount: nothing changed (u1-os repair)"
+	if [ "$first" = r ]; then
+		starts=0
+		state_write || die "the state did not read back as written"
+	fi
+	echo "u1-os: the data partition is fine: the next start uses it"
 	;;
 failed)
 	[ "$run" = "$first" ] && [ "$confirmed" = 0 ] && [ "$first" != r ] || exit 1
@@ -68,6 +97,7 @@ use)
 	;;
 kernel)
 	case ${2:-} in ''|*[!0-9a-f]*) die "kernel ID" ;; esac
+	# shellcheck disable=SC2034 # state_write writes it
 	bootid=$(boot_id)/$2 trial=1
 	state_write || die "the state did not read back as written"
 	;;

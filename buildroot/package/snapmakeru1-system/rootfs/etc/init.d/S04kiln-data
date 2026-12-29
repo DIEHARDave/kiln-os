@@ -6,9 +6,10 @@
 # Kiln OS shares the eMMC with Snapmaker's system, which stays in the other
 # slot or comes back with a stock .bin. So its data is left as it is:
 #   /userdata   the userdata partition. Kiln's own is one folder in it,
-#               /userdata/kiln, bound on /data. The boot picker has checked
-#               and mounted it already when it could (u1-boot.sh): the
-#               running system may be a file on it
+#               /userdata/kiln, bound on /data. Only the boot picker checks
+#               and mounts it (u1-boot.sh): the running system may be a file
+#               on it. When it left it alone, it stays alone here, and /data
+#               is in RAM (u1-os data)
 #   /oem        Snapmaker's settings partition, read-only: the first start
 #               copies this printer's calibration, name and Wi-Fi from it
 #               (lib/printer-data.sh, S39u1-wifi)
@@ -16,41 +17,35 @@
 # printer_data/gcodes (Snapmaker's user lava and Kiln's klipper are both
 # uid 1000).
 umask 022
-. /usr/lib/ad5x/device.sh
-# /data in RAM: printer-health doesn't confirm a trial start with it
+. /usr/lib/kiln/u1-boot.sh
+# The layout S05ad5x-data and Klipper expect in /data
+layout() {
+	mkdir -p /data/ad5x /data/printer_data/gcodes
+	[ -e /data/ad5x/printer_data ] || [ -L /data/ad5x/printer_data ] ||
+		ln -s ../printer_data /data/ad5x/printer_data
+}
+
+# /data in RAM: printer-health doesn't confirm a trial start with it. It is
+# mounted here: S05ad5x-data would mount the whole userdata partition on an
+# empty /data
 degraded() {
-	echo "kiln-data: $*: /data is in RAM (S05ad5x-data)"
+	echo "kiln-data: $*: /data is in RAM"
 	mkdir -p /run/kiln
 	: > /run/kiln/data.degraded
+	mountpoint -q /data || mount -t tmpfs -o mode=0755 tmpfs /data
+	layout
 	exit 0
 }
 
 case "$1" in
 start)
-	oem=$(kiln_part oem)
-	[ -n "$oem" ] && mount -t ext4 -o ro,noload,nosuid,nodev "/dev/$oem" /oem ||
+	oem=$(part oem)
+	[ -n "$oem" ] && mount -t ext4 -o ro,noload,nosuid,nodev "$oem" /oem ||
 		echo "kiln-data: no /oem: nothing to take over from Snapmaker's settings"
-	if ! mountpoint -q /userdata; then
-		dev=$(kiln_part userdata)
-		[ -n "$dev" ] || degraded "no userdata partition"
-		dev=/dev/$dev
-		type=$(blkid -o value -s TYPE "$dev" 2>/dev/null)
-		[ "$type" = ext4 ] || degraded "$dev is ${type:-not formatted}, not ext4"
-		e2fsck -p "$dev" > /run/kiln-fsck.log 2>&1
-		rc=$?
-		if [ $rc -ge 4 ]; then
-			echo "kiln-data: e2fsck -p $dev: exit $rc, running e2fsck -fy"
-			e2fsck -fy "$dev" >> /run/kiln-fsck.log 2>&1
-			rc=$?
-		fi
-		[ $rc -lt 4 ] || degraded "e2fsck $dev: exit $rc (/run/kiln-fsck.log)"
-		mount -t ext4 -o noatime "$dev" /userdata || degraded "mounting $dev failed"
-	fi
+	mountpoint -q /userdata || degraded "the boot picker left the data partition alone"
 	mkdir -p /userdata/kiln
 	mount --bind /userdata/kiln /data || degraded "binding /userdata/kiln failed"
-	mkdir -p /data/ad5x /data/printer_data/gcodes
-	[ -e /data/ad5x/printer_data ] || [ -L /data/ad5x/printer_data ] ||
-		ln -s ../printer_data /data/ad5x/printer_data
+	layout
 	if [ ! -d /userdata/gcodes ]; then
 		mkdir -p /userdata/gcodes && chown 1000:1000 /userdata/gcodes
 	fi

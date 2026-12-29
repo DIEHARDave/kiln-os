@@ -20,18 +20,33 @@
 #            hashes of the kernel and the device tree); OLD/NEW while Kiln OS
 #            writes another one there
 # KILN_MISC, KILN_BOOT, KILN_CMDLINE replace the partitions and
-# /proc/cmdline (tests).
+# /proc/cmdline, KILN_SYS /sys (tests).
 
 STATE_AT=4096		# in sectors
 TRIES_NEW=3		# starts of a system on trial, or of a fallback
 TRIES_GOOD=5		# of a confirmed one: a few quick power cycles are fine
 
-# part NAME: its device
+# part NAME: its device, on the eMMC (an SD card or a USB disk may have
+# partitions of the same names)
 part() {
 	local u
-	u=$(grep -lx "PARTNAME=$1" /sys/class/block/*/uevent 2>/dev/null) || return 1
-	u=${u%/uevent}
-	echo "/dev/${u##*/}"
+	for u in $(grep -lx "PARTNAME=$1" "${KILN_SYS:-/sys}"/class/block/mmcblk*/uevent 2>/dev/null); do
+		u=${u%/uevent}
+		[ "$(cat "$u/../device/type" 2>/dev/null)" = MMC ] || continue
+		echo "/dev/${u##*/}"
+		return 0
+	done
+	return 1
+}
+
+# data_check DEV DIR: the data partition is fine. It is mounted on DIR first,
+# which replays its journal, then checked read-only (e2fsck -n): nothing is
+# repaired, Snapmaker's system shares it. Left unmounted.
+data_check() {
+	mount -t ext4 -o noatime "$1" "$2" || return 1
+	umount "$2" || return 1
+	e2fsck -n "$1" > "${KILN_FSCK_LOG:-/dev/null}" 2>&1
+	[ $? -lt 4 ]
 }
 
 # u1_boot_init: slot (_a, _b), MISC, BOOT
@@ -77,7 +92,8 @@ drop() {
 }
 
 # avb_read: U-Boot's own slot data (AvbABData, u1-slot): mine and other,
-# each "PRIORITY TRIES SUCCESSFUL"
+# each "PRIORITY TRIES SUCCESSFUL"; last_mine (1: this slot had the last good
+# start, as the system that started marked it)
 avb_read() {
 	local sum
 	# shellcheck disable=SC2046 # one word per byte
@@ -86,9 +102,9 @@ avb_read() {
 	sum=$(printf '%02x%02x%02x%02x' "${29}" "${30}" "${31}" "${32}")
 	[ "$(dd if="$MISC" bs=4 skip=512 count=7 2>/dev/null | crc32)" = "$sum" ] || return 1
 	if [ "$slot" = _a ]; then
-		mine="$9 ${10} ${11}" other="${13} ${14} ${15}"
+		mine="$9 ${10} ${11}" other="${13} ${14} ${15}" last_mine=$((${17} == 0))
 	else
-		mine="${13} ${14} ${15}" other="$9 ${10} ${11}"
+		mine="${13} ${14} ${15}" other="$9 ${10} ${11}" last_mine=$((${17} == 1))
 	fi
 }
 
@@ -114,19 +130,26 @@ avb_other() {
 }
 
 # pick: what to start now, in $what: 1, 2, r or other (Snapmaker's slot).
-# The caller's "usable WHAT" mounts it, or says no. NODATA set: the data
-# partition can't be used, so the recovery steps in for 1 and 2 (it repairs
-# the partition) and the order stays for the next start.
+# A start is counted before anything of it is used, so one that crashes or
+# hangs on the way counts too. The caller's "usable WHAT" mounts it, or says
+# no; its "data_up" mounts the data partition, or says no, and pick sets data
+# (1 or 0). Systems 1 and 2 are files on it: without it the recovery steps in
+# for them, and the order stays for the next start. The recovery tries the
+# data partition at its first start only, and later ones go without it.
 pick() {
 	local id max
 	id=$(boot_id)
-	mine='' fresh=''
+	mine='' fresh='' data='' last_mine=''
 	avb_read
 	if ! state_read; then
 		order=r starts=0 confirmed=0 trial=0 bootid=$id
 	fi
 	case /$bootid/ in */$id/*) ;; *) fresh=1 ;; esac
-	case $mine in *\ 0) [ "$trial" = 1 ] || fresh=1 ;; esac
+	# On trial, and not Kiln OS's own: Kiln OS starts a trial from this slot,
+	# confirmed, and leaves the last good start with it. When the other system
+	# ran in between (Kiln OS's new kernel never started, or it did not stay),
+	# it was installed from there, even with the same kernel.
+	case $mine in *\ 0) [ "$trial" = 1 ] && [ "$last_mine" = 1 ] || fresh=1 ;; esac
 	if [ -n "$fresh" ]; then
 		# a firmware file was installed: that system, whatever was there
 		order=r starts=0 confirmed=0 trial=0 bootid=$id
@@ -135,11 +158,14 @@ pick() {
 		what=${order%"${order#?}"}
 		max=$TRIES_NEW
 		[ "$confirmed" = 0 ] || max=$TRIES_GOOD
-		[ -z "${NODATA:-}" ] || [ "$starts" -ge $max ] || what=r
-		if [ "$starts" -lt $max ] && usable "$what"; then
+		if [ "$starts" -lt $max ]; then
 			starts=$((starts + 1))
 			state_write
-			return 0
+			if [ -z "$data" ] && { [ "$what" != r ] || [ "$starts" = 1 ]; }; then
+				if data_up; then data=1; else data=0; fi
+			fi
+			[ "$data" = 1 ] || what=r
+			usable "$what" && return 0
 		fi
 		echo "kiln-boot: $what doesn't start ($starts starts not finished)"
 		if [ "$order" = r ]; then
