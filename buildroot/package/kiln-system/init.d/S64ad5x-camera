@@ -1,5 +1,5 @@
 #!/bin/sh
-# USB cameras: one ustreamer per UVC camera, behind nginx as /webcam/ (first
+# Cameras: one ustreamer per UVC camera, behind nginx as /webcam/ (first
 # camera, 127.0.0.1:8090) and /webcam2/ (second camera, 8091). Stream:
 # /webcam/?action=stream or /webcam/stream, snapshot: /webcam/snapshot. The
 # camera's own MJPEG is passed through (--encoder=HW), so the CPU only copies
@@ -7,6 +7,9 @@
 # and nginx has a location only for /webcam/ and /webcam2/ (it is built
 # without PCRE, so each path is a fixed location). Further cameras are
 # logged and not started.
+# A built-in camera behind a Rockchip image processor (rkisp, the Snapmaker
+# U1's) comes before the USB ones. It gives plain pictures, so ustreamer
+# makes the JPEGs, and only one a second while nobody watches.
 #
 # /data/ad5x/camera.conf (optional, shell syntax):
 #   CAMERA=off            no cameras
@@ -30,6 +33,12 @@ MAX_CAMERAS=2
 # Capture nodes of UVC cameras, in USB port order: index 0 of each
 # interface (index 1 is the metadata node)
 cameras() {
+	{
+	for v in /sys/class/video4linux/video*; do
+		[ "$(cat $v/name 2>/dev/null)" = rkisp_mainpath ] || continue
+		echo "! /dev/$(basename $v)"
+		break
+	done
 	for v in /sys/class/video4linux/video*; do
 		[ -e "$v" ] || continue
 		[ "$(cat $v/index 2>/dev/null)" = 0 ] || continue
@@ -42,7 +51,8 @@ cameras() {
 		ids="$(cat $usb/idVendor 2>/dev/null):$(cat $usb/idProduct 2>/dev/null)"
 		case " $CAMERA_IGNORE " in *" $ids "*) continue ;; esac
 		echo "$(readlink -f $v/device) /dev/$(basename $v)"
-	done | sort | cut -d' ' -f2
+	done
+	} | sort | cut -d' ' -f2
 }
 
 # Moonraker's webcam list (Fluidd, HelixScreen). Camera n is registered
@@ -281,9 +291,12 @@ start() {
 		port=$((BASE_PORT + n - 1))
 		eval res=\${RESOLUTION_$n:-$RESOLUTION}
 		eval fps=\${FPS_$n:-$FPS}
+		source="--format=MJPEG --encoder=HW"
+		[ "$(cat /sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] ||
+			source="--format=UYVY --encoder=CPU --workers=2 --quality=80 --slowdown"
 		start-stop-daemon -S -b -m -p $RUN/$n.pid -x $USTREAMER -- \
 			--device=$dev --host=127.0.0.1 --port=$port \
-			--format=MJPEG --encoder=HW --resolution=$res \
+			$source --resolution=$res \
 			--desired-fps=$fps --persistent \
 			--drop-same-frames=30 --log-level=0 $buffers
 		# The OOM killer's first choice: a camera is the least needed
