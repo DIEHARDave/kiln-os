@@ -7,14 +7,13 @@ Klipper in it), and on one real U1 since 2026-12-27 (main board with the
 STM32, firmware 2.x in the other slot): see
 [Tested on a printer](#tested-on-a-printer). No files are published.
 
-Kiln OS updates and the way back to Snapmaker's firmware follow.
-
 - [device.md](device.md): the device profile (generated from
   `buildroot/board/snapmakeru1/device.toml`)
 - [hardware.md](hardware.md): the board, its MCUs and pins, and where each
   fact comes from
 - [updates.md](updates.md): how Kiln OS shares the printer with Snapmaker's
-  system, and the boot picker
+  system, the boot picker, updates, the boards' firmware and the way back to
+  stock
 
 ## What it is
 
@@ -97,6 +96,11 @@ other slot:
 | Pause and resume | parks the head at the back and cools the nozzle; resume reheats and prints on |
 | Filament run-out mid-print | pauses at once; auto replenish refuses heads with another filament, as stock |
 | Power cut mid-print | Klipper ready about 50 s later, same system, data partition clean |
+| Update with `u1-update`, and with the Update button in Fluidd (a test release on the LAN) | installed, started on trial, confirmed; a new kernel goes to the boot partition once |
+| Update whose Klipper never starts | back to the system before after 300 s, by itself |
+| Recovery copy | slot A's system partition equals the confirmed system, two minutes after its second start |
+| Start from a USB stick (`kiln-rescue.squashfs`) | starts from the stick, the eMMC unchanged; without the stick the system before |
+| Return to Snapmaker firmware (screen) | Snapmaker's system in the other slot starts, with its changes; the `.bin` brings Kiln OS back |
 | `SHAPER_CALIBRATE` | measures and saves (`snapmaker/input_shaper.json`), after the backport of mainline's Python 3.14 fix |
 | The heads' offset calibration, plate off | all four heads probed and saved; offsets within 0.06 mm of the last calibration |
 
