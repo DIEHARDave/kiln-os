@@ -123,10 +123,12 @@ test_creator5_stepglue.sh   creator5
 test_creator5_stagec.sh     creator5
 
 # The Snapmaker U1's own: the boards' firmware, the case camera, flow
-# calibration
+# calibration, a firmware file into the other slot, the slot tool
 test_u1_camera.py           snapmakeru1
 test_u1_flow_calc.py        snapmakeru1
 test_u1_mcu.py              snapmakeru1
+test_u1_update.py           snapmakeru1
+test_u1bin.py               snapmakeru1
 
 # Not run by tools/test_printer.sh ("-"): the builder runs these
 # (tools/autobuild.sh), or they need a built image, hardware, the network

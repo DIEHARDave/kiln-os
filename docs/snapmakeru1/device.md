@@ -2,7 +2,7 @@
 
 Generated from `buildroot/board/snapmakeru1/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
 
-**Experimental.** Kiln OS is in bring-up on this printer: no install or update files are published for it, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
+**Experimental.** Kiln OS is in bring-up on this printer: no install files are published for it; each release carries its update file, installed only where the printer's owner turned updates on, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
 
 | | |
 |---|---|
@@ -58,7 +58,7 @@ Generated from `buildroot/board/snapmakeru1/device.toml` by `buildroot/board/com
 | `net.ethernet` | no | none on the board; USB adapters work |
 | `net.wifi` | yes | AP6212 on SDIO (02d0:a9a6, brcmfmac) |
 | `camera` | found at start | the case camera (GC2053 on MIPI, behind the image processor) and USB (UVC) cameras |
-| `os.return_stock` | yes | install Snapmaker's own firmware file |
+| `os.return_stock` | yes | starts the firmware in the other slot; u1-update install FILE.bin puts Snapmaker's own file there first if it is gone |
 | `os.boot_recovery` | no |  |
 | `os.extended_memory` | no |  |
 | `os.own_bootloader` | no |  |

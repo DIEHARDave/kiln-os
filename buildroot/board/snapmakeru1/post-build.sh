@@ -11,9 +11,11 @@
 #   probe-features, run by S60u1-features and by udev.
 # - Wi-Fi firmware: only the AP6212's (BCM43430A1), its NVRAM under the name
 #   brcmfmac looks for last.
+# - /usr/lib/kiln/device/os-update: this printer's installer for Kiln OS
+#   updates (S68ad5x-update-agent's device mode).
+# - vendor-files.txt, and /etc/iqfiles for the camera's tuning.
 # - The mount points of the read-only root.
 set -e
-# - vendor-files.txt, and /etc/iqfiles for the camera's tuning.
 TARGET=$1
 BOARD=$BR2_EXTERNAL_AD5X_PATH/board/snapmakeru1
 
@@ -23,6 +25,7 @@ mkdir -p "$TARGET/usr/lib/kiln/device"
 : > "$TARGET/usr/lib/kiln/device/klipper-on"
 install -D -m 0755 "$BOARD/probe-features/probe-features" \
 	"$TARGET/usr/lib/kiln/device/probe-features"
+install -D -m 0755 "$BOARD/os-update" "$TARGET/usr/lib/kiln/device/os-update"
 install -D -m 0755 "$BOARD/probe-features/S60u1-features" \
 	"$TARGET/etc/init.d/S60u1-features"
 install -D -m 0644 "$BOARD/probe-features/63-kiln-camera-feature.rules" \
