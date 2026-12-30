@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Kiln OS on the Flashforge Adventurer 5M: install, update, remove. It runs
-# on Flashforge's system, with Zmod or without, as root:
+# Kiln OS on the Flashforge Adventurer 5M and 5M Pro: install, update,
+# remove. It runs on Flashforge's system, with Zmod or without, as root:
 #
 #   sh install.sh check         look only; says what would stop an install
 #   sh install.sh install       put Kiln in place; Kiln is the next start
@@ -11,8 +11,9 @@
 #   sh install.sh remove --all  these too
 #
 # From a USB stick (FAT32): Flashforge's start script unpacks
-# Adventurer5M-*.tgz from it and runs flashforge_init.sh, a link to this,
-# with "Adventurer5M" and a number. The file "action" says what to do.
+# Adventurer5M-*.tgz from it (a Pro's: Adventurer5MPro-*.tgz) and runs
+# flashforge_init.sh, a link to this, with the model and a number. The file
+# "action" says what to do.
 # kiln-install.txt on the stick is the log, and kiln-NAME.done says that
 # this stick has done its work: left in the printer it does nothing more.
 #
@@ -85,8 +86,11 @@ is_printer() {
 	[ "$(id -u)" = 0 ] || stop "this needs root"
 	! grep -q " init=/kiln/start" $SYS/proc/cmdline ||
 		stop "Kiln is running. Update it from its web page, or start Flashforge's system first (kiln-boot stock, then a restart)"
-	grep -q "^MACHINE=Adventurer5M\$" $SYS/opt/auto_run.sh 2>/dev/null ||
-		stop "this isn't a Flashforge Adventurer 5M"
+	MODEL=$(sed -n "s/^MACHINE=//p" $SYS/opt/auto_run.sh 2>/dev/null)
+	case $MODEL in
+	Adventurer5M|Adventurer5MPro) ;;
+	*) stop "this isn't a Flashforge Adventurer 5M or 5M Pro" ;;
+	esac
 	grep -q "PARTNAME=UDISK" $SYS/sys/class/block/mmcblk0p7/uevent 2>/dev/null &&
 		grep -q "PARTNAME=env-redund" $SYS/sys/class/block/mmcblk0p3/uevent ||
 		stop "the printer's storage isn't laid out as Kiln knows it"
@@ -149,6 +153,7 @@ zmod_done() {
 }
 
 arm() {	# SYSTEM
+	echo "$MODEL" > "$D/model" || stop "can't write in $D"	# S60ad5m-boards
 	zmod_done
 	# Zmod counts a start of its own that didn't come as a failure
 	armed=
@@ -239,8 +244,8 @@ from_stick() {
 	[ ! -e "$mark" ] || exit 1	# done before: a normal start
 	echo "Kiln OS $name" > "$MNT/kiln-install.txt" 2>/dev/null &&
 		sync || exit 1		# without a mark it would come again
-	[ "$1" = Adventurer5M ] || stop "this is for the Adventurer 5M, not for $1"
 	is_printer
+	[ "$1" = "$MODEL" ] || stop "this is for the Adventurer 5M and 5M Pro, not for $1"
 	# before the work: a start that fails doesn't do it again
 	echo "Delete this file to use the stick again." > "$mark" || stop "can't write on the stick"
 	sync

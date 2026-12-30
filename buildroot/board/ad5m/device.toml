@@ -1,4 +1,4 @@
-# Kiln OS device profile: Flashforge Adventurer 5M (AD5M).
+# Kiln OS device profile: Flashforge Adventurer 5M and 5M Pro (AD5M).
 #
 # The format is kiln-port-kit's profile, version 2 (docs/devices.md). The
 # build makes /etc/kiln/device.json from this file (board/common/
@@ -6,12 +6,13 @@
 #   buildroot/board/common/kiln_device.py check <this file>
 #
 # Port status: experimental. It is installed on one AD5M, starts and prints
-# there on Flashforge's own kernel, and has been updated there.
+# there on Flashforge's own kernel, and has been updated there. The Pro is
+# expected to work the same and hasn't been tried.
 
 profile_version = 2
 
 [device]
-name = "Flashforge Adventurer 5M"
+name = "Flashforge Adventurer 5M / 5M Pro"
 vendor = "Flashforge"
 model = "AD5M"
 id = "ad5m"
@@ -19,7 +20,7 @@ codename = "AD5M"
 status = "experimental"
 maintainers = ["DIEHARDave"]
 dt_compatible = ["flashforge,ad5m", "allwinner,sun8i-r528"]
-notes = "Only one AD5M was looked at. The AD5M Pro and other board versions are untested."
+notes = "Only one AD5M was looked at. The installer takes a 5M Pro too, and its filter fans are in klipper/ad5m/pro.cfg, but no Pro has been tried. Other board versions are untested."
 
 [soc]
 name = "Allwinner R528"

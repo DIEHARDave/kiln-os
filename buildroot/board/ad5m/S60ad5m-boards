@@ -14,6 +14,9 @@
 # and waits; ad5m-mcu answers it, as Flashforge's firmwareExe does. A
 # board that already runs Klipper sends nothing and gets nothing.
 #
+# On an Adventurer 5M Pro (/data/kiln/model, from the installer) ad5m.cfg
+# finds the Pro's own parts, pro.cfg, in /run/kiln-boot.
+#
 # Always exits 0: Klipper reports a board it can't reach. When a board needs
 # the power switch, /run/kiln-boot/switch-off tells S99kiln-boot.
 # In /data/ad5x/mcu: last-start.txt, and last-write.txt of a start that wrote.
@@ -40,6 +43,9 @@ start)
 		echo "boards: no GPIO $RESET/$BOOT0, main board left as it is"
 	fi
 	mkdir -p $L $RUN
+	rm -f $RUN/model-pro.cfg
+	[ "$(cat /data/kiln/model 2>/dev/null)" != Adventurer5MPro ] ||
+		ln -s /usr/share/kiln/klipper/ad5m/pro.cfg $RUN/model-pro.cfg
 	ad5m-mcu boot > $L/last-start.txt 2>&1
 	[ $? != 3 ] || : > $RUN/switch-off
 	grep "^ad5m-mcu: " $L/last-start.txt

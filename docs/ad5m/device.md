@@ -1,4 +1,4 @@
-# Flashforge Adventurer 5M
+# Flashforge Adventurer 5M / 5M Pro
 
 Generated from `buildroot/board/ad5m/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
 

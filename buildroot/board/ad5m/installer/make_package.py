@@ -11,6 +11,8 @@ Writes into OUTDIR:
                                    the same file (a hard link), for a
                                    running Kiln (kiln-update install)
   Adventurer5M-kiln-remove.tgz     takes Kiln away, from a USB stick
+  Adventurer5MPro-kiln-...         both stick files again (hard links), under
+                                   the name an Adventurer 5M Pro looks for
 The stick files have the name Flashforge's start script looks for, but they
 are plain tar files: its tar doesn't unpack gzip by itself. In them:
 manifest.json (every file's type, mode, owner and sha256), rootfs.tar.gz,
@@ -107,7 +109,8 @@ def main():
                       "failed.raw.gz")]
 
     for old in os.listdir(out):
-        if old.startswith(("Adventurer5M-kiln-", "kiln-os-")):
+        if old.startswith(("Adventurer5M-kiln-", "Adventurer5MPro-kiln-",
+                           "kiln-os-")):
             os.unlink(os.path.join(out, old))
     # the manifest first: an update looks at it before the rest
     full = os.path.join(out, "Adventurer5M-kiln-%s.tgz" % m["version"])
@@ -119,6 +122,9 @@ def main():
         out, "kiln-os-%s-flashforge-ad5m-update.tar" % m["version"]))
     package(os.path.join(out, "Adventurer5M-kiln-remove.tgz"),
             parts("remove", "remove"), mtime)
+    for name in (m["version"], "remove"):
+        os.link(os.path.join(out, "Adventurer5M-kiln-%s.tgz" % name),
+                os.path.join(out, "Adventurer5MPro-kiln-%s.tgz" % name))
     print("make_package: Kiln OS %s, %d entries, %d MB on the printer, "
           "%d MB to download" % (m["version"], len(m["files"]),
                                  m["size"] >> 20,

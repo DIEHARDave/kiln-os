@@ -13,8 +13,8 @@ python3 "$REPO/tools/make_defconfig.py" --check ad5m
 "$REPO/buildroot/board/ad5m/installer/make_package.py" rootfs.tar .
 
 cat > IMAGES.txt <<'TXT'
-Kiln OS for the Flashforge Adventurer 5M: EXPERIMENTAL. Never give these
-files to another printer.
+Kiln OS for the Flashforge Adventurer 5M and 5M Pro: EXPERIMENTAL. Tried on
+a 5M, not on a Pro. Never give these files to another printer.
 
 rootfs.ext4   the system, without a kernel: it runs on the printer's own
               Flashforge 5.4 kernel
@@ -24,5 +24,6 @@ Adventurer5M-kiln-VERSION.tgz    installs or updates Kiln, from a USB stick
 kiln-os-VERSION-flashforge-ad5m-update.tar    the same file, the name a
               running Kiln looks for
 Adventurer5M-kiln-remove.tgz     takes Kiln away, from a USB stick
+Adventurer5MPro-kiln-...         the same two files for a 5M Pro's USB stick
 See docs/ad5m/.
 TXT

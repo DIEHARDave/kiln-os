@@ -12,7 +12,14 @@ It installs on Flashforge's own system, with
 its firmware to the printer's two boards. Most results below are from a
 printer with zMod; "stock printer" marks the ones without.
 
-Tested on one AD5M (not the Pro) from 2026-12-27 to 2026-12-30:
+**The Adventurer 5M Pro** should work too, and the installer is made for it,
+but it hasn't been tried on one yet. zMod runs both models on the same board
+pins; the Pro adds two filter fans (`klipper/ad5m/pro.cfg`). Its stick files
+start with `Adventurer5MPro-`. `M106 P3` runs the filter fans and opens the air
+outlet. HelixScreen shows the printer as a 5M. For the first start and the
+first print, stay at the power switch.
+
+Tested on one AD5M (not a Pro) from 2026-12-27 to 2026-12-30:
 
 | What | Result |
 |---|---|
@@ -53,13 +60,14 @@ The build also makes these files in `buildroot/output-ad5m/images/`
 | `Adventurer5M-kiln-VERSION.tgz` | install or update, from a USB stick or over SSH |
 | `kiln-os-VERSION-flashforge-ad5m-update.tar` | the same bytes, under the name a running Kiln looks for |
 | `Adventurer5M-kiln-remove.tgz` | remove, from a USB stick |
+| `Adventurer5MPro-kiln-VERSION.tgz`, `Adventurer5MPro-kiln-remove.tgz` | the same two files, under the name a 5M Pro looks for |
 
 On a printer without zMod the installer first checks Flashforge's own
 firmware for the two boards (`/opt/PROGRAM/control/`): it is the way back,
 and without all of it nothing is installed.
 
-**From a USB stick** (FAT32): copy one of the `Adventurer5M-` files to it,
-nothing else with such a name, put it in and switch the printer on.
+**From a USB stick** (FAT32): copy one of the `Adventurer5M-` files to it
+(a Pro: `Adventurer5MPro-`), nothing else with such a name, put it in and switch the printer on.
 Flashforge's start script unpacks it and runs it. Kiln's start doesn't look at
 the stick: when Kiln is on the printer, run `kiln-boot stock` on it first (as
 root, over SSH), then restart with the stick in. Take the stick out when the
@@ -241,7 +249,7 @@ it starts first (`S60ad5m-boards`, before Klipper):
 
 Not tried on a printer: `remove --all`, an update from the web page, a nozzle
 over 220 C or a bed over 55 C in a print, Wi-Fi, and the accelerometer. Not at
-all: an AD5M Pro (the installer refuses it) and Kiln's own kernel.
+all: an AD5M Pro and Kiln's own kernel.
 
 ## Tests
 
