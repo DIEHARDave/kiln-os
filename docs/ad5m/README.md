@@ -9,11 +9,10 @@ are never written, and its root partition gets one empty file at most
 
 It installs on Flashforge's own system, with
 [zMod](https://github.com/ghzserg/zmod) or without. Without zMod Kiln writes
-its firmware to the printer's two boards, **which has been tried on emulated
-boards only, not on a printer**. All the results below are from a printer
-with zMod.
+its firmware to the printer's two boards. Most results below are from a
+printer with zMod; "stock printer" marks the ones without.
 
-Tested on one AD5M (not the Pro) from 2026-12-27 to 2026-12-29:
+Tested on one AD5M (not the Pro) from 2026-12-27 to 2026-12-30:
 
 | What | Result |
 |---|---|
@@ -28,6 +27,10 @@ Tested on one AD5M (not the Pro) from 2026-12-27 to 2026-12-29:
 | System that worked, then crashed, hung, froze or lost its `init` | the other system started |
 | Both systems crashing | zMod started |
 | Power switched off in a start, and while an update was unpacked | no harm |
+| Stock printer: install from a USB stick, zMod and its board firmware removed before | both boards written at the first start |
+| Stock printer: a PLA print on Kiln's board firmware | passed, 557 seconds, at least 25 MB free |
+| Back to Flashforge's system from there (`kiln-boot stock`, restart) | it started with no power cycle |
+| Toolhead board half written, and with firmware that doesn't start | written again after the power was off once |
 
 ## The image
 
@@ -169,6 +172,10 @@ start of Kiln takes about two minutes longer for it.
   way. Kiln goes on at the next power-on. Up to five such starts in a row
   don't count as starts that weren't confirmed. If the board still isn't
   ready after that, Flashforge's system comes back and writes its firmware.
+- The toolhead board's boot loader ignores a block that arrives incomplete
+  and gives no answer. `ad5m-mcu` sends such a block again, up to three
+  times. A block that was stored isn't sent again: the boot loader would
+  store it twice.
 - The main board is written through its chip's ROM boot loader, and the
   toolhead board's boot loader isn't written, so a board that lost power
   while it was written can be written again.
@@ -232,8 +239,7 @@ it starts first (`S60ad5m-boards`, before Klipper):
 
 ## Not done
 
-Not tried on a printer: Kiln's board firmware and an install without zMod,
-`remove --all`, an update from the web page, a nozzle
+Not tried on a printer: `remove --all`, an update from the web page, a nozzle
 over 220 C or a bed over 55 C in a print, Wi-Fi, and the accelerometer. Not at
 all: an AD5M Pro (the installer refuses it) and Kiln's own kernel.
 

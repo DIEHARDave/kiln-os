@@ -304,7 +304,11 @@ def eboard(want):
         if not eboard_to_loader(d):
             say("toolhead board: its boot loader doesn't answer")
             return False
-    if not flash_iap.flash_iap(EBOARD, FIRMWARE + "/eboard.hex"):
+    # Its boot loader ignores a block that came incomplete, without an answer,
+    # and takes it when it comes again (tried on a printer 2026-12-30). One it
+    # did store would be stored twice: then the firmware doesn't start, the
+    # check below fails and the next power-on writes it again.
+    if not flash_iap.flash_iap(EBOARD, FIRMWARE + "/eboard.hex", resend=3):
         return False
     got = version_of(identify(EBOARD, 10))
     if got != want:

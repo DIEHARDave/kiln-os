@@ -206,6 +206,8 @@ class Head(Board):
     deaf = False        # nothing brings the boot loader
     resets = 0
     cut = 0             # stops taking blocks after this many
+    drop = None         # this block comes incomplete, once: no answer
+    noise = None        # this block's answer is damaged
     lost = 0            # start commands it still misses after a write
 
     def power_on(self):
@@ -248,9 +250,14 @@ class Head(Board):
                     break
                 if self.cut and len(self.new) >= self.cut * 1024:
                     return out
-                self.new += self.partial[4:1028]
+                block, n = self.partial[:1030], len(self.new) // 1024
                 self.partial = self.partial[1030:]
-                out += b"\x06"
+                if n == self.drop:
+                    self.drop = None
+                    continue
+                # a block that comes twice is stored twice, as on the real one
+                self.new += block[4:1028]
+                out += b"\x86" if n == self.noise else b"\x06"
             elif self.partial[:1] == b"\x04":
                 self.partial = self.partial[1:]
                 self.flash = self.new
@@ -435,6 +442,24 @@ check("toolhead write cut off: 3", (p.start(power=True), p.pictures[-1]),
 p.head.cut = 0
 check("  warm restart: 3 again, nothing sent into the half write",
       p.start(), 3)
+check("  after the power switch: written", (p.start(power=True), p.result()),
+      (0, (WANT, WANT)))
+p.end()
+
+now = p = Printer(WANT, STOCK)
+p.head.drop = 1
+check("a block that gets no answer is sent again",
+      (p.start(power=True), p.result(), p.head.writes),
+      (0, (WANT, WANT), 1))
+check("  the toolhead has every block once",
+      p.head.flash[:4000] == image(WANT, 4000), True)
+p.end()
+
+now = p = Printer(WANT, STOCK)
+p.head.noise = 1
+check("a block with a damaged answer isn't sent again: 3",
+      (p.start(power=True), len(p.head.new)), (3, 2048))
+p.head.noise = None
 check("  after the power switch: written", (p.start(power=True), p.result()),
       (0, (WANT, WANT)))
 p.end()
