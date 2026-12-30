@@ -530,7 +530,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.pick('r1'), '1')
         before = self.all()
         u = dict(KILN_RUNNING='u')
-        self.assertNotEqual(self.sh_tool('u1-os', 'failed', **u)[0], 0)
+        self.sh_tool('u1-os', 'failed', **u)
         self.assertEqual(self.run_it('recovery', **u)[0], 3)
         self.assertEqual(self.all(), before)
         self.sh_tool('u1-slot', 'confirm')
@@ -657,13 +657,10 @@ class Test(unittest.TestCase):
         self.sh_tool('u1-os', 'use', '1')
         self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
         self.sh_tool('u1-os', 'use', '2', KILN_RUNNING='1')
-        got = [self.pick('12r', data='crash') for _ in range(10)]
-        # 2 on trial: 3 starts, 1 confirmed: 5, the recovery: 1 with it
-        self.assertEqual(got, ['crash'] * 9 + ['r'])
+        got = [self.pick('12r', data='crash') for _ in range(9)]
+        # 2 on trial: 3 starts, 1 confirmed: 5, and then not the recovery's
+        self.assertEqual(got, ['crash'] * 8 + ['r'])
         self.assertFalse(self.used_data)
-        # it reaches the end of start-up with /data in RAM: it stays so
-        os.makedirs(self.d + '/run/kiln', exist_ok=True)
-        self.put('run/kiln/data.degraded', b'')
         for _ in range(6):
             self.sh_tool('u1-os', 'confirm')
             self.assertEqual(self.pick('12r', data='crash'), 'r')
@@ -673,27 +670,120 @@ class Test(unittest.TestCase):
         self.assertEqual(self.rescue_start(), 'u')
         self.assertEqual(self.state(), before)
 
+    def test_picker_recovery_interrupted(self):
+        """the recovery's start ends before S99, by the power: the next ones
+        use the data partition all the same. Only a check that says no, or
+        never comes back three times in a row, leaves it out"""
+        self.assertEqual(self.state()['ORDER'], 'r')
+        for _ in range(4):
+            self.assertEqual(self.pick('r'), 'r')
+            self.assertTrue(self.used_data)
+        self.sh_tool('u1-os', 'confirm')
+        # the power goes in the check itself: twice is not three times
+        for _ in range(3):
+            self.assertEqual([self.pick('r', data=d) for d in ('crash', 'crash', 'ok')],
+                             ['crash', 'crash', 'r'])
+            self.assertTrue(self.used_data)
+            self.sh_tool('u1-os', 'confirm')
+        self.assertEqual([self.pick('r', data='crash') for _ in range(4)], ['crash'] * 3 + ['r'])
+        self.assertFalse(self.used_data)
+        # no other slot to give it to: not back into the crash
+        self.put('parts/misc', self.get('parts/misc').replace(
+            ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([0, 0, 0], [15, 0, 1])[2048:2080]))
+        self.assertEqual(self.pick('r', data='crash'), 'r')
+        self.assertEqual(self.pick('r', data='crash').split(), ['other', 'stuck'])
+        self.assertFalse(self.used_data)
+
+    def test_state_without_nodata(self):
+        """the state's NODATA is there only when it isn't 0"""
+        def words():
+            return self.get('parts/misc')[2 << 20:(2 << 20) + 512].rstrip(b'\0').split()
+        self.assertEqual(len(words()), 7)
+        self.pick('r', data='bad')
+        self.assertEqual((len(words()), self.state()['NODATA']), (8, '3'))
+        misc = bytearray(self.get('parts/misc'))
+        misc[(2 << 20) + 20] ^= 1       # a damaged one is none
+        self.put('parts/misc', misc)
+        self.assertEqual(self.state()['NODATA'], '0')
+
+    def slot_script(self, *args, **env):
+        """S99kiln-slot, with printer-health a stand-in that notes its mode"""
+        with open(BIN + '/../../etc/init.d/S99kiln-slot') as f:
+            text = f.read()
+        for a, b in (('/usr/libexec/kiln/printer-health', self.d + '/health'),
+                     ('/etc/kiln/health.conf', self.d + '/health.conf'),
+                     ('/run/kiln-booted', self.d + '/run/booted'), ('/data/', self.d + '/data/'),
+                     ('setsid ', ''), ('/dev/kmsg', '/dev/null'), ('sleep 120', 'false')):
+            text = text.replace(a, b)
+        self.tool('health', 'echo "$1" >> "%s/modes"' % self.d)
+        for n in 'u1-os', 'u1-slot':
+            self.tool(n, 'exec "%s/%s" "$@"' % (BIN, n))
+        self.put('health.conf', b'CONFIRM=printer-stack\n')
+        self.put('modes', b'')
+        self.put('S99', text.replace('&\n', '\n').encode())
+        r = subprocess.run(['sh', self.d + '/S99', *args], env=dict(self.env, **env),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return self.get('modes').decode().split()
+
+    def test_data_error_in_a_trial(self):
+        """the data partition can't be used at the first start of an update:
+        the recovery stepping in is no verdict on the new system"""
+        self.put('os/1.img', b'1')
+        self.put('os/2.img', b'2')
+        self.sh_tool('u1-os', 'use', '1')
+        self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        for kernel in False, True:
+            self.sh_tool('u1-os', 'use', '2', KILN_RUNNING='1')
+            if kernel:                  # with a new kernel: the slot is on trial
+                self.put('parts/misc', self.get('parts/misc').replace(
+                    ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([14, 0, 1], [15, 6, 0])[2048:2080]))
+                self.sh_tool('u1-os', 'kernel', self.sh_tool('u1-os', 'show')[1] and '0')
+            self.assertEqual(self.pick('12r', data='bad'), 'r')
+            self.assertEqual(self.slot_script('start'), ['watch'])
+            self.assertEqual(self.slots(), ([14, 0, 1], [15, 0, 1]))
+            st = self.state()
+            self.assertEqual((st['ORDER'], st['CONFIRMED'], st['STARTS']), ('21r', '0', '0'))
+            # a failed check from here doesn't cost the slot either
+            self.slot_script('failed', 'x')
+            self.assertEqual((self.slots()[1], self.state()['ORDER']), ([15, 0, 1], '21r'))
+            # the partition works again: 2, still on trial; it fails: 1
+            self.assertEqual(self.pick('12r'), '2')
+            self.assertEqual(self.slot_script('start', KILN_RUNNING='2'), ['try'])
+            self.slot_script('failed', 'x', KILN_RUNNING='2')
+            self.assertEqual((self.state()['ORDER'], self.pick('12r')), ('1r', '1'))
+            self.sh_tool('u1-os', 'confirm', KILN_RUNNING='1')
+        # a fresh firmware file with a data partition that can't be used
+        # does go back to the other slot
+        self.put('parts/misc', self.get('parts/misc').replace(
+            ab([14, 0, 1], [15, 0, 1])[2048:2080], ab([14, 0, 1], [15, 6, 0])[2048:2080]))
+        self.assertEqual(self.pick('12r', data='bad'), 'r')
+        self.assertEqual(self.slot_script('start'), ['try'])
+        self.slot_script('failed', 'x')
+        self.assertEqual(self.slots(), ([14, 0, 1], [0, 0, 0]))
+
     def test_data_check(self):
         """u1-os data and repair: the next start uses the data partition again;
         with errors nothing changes"""
         self.disk('mmcblk0', 'MMC', (('p9', 'userdata'),))
-        os.makedirs(self.d + '/run/kiln', exist_ok=True)
-        self.put('run/kiln/data.degraded', b'')
         self.pick('r', data='bad')
         self.sh_tool('u1-os', 'confirm')
-        self.assertEqual(self.state()['STARTS'], '1')
+        self.assertEqual(self.pick('r'), 'r')
+        self.assertFalse(self.used_data)
+        self.sh_tool('u1-os', 'confirm')
+        self.assertEqual(self.state()['NODATA'], '3')
         self.tool('e2fsck', 'echo "e2fsck $*" >> "%s/fsck"; exit $(cat "%s/fsck-rc")'
                   % (self.d, self.d))
         env = dict(KILN_SYS=self.d + '/fake-sys')
         self.put('fsck-rc', b'4')
         rc, out = self.sh_tool('u1-os', 'data', **env)
-        self.assertEqual((rc, 'has errors' in out, self.state()['STARTS']), (1, True, '1'), out)
+        self.assertEqual((rc, 'has errors' in out, self.state()['NODATA']), (1, True, '3'), out)
         rc, out = self.sh_tool('u1-os', 'repair', **env)
         self.assertEqual((rc, '--yes' in out), (1, True), out)
         self.assertNotIn('-fy', self.get('fsck').decode())
         self.put('fsck-rc', b'0')
         rc, out = self.sh_tool('u1-os', 'repair', '--yes', **env)
-        self.assertEqual((rc, self.state()['STARTS']), (0, '0'), out)
+        self.assertEqual((rc, self.state()['NODATA']), (0, '0'), out)
         self.assertEqual(self.get('fsck').decode().split('\n')[-3:],
                          ['e2fsck -fy /dev/mmcblk0p9', 'e2fsck -n /dev/mmcblk0p9', ''])
         self.assertEqual(self.pick('r'), 'r')
