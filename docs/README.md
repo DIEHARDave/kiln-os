@@ -89,6 +89,7 @@ Each printer's hardware and stock behaviour has its own folder.
 **Experimental.** Kiln OS doesn't run on the Creator 5 yet: the port is in bring-up, no install or update files are published for it, and nothing in this folder is for a printer you rely on.
 
 - [creator5/README.md](creator5/README.md): what the port covers, its state, and the plan.
+- [creator5/changes.md](creator5/changes.md): what changed for it since v1.3.1-rc8.
 - [creator5/hardware.md](creator5/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
 - [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.

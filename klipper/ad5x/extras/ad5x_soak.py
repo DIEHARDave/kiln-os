@@ -6,6 +6,7 @@
 #
 # BED_SOAK_CALIBRATE BED=80 [POINTS=5|1] [NOZZLE=140] [NOZZLE_SOAK=300]
 #     [INTERVAL=60] [STABLE=0.02] [WINDOW=240] [MAX=1500] [FORCE=1] [CLEAN=1]
+#     [ESTIMATE=0]
 #   From a cold bed: home, prepare the nozzle at the purge-box brush (no
 #   plate scrub; CLEAN=0 only for an already clean nozzle), then nozzle to
 #   NOZZLE, held there NOZZLE_SOAK seconds
@@ -26,6 +27,14 @@
 #   the centre: the shape change), from (the starting temperature), date.
 #   Heaters off at the end. On the AD5X at 60 C: the centre moved 0.16 mm
 #   and was settled after 5 min, one corner crept for about 13.
+#   ESTIMATE=1: then, with the bed settled and still hot, the nozzle is
+#   brushed again and Z_OFFSET_ESTIMATE (ad5x_zestimate.py) measures the
+#   print Z offset with the load cells, at the nozzle temperature the
+#   print start's Z check probes at too (140 C). Told with the bed
+#   temperature and the saved offset, never set; a good one is also kept in
+#   the calibration's entry (estimate, mm). Left out when the bed had not
+#   settled within MAX. The soak's result is saved before it, so neither an
+#   estimate that fails nor a stop during it loses that.
 # BED_SOAK_START BED= FROM= [SECONDS=] [PER_DEGREE=3] [MAX=300] [MODE=]
 #   PRINT_START, when the bed has reached BED (FROM: its temperature when
 #   the print started). The soak: SECONDS if given; none when FROM was
@@ -41,7 +50,8 @@
 #   cells' own scatter limits it; the calibration is the better guide.
 # API ad5x_soak/abort (Moonraker: JSON-RPC printer.ad5x_soak.abort, HTTP
 #   POST /printer/ad5x_soak/abort; HelixScreen's Stop): ends a running
-#   calibration within a second, heaters off, nothing saved. A G-code
+#   calibration within a second, heaters off, nothing saved (during
+#   ESTIMATE=1's estimate within a few, the soak saved already). A G-code
 #   command couldn't: the calibration holds the G-code queue.
 # BED_SOAK_ENABLE [ENABLE=0|1]
 #   The soak on or off for every print (saved: ad5x_bed_soak_on; a
@@ -246,6 +256,11 @@ class BedSoak:
             return
         self.cancel_watch.check(self.gcode.error)
 
+    def check_stop(self):
+        """For what a running calibration calls (Z_OFFSET_ESTIMATE): the
+        calibration's error once it is to stop."""
+        self._check_cancel()
+
     def _handle_abort(self, web_request):
         if self.running:
             self.abort = True
@@ -305,6 +320,11 @@ class BedSoak:
         stable = gcmd.get_float('STABLE', .02, above=0.)
         window = gcmd.get_float('WINDOW', 240., minval=interval)
         max_s = gcmd.get_float('MAX', 1500., minval=window)
+        estimate = gcmd.get_int('ESTIMATE', 0, minval=0, maxval=1)
+        if estimate and self.printer.lookup_object(
+                'ad5x_zestimate', None) is None:
+            raise gcmd.error("BED_SOAK_CALIBRATE: ESTIMATE=1 needs "
+                             "[ad5x_zestimate]; update ad5x.cfg")
         start = self._temp('heater_bed')
         if start > 40. and not gcmd.get_int('FORCE', 0):
             raise gcmd.error("The bed is at %.0f C: start from a cold bed "
@@ -376,13 +396,23 @@ class BedSoak:
                     break
                 self._sleep(max(0., t0 + t + interval
                                 - self.reactor.monotonic()))
+            if estimate:
+                # Saved first: whatever the estimate does, the soak counts
+                done = self._finish(gcmd, bed, start, stable, window,
+                                    readings)
+                self._estimate(gcmd, bed, clean, done)
         finally:
             self.running = False
             self.abort = False
             self.gcode.run_script_from_command("M140 S0\nM104 S0\nM106 S0")
             self._status("")
-        if not readings[0]:
-            return
+        if readings[0] and not estimate:
+            self._finish(gcmd, bed, start, stable, window, readings)
+
+    def _finish(self, gcmd, bed, start, stable, window, readings):
+        """The calibration's result, saved and told; whether every point
+        settled."""
+        npts = len(readings)
         settle = settle_time(readings[0], stable)
         corners = max([settle_time(r, stable) for r in readings[1:]] or [0.])
         last4 = [sum(z for t, z in r[-4:]) / len(r[-4:]) for r in readings]
@@ -404,6 +434,52 @@ class BedSoak:
                "or less than the centre, the slowest settled after %d s"
                % (warp, corners),
                "" if done else " (not all settled within MAX)", settle))
+        return done
+
+    def _estimate(self, gcmd, bed, clean, done):
+        """ESTIMATE=1: the print Z offset from the load cells on the settled
+        bed. Told, never set."""
+        if not done:
+            gcmd.respond_info("Z offset estimate left out: the bed had not "
+                              "settled within MAX")
+            return
+        self._status("Bed soak test: estimating Z offset")
+        why = None
+        try:
+            self._check_cancel()
+            if clean:
+                # Half an hour at NOZZLE since the last brushing. No scrub
+                # on the plate's edge (CLEAN=0), as in the calibration
+                self.gcode.run_script_from_command("_NOZZLE_BRUSH")
+                self._check_cancel()
+            self.gcode.run_script_from_command("Z_OFFSET_ESTIMATE CLEAN=0")
+        except self.gcode.error as e:
+            if self.printer.is_shutdown():
+                raise
+            why = "no result (%s)" % (e,)
+            if self.abort or self.cancel_watch.active:
+                why = "stopped"
+        # An estimate cut short leaves the nozzle 1 mm over the plate
+        self.gcode.run_script_from_command("G90\nG1 Z10 F600")
+        if why is not None:
+            gcmd.respond_info("Z offset estimate: %s. The bed soak is saved."
+                              % (why,))
+            return
+        res = self.printer.lookup_object('ad5x_zestimate').get_status(
+            self.reactor.monotonic())
+        z, saved = res['estimate'], res['saved']
+        msg = ("Z offset estimate with the bed settled at %.0f C (nozzle "
+               "%.0f C): %.3f mm; saved now: %s. Nothing was changed."
+               % (self._temp('heater_bed'), self._temp('extruder'), z,
+                  "none" if saved is None else "%.3f mm" % (saved,)))
+        if res['r2'] < .95:
+            gcmd.respond_info(msg + " The fit is poor: don't use it.")
+            return
+        self.calibration["%d" % (round(bed),)]['estimate'] = z
+        self._save()
+        gcmd.respond_info(msg + " To use it: SET_GCODE_OFFSET Z=%.3f (kept "
+                          "for every print), then check a first layer."
+                          % (z,))
 
     # The setup wizard's mesh
     def settle_seconds(self, bed, start):

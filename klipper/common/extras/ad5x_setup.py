@@ -242,6 +242,13 @@ class AD5XSetup:
                                            minval=0.)
         self.guard_samples = config.getint('patch_guard_samples', 3,
                                            minval=1, maxval=20)
+        # Before every test patch after the first (the nozzle stayed hot
+        # while the user looked at the last one, and oozed): G-code that
+        # cleans it, e.g. a purge and wipe at the printer's purge box. Run
+        # line by line, so an abort stops it after the current one; it
+        # leaves the G-code offset alone. Empty: nothing
+        self.patch_clean = [line.strip() for line in config.get(
+            'patch_clean_gcode', '').split('\n') if line.strip()]
         # Files
         self.tuning_file = config.get(
             'tuning_file', '/home/klipper/printer_data/config/%s' % (
@@ -1876,6 +1883,8 @@ class AD5XSetup:
         index = 0
         while True:
             self.state = "waiting_user"
+            if index:
+                self._clean_for_patch()
             self._act("printing_patch", index + 1)
             self._set("Test patch %d: press Closer until the lines touch and "
                       "flatten. Gaps or lifted edges: Closer. Squashed, "
@@ -2056,6 +2065,16 @@ class AD5XSetup:
             delta, self.z_deltas = self.z_deltas[0], self.z_deltas[1:]
             self._gcode("SET_GCODE_OFFSET Z_ADJUST=%.4f MOVE=1" % (delta,))
             self._set("Z offset %.3f mm" % (self._zoffset(),))
+    def _clean_for_patch(self):
+        """patch_clean_gcode, before another test patch. A live Z change
+        made meanwhile waits for the patch's first line, and the patch
+        guard starts after it (its baseline from the clean nozzle)."""
+        if not self.patch_clean:
+            return
+        self._act("cleaning")
+        self._set("Cleaning the nozzle for the next test patch", .5)
+        for line in self.patch_clean:
+            self._gcode(line)
     def _patch_gcode(self, index):
         """One layer, patch_size square, lines along X, beside the last
         patch; a prime line in front of it. Ends lifted, parked behind."""
@@ -2934,6 +2953,8 @@ class AD5XSetup:
         index = 0
         while True:
             self.state = "waiting_user"
+            if index:
+                self._clean_for_patch()
             self._act("printing_patch", index + 1)
             self._set("Test patch %d: Closer until the lines touch and "
                       "flatten; squashed, torn lines: Away" % (index + 1,), .5)
@@ -3112,12 +3133,13 @@ class AD5XSetup:
     def heat_and_wait(self, targets, progress=(0., 1.)):
         """Heaters {name: temp} on, wait within 1 C (abortable)"""
         self._heat_and_wait(dict(targets), tuple(progress))
-    def ask(self, title, text, buttons, prompt=None):
+    def ask(self, title, text, buttons, prompt=None, until=None):
         """Wait for one of buttons [(label, key[, style])]; returns the
         key. The status prompt is prompt (default: the step's name); the
         answer comes with ACTION=answer ANSWER=<key> (endpoint: answer),
         or ACTION=accept for a key "accept". No answer in user_timeout: a
-        command error."""
+        command error. until: called while waiting; what it returns, when
+        that is something, is the answer (the printer saw it itself)."""
         if isinstance(text, str):
             text = [text]
         keys, shown = [], []
@@ -3148,6 +3170,9 @@ class AD5XSetup:
                     raise self.printer.command_error(
                         "No answer for %.0f min: stopped" % (
                             self.user_timeout / 60.,))
+                seen = until() if until is not None else None
+                if seen:
+                    return seen
                 self._pause(.1)
             return self.answer
         finally:

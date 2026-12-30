@@ -923,7 +923,7 @@ used: the default instead):
   on at the speed it had, 80 % at most. The bed's heater is on mains and doesn't count.
   Klipper's `controller_fan`s still decide when the fans run; the module sets their `fan_speed` and
   `idle_speed`, which their once-a-second check applies. `TEST=<s>` (1-60; HelixScreen's Test
-  board fan, 10 s; it has no button for the power supply's yet) runs a fan at its setting even with the printer idle, to hear it or see it turn;
+  buttons, 10 s) runs a fan at its setting even with the printer idle, to hear it or see it turn;
   `TEST=0` stops it.
 
 ## Tool alignment
@@ -1109,13 +1109,21 @@ Machine end G-code: `PRINT_END`. Leave the slicer's own `M104`/`M109`/`M190` bef
 off). The `is_extruder_used` and `chamber_temperature` placeholders are to be checked against
 the Orca version in use; a file without them still prints with `TOOL` and `EXTRUDER`.
 
-Parameters: `BED` (default 60), `TOOL` 0-3 (default the tool on the carriage, else 0),
+Parameters: `BED` (default 60), `TOOL` 0-3 (left out: see below),
 `EXTRUDER` (default its `T<n>_TEMP`, else 220; within `min_extrude_temp` .. `max_temp` - 10),
 `T0_TEMP`..`T3_TEMP` (0 = unused; kept for the tool's pick-up), `CHAMBER`
 (heated only when the config has `[heater_generic chamber_heater]`; none yet, so a console line),
 `CHAMBER_WAIT=1`, `LEVEL=1|0` (new mesh / the saved `default`), `ADAPTIVE=1|0`, `SOAK=<s>`,
 `BRIM=<mm>`, `PURGE=<mm>` (0-100). The macro's variables hold the defaults (`mesh_every_print`,
 `adaptive_mesh`, `soak_per_degree` 3 s/C up to `soak_max` 600 s, `travel_z` 10, `purge` 0).
+
+**A file that doesn't name its tool.** Without `TOOL=` the print uses the only tool the file has
+a temperature for (`T<n>_TEMP`), else the only one with filament. When it could be several, the
+print waits at its `PRINT_START` line, before that line heats or moves anything, and the screen,
+Fluidd and Mainsail ask "Which toolhead?", with a button for each tool that has filament, its
+material and color. The answer (`KILN_PRINT_TOOL T=<n>`) runs the line again with that tool and
+counts for that print alone. Resume asks again, Cancel ends the print. Typed in the console there is
+no file to hold: the tool on the carriage, else T0.
 
 No purge by default: each tool keeps its own filament, so there is no color to flush, and the
 prime line primes the nozzle. `PURGE=<mm>` purges at the purge spot first, for old plastic after a
@@ -1221,6 +1229,19 @@ variables). After an unload the filament is only out of the tool's drive gears (
 extruder motor is the only filament motor): a console line and a screen dialog tell the owner to
 pull it out of the tube by hand. Without a wiper set up (`NOZZLE_WIPER_SETUP`), a purged strand
 is pulled off by hand.
+Idle, the bed goes down to Z 60 first (`_KILN_FILAMENT` `purge_z`): a strand piled up to the
+nozzle on a printer whose purge spot had been moved over the plate (2026-12-28).
+
+**Changing filament, guided.** `KILN_CHANGE_FILAMENT [T=<n>]` (the Filament page's Change; the setup
+step `filament_change` in `creator5_carriage.py`) is the usual way, with the nozzle cold until the
+last step. The toolhead's side lever pressed halfway takes the drive gear off the filament, all
+the way it cuts it, below the gear. So: the toolhead off its dock (docked, the tube bends too
+sharply to feed), the old filament cut and pulled out at the spool side (the page goes on when
+`filament_t<n>` no longer sees it), the new material, the new filament pushed in with the lever
+held halfway until it stops, the toolhead back in its dock, then `LOAD_FILAMENT` at the hotter
+of the two materials' temperatures: the piece left below the blade comes out ahead of the new
+filament. "Purge more" is 30 mm; "Nothing came" goes back to taking the toolhead off. Not while
+a print runs or is paused.
 
 **Materials.** `[kiln_materials]` (print.cfg, `klipper/common/extras/kiln_materials.py`) keeps
 each tool's material as the AD5X keeps its IFS slots', with the same helpers: `KILN_SET_MATERIAL
@@ -1302,13 +1323,18 @@ same temperature after the change adds none. Klipper's `M109` waits until the PI
 three (2026-12-23, a four-color print, PETG at 245 C, idle 170 C): 13-15 s a change instead of
 67 s, 9 s with `dock_speed` 40 (cold).
 
+With a pad set up beside the purge spot, a tool that comes out hot is wiped there before it goes
+back to the print (`wipe_hot` 1, no purge): in a four-color tile without it (2026-12-28, 15
+changes, 18.0 s on average) the red left a few specks on the white. `wipe_hot` 0 goes straight
+to the print.
+
 **Heat for cleaning.** Take a tool out of its dock and set its temperature on the screen (tap
 the nozzle temperature, pick the tool in the temperature graph's tool row, then a preset or a
 temperature): it heats in your hand. Nothing turns it off when it goes back in its dock; set
 it to 0 when done. (Before 2026-12-17 this was `KILN_TOOL_TEMP CLEAN=1`, at most 260 C for
 10 min and off when docked; `CLEAN=` and `STRICT=` are now ignored.)
 The variables are `_KILN_TOOL_CHANGE`'s (`purge`, `purge_speed`, `retract`, `purge_cool`,
-`travel_z`, `leave_speed`). Checked against the stand-in printer
+`travel_z`, `leave_speed`, `wipe_hot`). Checked against the stand-in printer
 (`tools/test_creator5_print_macros.py`: the order, the targets,
 the way back, relative G-code, the leaving tool's temperature as the fallback, a cancel, the
 idle temperatures). On the bench printer (2026-12-15, by hand, cold bed): T0
@@ -1430,16 +1456,22 @@ the cylinders' X/Y correction (`tool_xy_offset_t<n>`) on top; the next save writ
 | `KILN_Z_OFFSET` | Each tool's nozzle height and where it came from |
 | `KILN_Z_OFFSET [T=<n>] SET=<mm>` | Saves tool n's height (default: the tool on the carriage); for the tool on the carriage the live offset follows (`SET_GCODE_OFFSET Z_ADJUST=`, `MOVE=0`: from the next move) |
 | `KILN_Z_OFFSET [T=<n>] ADJUST=<mm>` | The same, by a step (+ raises the nozzle off the plate) |
+| `KILN_Z_OFFSET ALL=1 ADJUST=<mm>` | The bed's height, for every tool: all known heights by the same step (at most 0.5 mm), all of them or none. What one nozzle has over another stays. The screen's first-layer coach saves its result this way; a new bowl measurement replaces it |
 | `KILN_Z_OFFSET SAVE=1` | Saves the tool on the carriage's live Z offset (its height plus a babystep made during a print, the screen's Z adjust) as its height, on request only. A Z adjust belongs to its print: `PRINT_END`'s dock drops it, nothing saves it by itself. The live offset stays as it is |
 | `KILN_Z_OFFSET_CALIBRATE [T=<n>]` | The paper test (below) |
 | `KILN_XY_OFFSET` | Each tool's X/Y offset |
 | `KILN_XY_OFFSET [T=<n>] X=<mm> Y=<mm>` | Saves tool n's X/Y (either axis alone keeps the other) |
 | `KILN_XY_OFFSET [T=<n>] ADJUST_X=<mm> ADJUST_Y=<mm>` | The same, by a step |
 
+**Bed height or nozzle height.** Every tool off by the same amount: the bed isn't where Z homing
+says, `ALL=1`. One tool off: that nozzle's height, the paper test for it or the bowl for all.
+
+The floor follows the plate down where the bed mesh in use found it lower, by at most 0.5 mm: the
+mesh takes the first layer down there too. It never rises above the tool's height.
+
 The live Z offset (`gcode_move.homing_origin`) holds the mounted tool's height, about 3 mm, plus
 whatever was adjusted. `printer.toolchanger.head_z_offset` is the height alone, so the
-adjustment is the live offset less it. The touch screen doesn't use it yet: it shows the whole
-live offset, about 3 mm with nothing adjusted.
+adjustment is the live offset less it; the screen shows that part (shared patch 0159).
 
 `printer.creator5_nozzle_floor` has `offsets` (each tool's `[x, y, z]`) and `drops` (each Z);
 `z_offsets` stays, all 0, for the screen's paper-test page (patch 0132), which reads

@@ -271,8 +271,8 @@ index 63cd4b8829..35d37e1503 100644
      Telemetry,
      Calibration,
  };
--inline constexpr int STEP_COUNT = 16;
-+inline constexpr int STEP_COUNT = 23;
+-inline constexpr int STEP_COUNT = 17;
++inline constexpr int STEP_COUNT = 24;
  
  // Plain data needed to decide skips — no LVGL, constructible in tests.
  struct StepContext {

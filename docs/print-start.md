@@ -433,8 +433,36 @@ then about 0.005 mm a minute, the frame warming), the corners up to
 A running calibration is stopped through the API (it holds the G-code
 queue, so a G-code can't): `POST /printer/ad5x_soak/abort` (Moonraker
 JSON-RPC `printer.ad5x_soak.abort`; the touch screen's Stop): heaters
-off, nothing saved. On the touch screen: Settings > Bed Heat Soak (on/off,
+off, nothing saved (during `ESTIMATE=1`'s estimate the soak is saved
+already). On the touch screen: Settings > Bed Heat Soak (on/off,
 the calibrated times, Calibrate with progress).
+
+### The Z offset on the settled bed (`ESTIMATE=1`)
+
+`BED_SOAK_CALIBRATE BED=60 ESTIMATE=1` goes on when every point has
+settled: with the bed still hot it brushes the nozzle once more (not with
+`CLEAN=0`) and runs `Z_OFFSET_ESTIMATE CLEAN=0`, which measures with the
+load cells how far past the first contact the probe fires, about a minute
+and a half. This is the moment the bed is evenly warm and no longer moves.
+The console then says the estimate with the bed and nozzle temperatures
+and the offset saved now. Nothing is changed: to use it,
+`SET_GCODE_OFFSET Z=<estimate>` (saved for every print), then check a
+first layer. The setup wizard's Z offset step starts at 0.1 mm each time
+and doesn't read it.
+
+- The nozzle is at the calibration's 140 C, where `PRINT_START`'s Z check
+  probes too. The estimate compares two heights measured at the same
+  temperature, so the nozzle's own growth cancels out; plastic on the tip
+  doesn't, so the nozzle must be clean. (The wizard's `ESTIMATE=1` measures
+  at the print temperature.)
+- The soak's result is saved before the estimate starts. An estimate that
+  fails, or Stop during it (it ends within a few seconds), leaves that
+  saved; a Stop before it saves nothing, as without `ESTIMATE=1`.
+- Left out when the bed had not settled within `MAX`.
+- A good estimate (fit r2 0.95 or better) is also kept in that
+  temperature's entry of `ad5x_bed_soak` (`estimate`, mm) until the next
+  calibration at it. Nothing reads it.
+- The touch screen's Calibrate doesn't offer it yet.
 
 On or off for every print: `BED_SOAK_ENABLE ENABLE=0` / `ENABLE=1`
 (saved; a calibration stays saved either way; `BED_SOAK_ENABLE` alone

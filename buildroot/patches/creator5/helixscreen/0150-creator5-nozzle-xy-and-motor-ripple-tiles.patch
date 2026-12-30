@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 02:33:52 -0700
+Subject: [PATCH] calibration: Nozzle X/Y and Motor ripple on Kiln's Creator 5
+
+Two tiles on the Calibration page beside Tool docks. Each starts a guided
+run of the printer's (KILN_NOZZLE_XY, KILN_MOTOR_RIPPLE) on the page those
+have (kiln_run_overlay), shown where the config has the macro.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_calibration_hub_overlay.h              |  8 +++
+ src/ui/calibration/ui_calibration_hub_overlay.cpp | 71 +++++++++++++++++++++++
+ ui_xml/calibration_hub_overlay.xml                |  6 ++
+ 3 files changed, 85 insertions(+)
+
+diff --git a/include/ui_calibration_hub_overlay.h b/include/ui_calibration_hub_overlay.h
+index 572c83e..3e3b438 100644
+--- a/include/ui_calibration_hub_overlay.h
++++ b/include/ui_calibration_hub_overlay.h
+@@ -77,6 +77,14 @@ class CalibrationHubOverlay : public OverlayBase {
+     char status_bufs_[calibration::kStepCount][kStatusLen]{};
+     /// Refreshes the tiles when the history changes under an open screen.
+     ObserverGuard history_obs_;
++#if defined(HELIX_KILN_CREATOR5)
++    /// Kiln's own guided runs, which no calibration step stands for: nozzle_xy and
++    /// motor_ripple, shown where the printer's config has their macro.
++    std::array<helix::Subject, 2> kiln_shown_{};
++    std::array<helix::Subject, 2> kiln_tone_{};
++    std::array<helix::Subject, 2> kiln_status_{};
++    char kiln_status_bufs_[2][kStatusLen]{};
++#endif
+     helix::Subject banner_shown_{};
+     helix::Subject banner_text_{};
+     char banner_text_buf_[kStatusLen]{};
+diff --git a/src/ui/calibration/ui_calibration_hub_overlay.cpp b/src/ui/calibration/ui_calibration_hub_overlay.cpp
+index 8d09f2a..ddbf0a0 100644
+--- a/src/ui/calibration/ui_calibration_hub_overlay.cpp
++++ b/src/ui/calibration/ui_calibration_hub_overlay.cpp
+@@ -3,6 +3,9 @@
+ 
+ #include "ui_calibration_run_overlay.h"
+ #include "ui_callback_helpers.h"
++#if defined(HELIX_KILN_CREATOR5)
++#include "ui_kiln_run_overlay.h"
++#endif
+ 
+ #include "app_globals.h"
+ #include "calibration_catalog_inputs.h"
+@@ -22,10 +25,48 @@
+ #include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+ 
++#if defined(HELIX_KILN_CREATOR5)
++#include "translation_loader.h"
++
++#include <algorithm>
++#include <cctype>
++#include <string_view>
++#endif
+ #include <cstring>
+ 
+ namespace helix::ui {
+ 
++#if defined(HELIX_KILN_CREATOR5)
++namespace {
++/// A guided run of Kiln's (kiln_run_overlay) with a tile here.
++struct KilnRunTile {
++    const char* shown;
++    const char* tone;
++    const char* status;
++    const char* object; ///< The macro's object, lower case as Klipper lists it
++    const char* macro;
++    const char* title;
++    const char* detail;
++};
++constexpr std::array<KilnRunTile, 2> kKilnRuns{{
++    {"cal_shown_nozzle_xy", "cal_tone_nozzle_xy", "cal_status_nozzle_xy",
++     "gcode_macro kiln_nozzle_xy", "KILN_NOZZLE_XY", TR_NOOP("Nozzle X/Y"),
++     TR_NOOP("On the bowl or with a small print")},
++    {"cal_shown_motor_ripple", "cal_tone_motor_ripple", "cal_status_motor_ripple",
++     "gcode_macro kiln_motor_ripple", "KILN_MOTOR_RIPPLE", TR_NOOP("Motor ripple"),
++     TR_NOOP("Removes fine, even lines on walls")},
++}};
++
++bool same_object(const std::string& name, const char* lower) {
++    const std::string_view want(lower);
++    return name.size() == want.size() &&
++           std::equal(name.begin(), name.end(), want.begin(), [](char a, char b) {
++               return std::tolower(static_cast<unsigned char>(a)) == b;
++           });
++}
++} // namespace
++#endif
++
+ bool tile_shows_reading(calibration::StepKind kind) {
+     using calibration::StepKind;
+     switch (kind) {
+@@ -121,6 +162,14 @@ void CalibrationHubOverlay::init_subjects() {
+         UI_MANAGED_SUBJECT_STRING(status_[i], status_bufs_[i], "", names_[i * 3 + 2].c_str(),
+                                   subjects_);
+     }
++#if defined(HELIX_KILN_CREATOR5)
++    for (size_t i = 0; i < kKilnRuns.size(); ++i) {
++        UI_MANAGED_SUBJECT_INT(kiln_shown_[i], 0, kKilnRuns[i].shown, subjects_);
++        UI_MANAGED_SUBJECT_INT(kiln_tone_[i], 0, kKilnRuns[i].tone, subjects_);
++        UI_MANAGED_SUBJECT_STRING(kiln_status_[i], kiln_status_bufs_[i], "", kKilnRuns[i].status,
++                                  subjects_);
++    }
++#endif
+     UI_MANAGED_SUBJECT_INT(banner_shown_, 0, "cal_run_banner_shown", subjects_);
+     UI_MANAGED_SUBJECT_STRING(banner_text_, banner_text_buf_, "", "cal_run_banner_text", subjects_);
+     // Runs from StaticSubjectRegistry::deinit_all(), which may come after
+@@ -176,6 +225,16 @@ void CalibrationHubOverlay::refresh() {
+         lv_subject_set_int(&tone_[i], static_cast<int>(status.tone));
+         lv_subject_set_string(&status_[i], status.text.c_str());
+     }
++#if defined(HELIX_KILN_CREATOR5)
++    const auto& objects = get_printer_state().get_discovery().printer_objects();
++    for (size_t i = 0; i < kKilnRuns.size(); ++i) {
++        const bool there = std::any_of(objects.begin(), objects.end(), [i](const std::string& o) {
++            return same_object(o, kKilnRuns[i].object);
++        });
++        lv_subject_set_int(&kiln_shown_[i], there ? 1 : 0);
++        lv_subject_set_string(&kiln_status_[i], lv_tr(kKilnRuns[i].detail));
++    }
++#endif
+     std::vector<calibration::StepInfo> picked;
+     const int due = calibration_steps_due(/*optional=*/true);
+     for (const auto& s : calibration::guided_run_steps(steps)) {
+@@ -205,6 +264,18 @@ void init_calibration_hub_row_handler() {
+              open_tip_forming_overlay();
+ #endif
+          }},
++#if defined(HELIX_KILN_CREATOR5)
++        {"on_kiln_run_tile_clicked",
++         [](lv_event_t* e) {
++             const char* step = static_cast<const char*>(lv_event_get_user_data(e));
++             for (const KilnRunTile& run : kKilnRuns) {
++                 // the subject's name ends in the step's id
++                 if (step && std::strcmp(run.shown + std::strlen("cal_shown_"), step) == 0) {
++                     get_kiln_run_overlay().start(run.macro, lv_tr(run.title));
++                 }
++             }
++         }},
++#endif
+         {"on_guided_calibration_clicked",
+          [](lv_event_t*) {
+ #if !defined(HELIX_PLATFORM_ESP32)
+diff --git a/ui_xml/calibration_hub_overlay.xml b/ui_xml/calibration_hub_overlay.xml
+index ea14c7b..56db4b2 100644
+--- a/ui_xml/calibration_hub_overlay.xml
++++ b/ui_xml/calibration_hub_overlay.xml
+@@ -101,6 +101,12 @@
+                               step="bed_screws" glyph="S" label="Bed screws" callback="on_screws_tilt_row_clicked"/>
+         <calibration_hub_tile name="cal_tile_tool_offsets"
+                               step="tool_offsets" glyph="T" label="Tool docks" callback="on_tool_offset_row_clicked"/>
++        <calibration_hub_tile name="cal_tile_nozzle_xy"
++                              step="nozzle_xy" icon="nozzle" icon_hidden="false" label="Nozzle X/Y"
++                              callback="on_kiln_run_tile_clicked"/>
++        <calibration_hub_tile name="cal_tile_motor_ripple"
++                              step="motor_ripple" icon="engine" icon_hidden="false" label="Motor ripple"
++                              callback="on_kiln_run_tile_clicked"/>
+         <calibration_hub_tile name="cal_tile_vertical_artifact"
+                               step="vertical_artifact" glyph="M" label="Vertical artifact compensation"
+                               callback="on_stepper_resonance_cal_clicked"/>

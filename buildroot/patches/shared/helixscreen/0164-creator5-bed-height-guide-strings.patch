@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Tue, 29 Dec 2026 02:00:00 -0700
+Subject: [PATCH] creator5: bed height or nozzle height, in Russian (strings)
+
+English and Russian for the bed height guide (patch 0160), the Z offset page's
+choices and Tool docks (creator5/0148, creator5/0153) and the tutorial about
+changing filament (patch 0156). Taken from "guided runs: their questions in
+Russian (strings)" in jolting/kiln-os at bba8954f; the guided runs' own
+questions need code that isn't here.
+
+The Russian was drafted by machine and checked by a second one; a Russian
+speaker hasn't read it yet.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml | 31 +++++++++++++++++++++++++++++++
+ translations/ru.yml | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index c8939fa591..db88a79ee7 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7989,3 +7989,34 @@ translations:
+   "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull.": "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull."
+   "Heats each nozzle in turn so you can wipe it": "Heats each nozzle in turn so you can wipe it"
+   "Clean the nozzles": "Clean the nozzles"
++  # Kiln OS: bed height or nozzle height, the Creator 5 (patch 0164)
++  "Check the docks and every tool, step by step": "Check the docks and every tool, step by step"
++  "Tool docks": "Tool docks"
++  "Tool Docks": "Tool Docks"
++  "Print head": "Print head"
++  "Clean the nozzles first": "Clean the nozzles first"
++  "Take each tool off its dock by hand; it is heated in your hand for you to wipe. Nothing moves.": "Take each tool off its dock by hand; it is heated in your hand for you to wipe. Nothing moves."
++  "Option 1: Paper test": "Option 1: Paper test"
++  "Nozzle height of one toolhead; the others stay as they are. Lower the nozzle until a sheet of paper drags lightly.": "Nozzle height of one toolhead; the others stay as they are. Lower the nozzle until a sheet of paper drags lightly."
++  "Option 2: Alignment bowl": "Option 2: Alignment bowl"
++  "Nozzle height of every toolhead, measured one by one on the sensor under the build plate. The plate comes off.": "Nozzle height of every toolhead, measured one by one on the sensor under the build plate. The plate comes off."
++  "Every toolhead too high or too low?": "Every toolhead too high or too low?"
++  "Then the bed height is off. A test print finds it and moves all toolheads together.": "Then the bed height is off. A test print finds it and moves all toolheads together."
++  "Test print": "Test print"
++  "Nozzle heights and X/Y": "Nozzle heights and X/Y"
++  "Nozzle height, only {}: {:.3f} mm": "Nozzle height, only {}: {:.3f} mm"
++  "Nozzle height: reading…": "Nozzle height: reading…"
++  "Nozzle height saved, only T{}: {:.3f} mm": "Nozzle height saved, only T{}: {:.3f} mm"
++  "Bed height or nozzle height?": "Bed height or nozzle height?"
++  "This test assumes that the toolheads match each other and only the bed is too high or too low, so its result moves all of them. If one toolhead prints differently from the others, run the alignment bowl again instead.": "This test assumes that the toolheads match each other and only the bed is too high or too low, so its result moves all of them. If one toolhead prints differently from the others, run the alignment bowl again instead."
++  "Moves all toolheads up or down together. Pick any one to print the test. If only one toolhead prints too high or too low, measure its nozzle height instead: Calibration, Z offset.": "Moves all toolheads up or down together. Pick any one to print the test. If only one toolhead prints too high or too low, measure its nozzle height instead: Calibration, Z offset."
++  "Bed height, all toolheads": "Bed height, all toolheads"
++  "Save moves all toolheads by this much. It is not used before that.": "Save moves all toolheads by this much. It is not used before that."
++  "The bed height is right: nothing to save.": "The bed height is right: nothing to save."
++  "Starting another test saves this result first.": "Starting another test saves this result first."
++  "The printer is busy. Save once it is idle.": "The printer is busy. Save once it is idle."
++  "Saved for all toolheads.": "Saved for all toolheads."
++  "Bed height not saved: {}": "Bed height not saved: {}"
++  "only {}": "only {}"
++  "no toolhead on the carriage": "no toolhead on the carriage"
++  "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it."
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 743a893bf2..ff6f8e8598 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -8037,3 +8037,34 @@ translations:
+   "Plastic stuck to a nozzle comes off only while it is hot. Clean the nozzles, here and on the Filament page, heats one after the other so you can wipe it. For a clog inside, use Cold Pull.": "Прилипший пластик снимается с сопла, только пока оно горячее. «Очистить сопла», здесь и на странице филамента, нагревает их по очереди, чтобы вы их протёрли. Если засор внутри, воспользуйтесь функцией «Холодная протяжка»."
+   "Heats each nozzle in turn so you can wipe it": "Нагревает сопла по очереди, чтобы их протереть"
+   "Clean the nozzles": "Очистить сопла"
++  # Kiln OS: bed height or nozzle height, the Creator 5 (patch 0164)
++  "Check the docks and every tool, step by step": "Проверить доки и каждую головку, шаг за шагом"
++  "Tool docks": "Доки головок"
++  "Tool Docks": "Доки головок"
++  "Print head": "Печатающая головка"
++  "Clean the nozzles first": "Сначала очистите сопла"
++  "Take each tool off its dock by hand; it is heated in your hand for you to wipe. Nothing moves.": "Снимайте головки с доков по одной: каждая нагреется у вас в руке, чтобы её можно было протереть. Ничего не двигается."
++  "Option 1: Paper test": "Способ 1: проверка бумагой"
++  "Nozzle height of one toolhead; the others stay as they are. Lower the nozzle until a sheet of paper drags lightly.": "Высота сопла одной головки, остальные не меняются. Опускайте сопло, пока лист бумаги не начнёт проходить с лёгким трением."
++  "Option 2: Alignment bowl": "Способ 2: чаша выравнивания"
++  "Nozzle height of every toolhead, measured one by one on the sensor under the build plate. The plate comes off.": "Высота сопла каждой головки измеряется по очереди на датчике под печатной пластиной. Пластину нужно снять."
++  "Every toolhead too high or too low?": "Все головки слишком высоко или низко?"
++  "Then the bed height is off. A test print finds it and moves all toolheads together.": "Значит, неверна высота стола. Пробная печать определит её и скорректирует высоту сразу всех головок."
++  "Test print": "Пробная печать"
++  "Nozzle heights and X/Y": "Высота сопел и X/Y"
++  "Nozzle height, only {}: {:.3f} mm": "Высота сопла, только {}: {:.3f} мм"
++  "Nozzle height: reading…": "Высота сопла: чтение…"
++  "Nozzle height saved, only T{}: {:.3f} mm": "Высота сопла сохранена, только T{}: {:.3f} мм"
++  "Bed height or nozzle height?": "Высота стола или высота сопла?"
++  "This test assumes that the toolheads match each other and only the bed is too high or too low, so its result moves all of them. If one toolhead prints differently from the others, run the alignment bowl again instead.": "Эта проверка исходит из того, что головки согласованы между собой, а слишком высоко или низко стоит только стол, поэтому результат сдвигает их все. Если одна головка печатает не так, как другие, вместо этого снова выполните измерение на чаше выравнивания."
++  "Moves all toolheads up or down together. Pick any one to print the test. If only one toolhead prints too high or too low, measure its nozzle height instead: Calibration, Z offset.": "Сдвигает все головки вверх или вниз вместе. Для пробной печати выберите любую. Если слишком высоко или низко печатает только одна головка, измерьте высоту её сопла: «Калибровка», «Смещение по Z»."
++  "Bed height, all toolheads": "Высота стола, все головки"
++  "Save moves all toolheads by this much. It is not used before that.": "«Сохранить» сдвинет все головки на эту величину. До сохранения сдвиг не применяется."
++  "The bed height is right: nothing to save.": "Высота стола верна: сохранять нечего."
++  "Starting another test saves this result first.": "Новая проверка сначала сохранит этот результат."
++  "The printer is busy. Save once it is idle.": "Принтер занят. Сохраните, когда он освободится."
++  "Saved for all toolheads.": "Сохранено для всех головок."
++  "Bed height not saved: {}": "Высота стола не сохранена: {}"
++  "only {}": "только {}"
++  "no toolhead on the carriage": "на каретке нет головки"
++  "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "На этом принтере филамент меняют вручную, у печатающей головки. Рычаг сбоку, нажатый наполовину, освобождает филамент, а нажатый до упора — обрезает. Нажмите «Изменить»: экран проведёт вас по шагам."
+-- 
+2.43.0

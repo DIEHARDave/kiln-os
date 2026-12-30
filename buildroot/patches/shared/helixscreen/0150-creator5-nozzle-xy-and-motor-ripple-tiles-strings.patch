@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 02:33:52 -0700
+Subject: [PATCH] kiln: the Creator 5's Nozzle X/Y and Motor ripple strings
+
+English and Russian for creator5/0150-creator5-nozzle-xy-and-motor-ripple-tiles.patch.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml | 4 ++++
+ translations/ru.yml | 4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index a4a1476..fb70ca1 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -1667,6 +1667,10 @@ translations:
+   "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats.": "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats."
+   "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament.": "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament."
+   "Pull the filament out of the top by hand, in one firm motion.": "Pull the filament out of the top by hand, in one firm motion."
++  "Nozzle X/Y": "Nozzle X/Y"
++  "On the bowl or with a small print": "On the bowl or with a small print"
++  "Motor ripple": "Motor ripple"
++  "Removes fine, even lines on walls": "Removes fine, even lines on walls"
+   "Changing to the chosen nozzle...": "Changing to the chosen nozzle..."
+   Do not cold pull a coated nozzle. The cold pull runs on the active tool.: Do not cold pull a coated nozzle. The cold pull runs on the active tool.
+   Do not power off your printer.: Do not power off your printer.
+diff --git a/translations/ru.yml b/translations/ru.yml
+index a71274f..984680b 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1694,6 +1694,10 @@ translations:
+   "Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats.": "Придерживая инструмент, выньте трубку из него сверху. Рычаг не трогайте. Затем продолжите: сопло нагреется."
+   "Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament.": "Придерживайте инструмент одной рукой. Нажмите его рычаг лишь слегка: до упора он отрежет филамент."
+   "Pull the filament out of the top by hand, in one firm motion.": "Вытяните филамент сверху рукой одним уверенным движением."
++  "Nozzle X/Y": "Сопла: X/Y"
++  "On the bowl or with a small print": "На чаше или небольшой печатью"
++  "Motor ripple": "Пульсации моторов"
++  "Removes fine, even lines on walls": "Убирает мелкие ровные линии на стенках"
+   "Changing to the chosen nozzle...": "Установка выбранного сопла..."
+   Do not cold pull a coated nozzle. The cold pull runs on the active tool.: "Не выполняйте холодную протяжку на сопле с покрытием. Протяжка выполняется на активном инструменте."
+   Do not power off your printer.: Не выключайте принтер.

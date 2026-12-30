@@ -26,6 +26,7 @@ test_stock_firmware.py      ad5x
 test_ad5x_identity.py       ad5x
 test_ad5x_config_merge.py   ad5x
 test_ad5x_nozzle_prepare.py ad5x
+test_patch_clean.py         ad5x
 # The IFS's loaded-slot map by colour (test_ifs.py is the builder's)
 test_ifs_matching.py        ad5x
 # Start-up scripts per printer

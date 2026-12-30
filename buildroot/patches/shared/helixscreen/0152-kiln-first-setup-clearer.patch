@@ -1,0 +1,284 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 23:30:00 -0700
+Subject: [PATCH] kiln: first setup, clearer for a newcomer
+
+The greeting stops in the chosen language. The E-stop says STOP instead of
+showing an exclamation mark, which read as an error message, and the page
+footers make room for it: it covered their Back button. The statistics page
+no longer offers a choice of releases it doesn't have. With the strings of
+creator5/0153.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_wizard_language_chooser.h         |  6 ++++++
+ src/generated/theme_token_table.cpp          | 28 +++++++++++++++-------------
+ src/ui/wizard/ui_wizard_language_chooser.cpp | 18 ++++++++++++++++++
+ tests/fixtures/theme_const_golden.txt        |  6 ++++++
+ translations/en.yml                          | 11 +++++++++++
+ translations/ru.yml                          | 11 +++++++++++
+ ui_xml/components/navbar_estop.xml           |  3 ++-
+ ui_xml/wizard_frame_footer.xml               |  8 +++++++-
+ ui_xml/wizard_telemetry.xml                  |  4 ++--
+ 9 files changed, 78 insertions(+), 17 deletions(-)
+
+diff --git a/include/ui_wizard_language_chooser.h b/include/ui_wizard_language_chooser.h
+index c3b9db7..806ae35 100644
+--- a/include/ui_wizard_language_chooser.h
++++ b/include/ui_wizard_language_chooser.h
+@@ -170,6 +170,12 @@ class WizardLanguageChooserStep : public helix::wizard::Step {
+     void cycle_welcome_text();
+     void animate_crossfade(const char* new_text);
+ 
++  public:
++    /// The greeting in the chosen language (its code), once the cycling stops.
++    void show_welcome_in(const std::string& code);
++
++  private:
++
+     // Static timer callback
+     static void cycle_timer_cb(lv_timer_t* timer);
+ };
+diff --git a/src/generated/theme_token_table.cpp b/src/generated/theme_token_table.cpp
+index 6577836..917f144 100644
+--- a/src/generated/theme_token_table.cpp
++++ b/src/generated/theme_token_table.cpp
+@@ -1856,6 +1856,7 @@ const char k_token_names[] =
+     "timelapse_badge_size_xlarge\0"
+     "timelapse_badge_size_xxlarge\0"
+     "btn_radius\0"
++    "cal_footer_estop_room\0"
+     "bar_h\0"
+     "back_size\0"
+     "back_pull\0"
+@@ -4026,19 +4027,20 @@ const TokenEntry k_token_table[] = {
+     {42440, 149, 1}, // px timelapse_badge_size_xlarge
+     {42468, 152, 1}, // px timelapse_badge_size_xxlarge
+     {42497, 53, 1}, // px btn_radius
+-    {42508, 68, 1}, // px bar_h
+-    {42514, 20, 1}, // px back_size
+-    {42524, 679, 1}, // px back_pull
+-    {42534, 122, 1}, // px language_flag_w
+-    {42550, 133, 1}, // px language_flag_h
+-    {42566, 68, 1}, // px zo_ctrl_gap
+-    {42578, 152, 1}, // px zo_ctrl_h
+-    {42588, 140, 1}, // px zo_ctrl_radius
+-    {42603, 86, 1}, // px zo_head_box
+-    {42615, 53, 1}, // px zo_step_gap
+-    {42627, 152, 1}, // px zo_step_h
+-    {42637, 53, 1}, // px zo_step_radius
+-    {42652, 43, 1}, // px zo_step_border
++    {42508, 29, 1}, // px cal_footer_estop_room
++    {42530, 68, 1}, // px bar_h
++    {42536, 20, 1}, // px back_size
++    {42546, 679, 1}, // px back_pull
++    {42556, 122, 1}, // px language_flag_w
++    {42572, 133, 1}, // px language_flag_h
++    {42588, 68, 1}, // px zo_ctrl_gap
++    {42600, 152, 1}, // px zo_ctrl_h
++    {42610, 140, 1}, // px zo_ctrl_radius
++    {42625, 86, 1}, // px zo_head_box
++    {42637, 53, 1}, // px zo_step_gap
++    {42649, 152, 1}, // px zo_step_h
++    {42659, 53, 1}, // px zo_step_radius
++    {42674, 43, 1}, // px zo_step_border
+ };
+ 
+ const size_t k_token_table_count = sizeof(k_token_table) / sizeof(k_token_table[0]);
+diff --git a/src/ui/wizard/ui_wizard_language_chooser.cpp b/src/ui/wizard/ui_wizard_language_chooser.cpp
+index 0431c7a..dfd2f7e 100644
+--- a/src/ui/wizard/ui_wizard_language_chooser.cpp
++++ b/src/ui/wizard/ui_wizard_language_chooser.cpp
+@@ -37,6 +37,7 @@ static const char* kWelcomeTranslations[] = {
+     "Welcome!",          // en
+     "Добро пожаловать!", // ru
+ };
++static const char* kWelcomeCodes[] = {"en", "ru"};
+ static constexpr int kWelcomeCount = 2;
+ 
+ // Timer period for cycling welcome text
+@@ -180,6 +181,7 @@ static void on_language_selected(lv_event_t* e) {
+     WizardLanguageChooserStep* step = get_wizard_language_chooser_step();
+     if (step) {
+         step->stop_cycle_timer();
++        step->show_welcome_in(code);
+         step->set_language_selected(true);
+         lv_subject_set_int(step->get_language_choice_subject(), index);
+     }
+@@ -215,6 +217,22 @@ void WizardLanguageChooserStep::cycle_welcome_text() {
+     animate_crossfade(new_text);
+ }
+ 
++void WizardLanguageChooserStep::show_welcome_in(const std::string& code) {
++    // The greeting stops in the chosen language, not in the one it had cycled to
++    for (int i = 0; i < kWelcomeCount; ++i) {
++        if (code == kWelcomeCodes[i]) {
++            if (screen_root_) {
++                if (lv_obj_t* header = lv_obj_find_by_name(screen_root_, "welcome_header")) {
++                    lv_anim_delete(header, nullptr);
++                    lv_obj_set_style_opa(header, LV_OPA_COVER, LV_PART_MAIN);
++                }
++            }
++            current_welcome_index_ = i;
++            lv_subject_set_string(&welcome_text_, kWelcomeTranslations[i]);
++        }
++    }
++}
++
+ void WizardLanguageChooserStep::animate_crossfade(const char* new_text) {
+     if (!screen_root_) {
+         return;
+diff --git a/tests/fixtures/theme_const_golden.txt b/tests/fixtures/theme_const_golden.txt
+index 2014c97..9db6399 100644
+--- a/tests/fixtures/theme_const_golden.txt
++++ b/tests/fixtures/theme_const_golden.txt
+@@ -620,6 +620,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=52
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+@@ -2900,6 +2901,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=52
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+@@ -5180,6 +5182,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=68
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+@@ -7460,6 +7463,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=68
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+@@ -9740,6 +9744,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=100
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+@@ -12020,6 +12025,7 @@ cal_font_title_micro=<unset>
+ cal_font_title_small=<unset>
+ cal_font_title_tiny=<unset>
+ cal_font_title_xlarge=<unset>
++cal_footer_estop_room=76
+ cal_footer_h=100
+ cal_footer_h_large=<unset>
+ cal_footer_h_medium=<unset>
+diff --git a/translations/en.yml b/translations/en.yml
+index d43cfde..331de41 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7915,3 +7915,14 @@ translations:
+   'Test Power Supply Fan': 'Test Power Supply Fan'
+   'Runs the power supply fan for 10 s at this speed, even with the printer idle': 'Runs the power supply fan for 10 s at this speed, even with the printer idle'
+   'The power supply fan runs for {} s': 'The power supply fan runs for {} s'
++  # Kiln OS: the first setup's calibration page (patch 0152)
++  'About {} min. It runs on its own.': 'About {} min. It runs on its own.'
++  'Nozzle heights': 'Nozzle heights'
++  'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.': 'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.'
++  'Now enter it in OrcaSlicer': 'Now enter it in OrcaSlicer'
++  'Edit this filament there, tick Enable pressure advance and type this value. It then goes with that filament, whichever tool prints it. Do this once for each kind of filament.': 'Edit this filament there, tick Enable pressure advance and type this value. It then goes with that filament, whichever tool prints it. Do this once for each kind of filament.'
++  'Save to Config sets the printer''s value for all four tools. Files that bring their own ignore it.': 'Save to Config sets the printer''s value for all four tools. Files that bring their own ignore it.'
++  'Next, once for each kind of filament: Pressure advance tuning, on the Calibration page. It prints a small tower to find the value for sharp corners, and you enter that value in OrcaSlicer.': 'Next, once for each kind of filament: Pressure advance tuning, on the Calibration page. It prints a small tower to find the value for sharp corners, and you enter that value in OrcaSlicer.'
++  'Check that all four toolheads are installed and on their docks. About {} min. Afterwards set each toolhead''s height: Calibration, Z offset.': 'Check that all four toolheads are installed and on their docks. About {} min. Afterwards set each toolhead''s height: Calibration, Z offset.'
++  'Choose whether to share anonymous statistics.': 'Choose whether to share anonymous statistics.'
++  'Saved. The printer restarts, one moment': 'Saved. The printer restarts, one moment'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 52ec2a2..411c4c1 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7963,3 +7963,14 @@ translations:
+   Off in Kiln OS, which has its own. helix_print.cfg turns it on.: 'Выключено в Kiln OS: в ней есть своя функция. Включается в helix_print.cfg.'
+   Kiln OS unpacks .3mf uploads itself.: 'Kiln OS сама распаковывает загруженные файлы .3mf.'
+   Kiln's Spoolman plugin sets the active spool.: 'Активную катушку выбирает плагин Spoolman в Kiln OS.'
++  # Kiln OS: the first setup's calibration page (patch 0152)
++  'About {} min. It runs on its own.': 'Около {} мин. Дальше принтер работает сам.'
++  'Nozzle heights': 'Высота сопел'
++  'Check that all four toolheads are installed and on their docks. About {} min. You help at the start: the screen shows every step.': 'Проверьте, что все четыре головки установлены и стоят в доках. Около {} мин. В начале нужна ваша помощь: экран показывает каждый шаг.'
++  'Now enter it in OrcaSlicer': 'Теперь введите его в OrcaSlicer'
++  'Edit this filament there, tick Enable pressure advance and type this value. It then goes with that filament, whichever tool prints it. Do this once for each kind of filament.': 'Откройте там настройки этого филамента, включите Pressure advance и введите это значение. Тогда оно действует для этого филамента в любой головке. Сделайте это один раз для каждого вида филамента.'
++  'Save to Config sets the printer''s value for all four tools. Files that bring their own ignore it.': '«Сохранить в конфигурацию» задаёт значение принтера для всех четырёх головок. Файлы со своим значением его не используют.'
++  'Next, once for each kind of filament: Pressure advance tuning, on the Calibration page. It prints a small tower to find the value for sharp corners, and you enter that value in OrcaSlicer.': 'Дальше, один раз для каждого вида филамента: настройка Pressure advance на странице калибровки. Принтер печатает небольшую башню, чтобы найти значение для чётких углов, и вы вводите его в OrcaSlicer.'
++  'Check that all four toolheads are installed and on their docks. About {} min. Afterwards set each toolhead''s height: Calibration, Z offset.': 'Проверьте, что все четыре головки установлены и стоят в доках. Около {} мин. После этого задайте высоту каждой головки: «Калибровка», «Смещение по Z».'
++  'Choose whether to share anonymous statistics.': 'Выберите, отправлять ли анонимную статистику.'
++  'Saved. The printer restarts, one moment': 'Сохранено. Принтер перезапускается, подождите'
+diff --git a/ui_xml/components/navbar_estop.xml b/ui_xml/components/navbar_estop.xml
+index 69615b1..7aecad4 100644
+--- a/ui_xml/components/navbar_estop.xml
++++ b/ui_xml/components/navbar_estop.xml
+@@ -11,7 +11,8 @@
+         width="#nav_estop_size" height="#nav_estop_size" ext_click_area="#nav_estop_reach" style_radius="9999"
+         variant="danger" solid="true" focusable="false" hidden="true">
+     <bind_flag_if_eq subject="estop_visible" flag="hidden" ref_value="0"/>
+-    <icon src="alert_octagon" size="#disc_icon_size" variant="text" align="center" clickable="false" event_bubble="true"/>
++    <!-- the word, not a "!", which reads as an error message -->
++    <text_tiny text="STOP" align="center" clickable="false" event_bubble="true" style_text_color="#text"/>
+     <event_cb trigger="clicked" callback="emergency_stop_clicked"/>
+   </view>
+ </component>
+diff --git a/ui_xml/wizard_frame_footer.xml b/ui_xml/wizard_frame_footer.xml
+index 7448d5e..397b4f8 100644
+--- a/ui_xml/wizard_frame_footer.xml
++++ b/ui_xml/wizard_frame_footer.xml
+@@ -44,6 +44,8 @@
+ <component>
+   <consts>
+     <px name="btn_radius" value="8"/>
++    <!-- past the E-stop, which sits over the bottom left corner while the machine moves -->
++    <px name="cal_footer_estop_room" value="76"/>
+   </consts>
+   <styles>
+     <style name="cal_footer_btn"
+@@ -58,6 +60,8 @@
+            radius="#btn_radius" shadow_width="0" text_font="#cal_font_primary"/>
+     <style name="cal_footer_landscape" height="#cal_footer_h" pad_top="0" pad_bottom="0" pad_row="0"/>
+     <style name="cal_footer_portrait" height="content" pad_top="#space_md" pad_bottom="#space_lg" pad_row="#space_md"/>
++    <style name="cal_footer_pad" pad_left="#cal_page_pad_x"/>
++    <style name="cal_footer_past_estop" pad_left="#cal_footer_estop_room"/>
+     <style name="cal_footer_row_gap" pad_column="#space_lg"/>
+     <style name="cal_footer_row_gap_tight" pad_column="#space_md"/>
+     <style name="cal_footer_primary_fill" flex_grow="1"/>
+@@ -110,9 +114,11 @@
+     <prop name="status_sub_compact_subject" type="string" default=""/>
+   </api>
+   <view extends="lv_obj"
+-        width="100%" style_pad_left="#cal_page_pad_x" style_pad_right="#cal_page_pad_x" style_bg_opa="0"
++        width="100%" style_pad_right="#cal_page_pad_x" style_bg_opa="0"
+         style_radius="0" style_border_width="$divider" style_border_side="top" style_border_color="#border"
+         style_border_opa="255" flex_flow="column" style_flex_main_place="center" scrollable="false">
++    <bind_style_if name="cal_footer_pad" cond="estop_visible eq 0 or ui_is_portrait eq 1"/>
++    <bind_style_if name="cal_footer_past_estop" cond="estop_visible eq 1 and ui_is_portrait eq 0"/>
+     <bind_style_if_eq name="cal_footer_landscape" subject="ui_is_portrait" ref_value="0"/>
+     <bind_style_if_eq name="cal_footer_portrait" subject="ui_is_portrait" ref_value="1"/>
+     <!-- Portrait: the status line sits above the buttons, which share the width. A
+diff --git a/ui_xml/wizard_telemetry.xml b/ui_xml/wizard_telemetry.xml
+index 216f6c4..be00cc9 100644
+--- a/ui_xml/wizard_telemetry.xml
++++ b/ui_xml/wizard_telemetry.xml
+@@ -8,8 +8,8 @@
+   <consts>
+     <str name="step_title" value="Updates &amp; Data" value_tag="Updates &amp; Data"/>
+     <str name="step_subtitle"
+-         value="Choose which releases to get, and whether to share anonymous statistics."
+-         value_tag="Choose which releases to get, and whether to share anonymous statistics."/>
++         value="Choose whether to share anonymous statistics."
++         value_tag="Choose whether to share anonymous statistics."/>
+   </consts>
+ 
+   <view name="wizard_telemetry_root"

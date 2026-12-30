@@ -35,16 +35,16 @@ The strings are in en.yml and ru.yml
 
 Upstream-Status: Inappropriate [Kiln-specific]
 ---
- include/kiln_machine_settings.h              |  77 +++++++++++++
- include/ui_settings_kiln_machine.h           |  40 +++++++
- include/ui_settings_printing.h               |  16 ++-
+ include/kiln_machine_settings.h              |  77 ++++++++++++++++++
+ include/ui_settings_kiln_machine.h           |  40 ++++++++++
+ include/ui_settings_printing.h               |  16 +++-
  src/application/web_setup_settings.cpp       |   3 +
- src/printer/kiln_machine_settings.cpp        | 112 +++++++++++++++++++
- src/ui/settings/ui_settings_kiln_machine.cpp |  87 ++++++++++++++
- src/ui/settings/ui_settings_printing.cpp     |  86 ++++++++++++++
- tests/unit/test_kiln_machine_settings.cpp    |  68 +++++++++++
- ui_xml/settings_printing_overlay.xml         |  22 ++++
- 9 files changed, 510 insertions(+), 1 deletion(-)
+ src/printer/kiln_machine_settings.cpp        | 112 +++++++++++++++++++++++++++
+ src/ui/settings/ui_settings_kiln_machine.cpp |  91 ++++++++++++++++++++++
+ src/ui/settings/ui_settings_printing.cpp     |  86 ++++++++++++++++++++
+ tests/unit/test_kiln_machine_settings.cpp    |  68 ++++++++++++++++
+ ui_xml/settings_printing_overlay.xml         |  22 ++++++
+ 9 files changed, 514 insertions(+), 1 deletion(-)
  create mode 100644 include/kiln_machine_settings.h
  create mode 100644 include/ui_settings_kiln_machine.h
  create mode 100644 src/printer/kiln_machine_settings.cpp
@@ -216,10 +216,10 @@ index 43507a2..838eb25 100644
      /// Re-asks the mesh-include status whenever the plr feature publishes a
      /// non-Absent state, so the rows cannot sit on a stale or missing answer
 diff --git a/src/application/web_setup_settings.cpp b/src/application/web_setup_settings.cpp
-index d935bf8..b1f1c74 100644
+index cf1ebec..fe42603 100644
 --- a/src/application/web_setup_settings.cpp
 +++ b/src/application/web_setup_settings.cpp
-@@ -405,6 +405,9 @@ const std::vector<ExcludedRow> kExcluded = {
+@@ -404,6 +404,9 @@ const std::vector<ExcludedRow> kExcluded = {
      {"row_kiln_webui", kKilnScreen},
      {"row_kiln_webui_plugin", kKilnScreen},
      {"row_kiln_host", kKilnScreen},
@@ -349,10 +349,10 @@ index 0000000..38f97e5
 +} // namespace helix
 diff --git a/src/ui/settings/ui_settings_kiln_machine.cpp b/src/ui/settings/ui_settings_kiln_machine.cpp
 new file mode 100644
-index 0000000..5a45a46
+index 0000000..cf9e4c6
 --- /dev/null
 +++ b/src/ui/settings/ui_settings_kiln_machine.cpp
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,91 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_settings_kiln_machine.h"
@@ -400,6 +400,10 @@ index 0000000..5a45a46
 +}
 +
 +void refresh_kiln_machine_rows() {
++    // Not set up yet, as refresh_purge_box_row()
++    if (!s_show_travel.is_live()) {
++        return;
++    }
 +    const auto& hw = get_printer_state().get_discovery();
 +    lv_subject_set_int(&s_show_travel,
 +                       kiln_machine::available(hw, kiln_machine::kTravelObject) ? 1 : 0);

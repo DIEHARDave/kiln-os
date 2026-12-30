@@ -14,6 +14,11 @@
 #   4. Klipper takes the bed surface to be trigger - z_offset; the nozzle
 #      really touches at contact, so the print Z offset that puts a layer
 #      at its nominal height is  press-in + z_offset.
+# The nozzle must be clean: plastic on the tip touches first. How warm it is
+# matters less: contact and trigger are measured at the same temperature, so
+# its length cancels out. The setup wizard runs this at the patch's print
+# temperature, BED_SOAK_CALIBRATE ESTIMATE=1 at its 140 C, where the print
+# start's Z check probes too and nothing oozes.
 # Reports only (SAVE=1 saves it as the print Z offset). Every step is
 # logged to klippy.log ("ad5x_zestimate:").
 #
@@ -100,6 +105,13 @@ class AD5XZEstimate:
         lp = probe.get_status(self.reactor.monotonic())['last_probe_position']
         return lp.z + self.z_offset
 
+    def _check(self):
+        """Run by a bed soak calibration (ESTIMATE=1): its Stop ends this
+        too."""
+        soak = self.printer.lookup_object('ad5x_soak', None)
+        if soak is not None and soak.running:
+            soak.check_stop()
+
     def _raw(self, weight):
         """Mean raw count over samples reads. H7's reply is "command H7
         ok. <raw> <grams> g": grams come in 20 g steps, the raw count is
@@ -166,6 +178,7 @@ class AD5XZEstimate:
         self._move(x=x, y=y, speed=200.)
         self._run("WEIGHT_TARE\nPROBE")
         trigger = self._trigger()          # toolhead Z where it fired
+        self._check()
         # 2. Above contact, tare, then step down (all in toolhead Z)
         top = trigger + self.start
         self._move(z=top, speed=5.)
@@ -180,6 +193,7 @@ class AD5XZEstimate:
         stop = "the lowest point"
         try:
             while z >= bottom - 1e-6:
+                self._check()
                 self._move(z=z, speed=2.)
                 self.reactor.pause(self.reactor.monotonic() + self.settle)
                 f = (self._raw(weight) - base) / cpg

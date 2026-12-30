@@ -1,0 +1,937 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] calibration: Kiln's Creator 5 guided runs on the screen
+
+The Z offset page starts with a choice on Kiln's Creator 5: clean the nozzles
+first (KILN_NOZZLE_CLEAN), the paper test, whose own page has the head
+chooser, or the alignment bowl (KILN_NOZZLE_BOWL). Elsewhere it is unchanged
+(zoffset_kiln_tools is 0). The Tool offsets tile is named Tool docks and starts
+CALIBRATE_TOOLS, where creator5_carriage is there to run it. The printer
+database's hide_manual_z_calibration would then hide the Z offset entries:
+not on a Kiln Creator 5 build, which has both.
+
+The three guided runs have a screen of their own (kiln_run_overlay): the
+printer's action:prompt questions as its pages, and between them the run's
+message, its progress and each tool's state, read once a second from
+kiln_setup and creator5_carriage. A prompt that isn't such a run's opens as a
+dialog, as before.
+---
+diff --git a/include/tool_offset_calibration.h b/include/tool_offset_calibration.h
+--- a/include/tool_offset_calibration.h
++++ b/include/tool_offset_calibration.h
+@@ -49,6 +49,11 @@
+ 
+ namespace helix::tool_offset_calibration {
+ 
++/// Kiln's Creator 5 (creator5_carriage.py): a guided run in action:prompts that
++/// finds how far the carriage homes from before, corrects and checks the docks,
++/// then offers the nozzle heights and the X/Y print. The macro only opens it.
++constexpr const char* kKilnPromptMacro = "CALIBRATE_TOOLS";
++
+ /// What the Tool Offsets entry does on a printer.
+ enum class ProcedureKind {
+     None,          ///< No automatic calibration: the entry is hidden
+diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
+new file mode 100644
+--- /dev/null
++++ b/include/ui_kiln_run_overlay.h
+@@ -0,0 +1,120 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++// The screen a guided run of the printer's own setup runs on (Kiln's
++// [kiln_setup]: cleaning the nozzles, the alignment bowl, the docks after the
++// carriage was off). The run lives on the printer: this screen starts it,
++// shows its questions (the action:prompts it sends) as pages instead of
++// dialogs, and between them its message, its progress and each tool's state,
++// read once a second.
++
++#include "async_lifetime_guard.h"
++#include "core/subject.h"
++#include "core/timer_guard.h"
++#include "overlay_base.h"
++#include "subject_managed_panel.h"
++
++#include <array>
++#include <deque>
++#include <string>
++#include <vector>
++
++#include "hv/json.hpp"
++
++namespace helix {
++struct PromptData;
++}
++
++namespace helix::ui {
++
++/// What one reading of the printer says about the run.
++struct KilnRunStatus {
++    std::string state;
++    std::string message;
++    std::string result;
++    int percent = 0;
++    std::vector<int> tools; ///< KilnRunOverlay::Tool per tool, empty: none shown
++};
++
++/// Parse a printer.objects.query response; state stays empty without kiln_setup.
++[[nodiscard]] KilnRunStatus parse_kiln_run_status(const nlohmann::json& response);
++
++class KilnRunOverlay : public OverlayBase {
++  public:
++    static constexpr size_t kMaxTools = 4;
++    static constexpr size_t kMaxButtons = 4;
++    enum Tool { Waiting = 0, Now = 1, Done = 2, Skipped = 3 };
++
++    const char* get_name() const override {
++        return "Guided run";
++    }
++    const char* xml_component() const override {
++        return "kiln_run_overlay";
++    }
++    bool destroy_on_close() const override {
++        return true;
++    }
++    void init_subjects() override;
++
++    /// Start @p macro and show it under @p title; the run under way when there
++    /// is one.
++    void start(const std::string& macro, const std::string& title);
++    /// A prompt of the run becomes this screen's page. False: not this run's,
++    /// it belongs in a dialog.
++    bool take_prompt(const PromptData& data);
++    /// The prompt is gone. Closed elsewhere (Fluidd's X) without an answer, the
++    /// printer still waits: the page stays until a reading says it doesn't.
++    void prompt_closed();
++
++    void press(int button);
++    void stop();
++    void done();
++
++  private:
++    void set_text(helix::Subject& subject, const std::string& text);
++    void add_int(helix::Subject& subject, int initial, std::string name);
++    void add_string(helix::Subject& subject, char* buf, size_t size, std::string name);
++    void send(const std::string& gcode);
++    void poll();
++    void apply(const KilnRunStatus& status, bool sent_after_close);
++    void end(const std::string& title, const std::string& text);
++    void clear_buttons();
++    void leave_question();
++
++    bool running_ = false;
++    bool asking_ = false;
++    bool closed_ = false; ///< the question's prompt was closed, not answered here
++    /// The printer has reported the run as started (an answer may still show the
++    /// one before it).
++    bool seen_running_ = false;
++    int stale_polls_ = 0;
++    std::array<std::string, kMaxButtons> button_gcode_;
++    LvglTimerGuard timer_;
++    helix::AsyncLifetimeGuard lifetime_;
++
++    static constexpr size_t kShortLen = 96;
++    static constexpr size_t kLongLen = 640;
++    SubjectManager subjects_;
++    std::deque<std::string> names_;
++    helix::Subject title_;
++    char title_buf_[kShortLen]{};
++    helix::Subject heading_;
++    char heading_buf_[kShortLen]{};
++    helix::Subject text_;
++    char text_buf_[kLongLen]{};
++    helix::Subject percent_;
++    helix::Subject working_; ///< 1 between questions
++    helix::Subject ended_;
++    helix::Subject tool_count_;
++    std::array<helix::Subject, kMaxTools> tool_{};
++    std::array<helix::Subject, kMaxButtons> button_shown_{};
++    std::array<helix::Subject, kMaxButtons> button_text_{};
++    char button_buf_[kMaxButtons][kShortLen]{};
++};
++
++KilnRunOverlay& get_kiln_run_overlay();
++
++/// Registers the screen's callbacks. Startup, before XML.
++void init_kiln_run_handlers();
++
++} // namespace helix::ui
+diff --git a/include/ui_panel_calibration_zoffset.h b/include/ui_panel_calibration_zoffset.h
+--- a/include/ui_panel_calibration_zoffset.h
++++ b/include/ui_panel_calibration_zoffset.h
+@@ -257,6 +257,13 @@
+     void handle_kiln_tool_step(int direction);
+     /// The result page's Next button: the next head, calibrated at once.
+     void handle_kiln_next_tool();
++    /// Kiln's Creator 5: open one of the printer's own guided runs, which ask
++    /// in action:prompts (clean the nozzles, measure them on the bowl)
++    void handle_kiln_prompt(const char* macro);
++    /// Option 1: the paper test's start page, with the head chooser
++    void handle_kiln_paper_page();
++    /// The header's back: from the paper test's start page to the choice
++    void handle_header_back();
+     /// Read each head's drop and saved offset from Kiln (one query), then
+     /// refresh the chooser's saved-offset line.
+     void query_kiln_heights();
+@@ -314,6 +321,9 @@
+     helix::Subject warm_bed_subject_{};
+     /// Kiln's head chooser: the tool count where it shows, 0 hides it
+     helix::Subject kiln_tools_subject_{};
++    /// Kiln's Creator 5: 1 on the paper test's own start page, 0 on the choice
++    /// of ways to measure
++    helix::Subject kiln_paper_page_subject_{};
+     helix::Subject kiln_tool_text_subject_{};
+     char kiln_tool_text_buf_[48] = {};
+     helix::Subject kiln_next_text_subject_{};
+diff --git a/src/application/gcode_response_routing.cpp b/src/application/gcode_response_routing.cpp
+--- a/src/application/gcode_response_routing.cpp
++++ b/src/application/gcode_response_routing.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "gcode_response_routing.h"
+ 
++#include "ui_kiln_run_overlay.h"
+ #include "ui_toast_manager.h"
+ 
+ #include "action_prompt_manager.h"
+@@ -94,6 +95,11 @@
+             m_action_prompt_manager->closed_on_screen(PromptCloseKind::External);
+             return;
+         }
++        // A question of the guided run on its own screen is a page there
++        if (helix::ui::get_kiln_run_overlay().take_prompt(data)) {
++            helix::request_display_wake();
++            return;
++        }
+         spdlog::info("[ActionPrompt] Showing prompt: {}", data.title);
+         lv_obj_t* screen = lv_screen_active();
+         if (m_action_prompt_modal && screen) {
+@@ -105,6 +111,7 @@
+ 
+     m_action_prompt_manager->set_on_close([this]() {
+         spdlog::info("[ActionPrompt] Closing prompt");
++        helix::ui::get_kiln_run_overlay().prompt_closed();
+         if (m_action_prompt_modal) {
+             m_action_prompt_modal->hide();
+         }
+diff --git a/src/application/subject_initializer.cpp b/src/application/subject_initializer.cpp
+--- a/src/application/subject_initializer.cpp
++++ b/src/application/subject_initializer.cpp
+@@ -7,6 +7,7 @@
+ #include "ui_bed_drying_modal.h"
+ #include "ui_calibration_hub_overlay.h"
+ #include "ui_calibration_routine_overlay.h"
++#include "ui_kiln_run_overlay.h"
+ #include "ui_calibration_run_overlay.h"
+ #include "ui_chamber_air_notices.h"
+ #include "ui_component_keypad.h"
+@@ -402,6 +403,7 @@
+     helix::ui::init_tool_offset_row_handler();
+     helix::ui::init_stepper_resonance_cal_row_handler();
+     helix::ui::init_calibration_routine_handlers();
++    helix::ui::init_kiln_run_handlers();
+     helix::ui::init_motor_ripple_row_handler();
+     helix::ui::init_calibration_hub_row_handler();
+ #if !defined(HELIX_PLATFORM_ESP32)
+diff --git a/src/printer/printer_state.cpp b/src/printer/printer_state.cpp
+--- a/src/printer/printer_state.cpp
++++ b/src/printer/printer_state.cpp
+@@ -1111,8 +1111,14 @@
+ 
+     // Does the automatic tool offset calibration make the paper test redundant?
+     // Opt-in per printer; the default keeps the paper test for the reference tool.
++#ifdef HELIX_KILN_CREATOR5
++    // The Z offset page has Kiln's paper test and bowl beside the tool offsets'
++    // guided run: both entries show
++    capabilities_state().set_hide_manual_z_calibration(false);
++#else
+     capabilities_state().set_hide_manual_z_calibration(
+         PrinterDetector::hide_manual_z_calibration(type));
++#endif
+ 
+     // Recalculate composite visibility subjects
+     update_gcode_modification_visibility();
+diff --git a/src/printer/tool_offset_calibration.cpp b/src/printer/tool_offset_calibration.cpp
+--- a/src/printer/tool_offset_calibration.cpp
++++ b/src/printer/tool_offset_calibration.cpp
+@@ -99,6 +99,13 @@
+            hw.has_macro(kWizardPromptMacro);
+ }
+ 
++/// creator5_carriage is there only with the code that runs it.
++bool kiln_prompt_detect(const PrinterDiscovery& hw) {
++    const auto& objects = hw.printer_objects();
++    return hw.has_macro(kKilnPromptMacro) &&
++           std::find(objects.begin(), objects.end(), "creator5_carriage") != objects.end();
++}
++
+ /// Precedence order: the first row that detects wins.
+ const Row kRows[] = {
+ #if HELIX_HAS_SNAPMAKER
+@@ -107,6 +114,8 @@
+ #endif
+     {"INDX seat by hand", indx::supports_seat_by_hand, ProcedureKind::GuidedFlow,
+      indx::kSeatByHandFlowId, TR_NOOP("Seat a tool by hand for the first Z home")},
++    {"Kiln Creator 5 guided run", kiln_prompt_detect, ProcedureKind::PrinterPrompt,
++     kKilnPromptMacro, TR_NOOP("Check the docks and every tool, step by step")},
+     {"klipper-toolchanger", panel_detect, ProcedureKind::Panel, kPanelMacro, kMeasureDescription},
+     {"VRTX", vrtx_panel_detect, ProcedureKind::Panel, kVrtxPanelMacro, kMeasureDescription,
+      /*needs_homed_idle=*/true, /*persists_itself=*/true},
+diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_kiln_run_overlay.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
+@@ -0,0 +1,341 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "ui_kiln_run_overlay.h"
++
++#include "ui_callback_helpers.h"
++#include "ui_nav.h"
++
++#include "action_prompt_manager.h"
++#include "app_globals.h"
++#include "core/static_panel_registry.h"
++#include "core/static_subject_registry.h"
++#include "i_moonraker_api.h"
++#include "i_moonraker_client.h"
++#include "moonraker_error.h"
++#include "translation_loader.h"
++
++#include <spdlog/spdlog.h>
++
++#include <algorithm>
++#include <cmath>
++
++#include "hv/json.hpp"
++
++namespace helix::ui {
++
++namespace {
++constexpr const char* kTag = "[KilnRun]";
++/// Every answer and Abort of a Kiln guided run is this command.
++constexpr const char* kStepCommand = "SETUP_WIZARD_STEP";
++constexpr const char* kStopGcode = "SETUP_WIZARD_STEP ACTION=abort";
++/// Asks the open question again.
++constexpr const char* kShowGcode = "SETUP_WIZARD_STEP ACTION=show";
++constexpr uint32_t kPollMs = 1000;
++/// Polls the printer may still report the run before this one.
++constexpr int kStartPolls = 5;
++
++std::string string_at(const nlohmann::json& object, const char* key) {
++    const auto it = object.find(key);
++    return it != object.end() && it->is_string() ? it->get<std::string>() : std::string();
++}
++} // namespace
++
++KilnRunStatus parse_kiln_run_status(const nlohmann::json& response) {
++    KilnRunStatus out;
++    if (!response.is_object()) {
++        return out;
++    }
++    const auto result = response.find("result");
++    if (result == response.end() || !result->is_object()) {
++        return out;
++    }
++    const auto status = result->find("status");
++    if (status == result->end() || !status->is_object()) {
++        return out;
++    }
++    const auto setup = status->find("kiln_setup");
++    if (setup == status->end() || !setup->is_object()) {
++        return out;
++    }
++    out.state = string_at(*setup, "state");
++    out.message = string_at(*setup, "message");
++    if (const auto p = setup->find("progress"); p != setup->end() && p->is_number()) {
++        out.percent = static_cast<int>(std::lround(std::clamp(p->get<double>(), 0.0, 1.0) * 100));
++    }
++    if (const auto r = setup->find("results"); r != setup->end() && r->is_object()) {
++        out.result = string_at(*r, string_at(*setup, "step").c_str());
++    }
++    const auto carriage = status->find("creator5_carriage");
++    if (carriage != status->end() && carriage->is_object()) {
++        const auto tools = carriage->find("tools");
++        if (tools != carriage->end() && tools->is_array()) {
++            for (const auto& t : *tools) {
++                const std::string s = t.is_string() ? t.get<std::string>() : "";
++                out.tools.push_back(s == "now"    ? KilnRunOverlay::Now
++                                    : s == "done" ? KilnRunOverlay::Done
++                                    : s == "skip" ? KilnRunOverlay::Skipped
++                                                  : KilnRunOverlay::Waiting);
++            }
++        }
++    }
++    return out;
++}
++
++KilnRunOverlay& get_kiln_run_overlay() {
++    return helix::lazy_global<KilnRunOverlay>("KilnRunOverlay");
++}
++
++void KilnRunOverlay::add_int(helix::Subject& subject, int initial, std::string name) {
++    names_.push_back(std::move(name));
++    UI_MANAGED_SUBJECT_INT(subject, initial, names_.back().c_str(), subjects_);
++}
++
++void KilnRunOverlay::add_string(helix::Subject& subject, char* buf, size_t size,
++                                std::string name) {
++    names_.push_back(std::move(name));
++    UI_MANAGED_SUBJECT_STRING_N(subject, buf, size, "", names_.back().c_str(), subjects_);
++}
++
++void KilnRunOverlay::set_text(helix::Subject& subject, const std::string& text) {
++    lv_subject_set_string(&subject, text.c_str());
++}
++
++void KilnRunOverlay::init_subjects() {
++    add_string(title_, title_buf_, kShortLen, "kiln_run_title");
++    add_string(heading_, heading_buf_, kShortLen, "kiln_run_heading");
++    add_string(text_, text_buf_, kLongLen, "kiln_run_text");
++    add_int(percent_, 0, "kiln_run_percent");
++    add_int(working_, 1, "kiln_run_working");
++    add_int(ended_, 0, "kiln_run_ended");
++    add_int(tool_count_, 0, "kiln_run_tool_count");
++    for (size_t i = 0; i < kMaxTools; ++i) {
++        add_int(tool_[i], Waiting, "kiln_run_tool_" + std::to_string(i));
++    }
++    for (size_t i = 0; i < kMaxButtons; ++i) {
++        add_int(button_shown_[i], 0, "kiln_run_button_shown_" + std::to_string(i));
++        add_string(button_text_[i], button_buf_[i], kShortLen,
++                   "kiln_run_button_" + std::to_string(i));
++    }
++    StaticSubjectRegistry::instance().register_deinit("KilnRunOverlay", []() {
++        if (auto* self = helix::lazy_global_if_exists<KilnRunOverlay>()) {
++            self->timer_.reset();
++            self->running_ = false;
++            self->subjects_.deinit_all();
++            self->subjects_initialized_ = false;
++        }
++    });
++}
++
++void KilnRunOverlay::clear_buttons() {
++    asking_ = false;
++    closed_ = false;
++    for (size_t i = 0; i < kMaxButtons; ++i) {
++        button_gcode_[i].clear();
++        lv_subject_set_int(&button_shown_[i], 0);
++    }
++}
++
++void KilnRunOverlay::start(const std::string& macro, const std::string& title) {
++    if (!subjects_initialized_) {
++        init_subjects();
++        subjects_initialized_ = true;
++    }
++    if (!running_) {
++        running_ = true;
++        seen_running_ = false;
++        stale_polls_ = 0;
++        clear_buttons();
++        set_text(title_, title);
++        set_text(heading_, lv_tr("Starting"));
++        set_text(text_, "");
++        lv_subject_set_int(&percent_, 0);
++        lv_subject_set_int(&working_, 1);
++        lv_subject_set_int(&ended_, 0);
++        lv_subject_set_int(&tool_count_, 0);
++        spdlog::info("{} {}", kTag, macro);
++        send(macro);
++        timer_.reset(lv_timer_create(
++            [](lv_timer_t* t) { static_cast<KilnRunOverlay*>(lv_timer_get_user_data(t))->poll(); },
++            kPollMs, this));
++    }
++    show(lv_screen_active());
++    lv_subject_notify(&title_);
++}
++
++void KilnRunOverlay::send(const std::string& gcode) {
++    auto* api = get_moonraker_api();
++    if (!api) {
++        end(lv_tr("Stopped"), lv_tr("Printer not connected"));
++        return;
++    }
++    auto tok = lifetime_.token();
++    api->execute_gcode(
++        gcode, []() {},
++        [this, tok, gcode](const MoonrakerError& err) {
++            spdlog::warn("{} {}: {}", kTag, gcode, err.message);
++            // A refused start ends the page; after a refused answer the printer
++            // shows its question again, if it still has one
++            const std::string text = err.localized_message();
++            tok.defer("KilnRunOverlay::refused", [this, gcode, text]() {
++                if (running_ && !seen_running_) {
++                    end(lv_tr("Could not start"), text);
++                } else if (running_ && !asking_ && gcode != kShowGcode) {
++                    send(kShowGcode);
++                }
++            });
++        });
++}
++
++void KilnRunOverlay::poll() {
++    auto* api = get_moonraker_api();
++    if (!api || !running_) {
++        return;
++    }
++    auto tok = lifetime_.token();
++    api->get_client().send_jsonrpc(
++        "printer.objects.query",
++        nlohmann::json{
++            {"objects",
++             {{"kiln_setup",
++               nlohmann::json::array({"state", "step", "message", "progress", "results"})},
++              {"creator5_carriage", nlohmann::json::array({"tools"})}}}},
++        [this, tok, closed = closed_](const nlohmann::json& response) {
++            // BG THREAD: parse only
++            auto status = parse_kiln_run_status(response);
++            tok.defer("KilnRunOverlay::status", [this, status, closed]() { apply(status, closed); });
++        },
++        [](const MoonrakerError& err) { spdlog::debug("{} no reading: {}", kTag, err.message); }, 0,
++        true);
++}
++
++void KilnRunOverlay::apply(const KilnRunStatus& status, bool sent_after_close) {
++    if (!running_ || status.state.empty()) {
++        return;
++    }
++    const bool live = status.state == "running" || status.state == "waiting_user";
++    if (!live && !seen_running_ && ++stale_polls_ < kStartPolls) {
++        return; // the run before this one
++    }
++    seen_running_ = seen_running_ || live;
++    const size_t count = std::min(status.tools.size(), kMaxTools);
++    for (size_t i = 0; i < count; ++i) {
++        lv_subject_set_int(&tool_[i], status.tools[i]);
++    }
++    lv_subject_set_int(&tool_count_, static_cast<int>(count));
++    if (!live) {
++        if (status.state == "done") {
++            end(lv_tr("Finished"), status.result.empty() ? status.message : status.result);
++        } else if (status.state == "aborted") {
++            end(lv_tr("Stopped"), lv_tr("The heaters are off."));
++        } else {
++            end(lv_tr("It did not finish"), status.message);
++        }
++        return;
++    }
++    if (closed_ && sent_after_close && status.state != "waiting_user") {
++        leave_question(); // answered elsewhere
++    }
++    if (!asking_) {
++        set_text(heading_, status.message);
++        lv_subject_set_int(&percent_, status.percent);
++    }
++}
++
++bool KilnRunOverlay::take_prompt(const PromptData& data) {
++    if (!running_) {
++        return false;
++    }
++    std::vector<const PromptButton*> answers;
++    for (const auto& b : data.buttons) {
++        if (b.gcode.rfind(kStepCommand, 0) != 0) {
++            return false;
++        }
++        if (!b.is_footer) {
++            answers.push_back(&b);
++        }
++    }
++    if (answers.empty() || answers.size() > kMaxButtons) {
++        return false;
++    }
++    seen_running_ = true;
++    clear_buttons();
++    asking_ = true;
++    std::string text;
++    for (const auto& line : data.text_lines) {
++        text += (text.empty() ? "" : "\n\n") + line;
++    }
++    set_text(heading_, data.title);
++    set_text(text_, text);
++    for (size_t i = 0; i < answers.size(); ++i) {
++        button_gcode_[i] = answers[i]->gcode;
++        set_text(button_text_[i], answers[i]->label);
++        // 1 the likely answer, 2 the others
++        lv_subject_set_int(&button_shown_[i], answers[i]->color == "primary" ? 1 : 2);
++    }
++    lv_subject_set_int(&working_, 0);
++    if (!is_visible()) {
++        show(lv_screen_active()); // left, or covered: the printer waits for an answer
++    }
++    return true;
++}
++
++void KilnRunOverlay::prompt_closed() {
++    closed_ = running_ && asking_;
++}
++
++void KilnRunOverlay::leave_question() {
++    clear_buttons();
++    set_text(text_, "");
++    lv_subject_set_int(&working_, 1);
++}
++
++void KilnRunOverlay::press(int button) {
++    if (button < 0 || button >= static_cast<int>(kMaxButtons) || !asking_) {
++        return;
++    }
++    const std::string gcode = button_gcode_[static_cast<size_t>(button)];
++    if (gcode.empty()) {
++        return;
++    }
++    set_text(heading_, lv_tr("One moment"));
++    leave_question();
++    send(gcode);
++}
++
++void KilnRunOverlay::stop() {
++    if (!running_) {
++        done();
++        return;
++    }
++    set_text(heading_, lv_tr("Stopping"));
++    leave_question();
++    send(kStopGcode);
++}
++
++void KilnRunOverlay::end(const std::string& title, const std::string& text) {
++    timer_.reset();
++    running_ = false;
++    clear_buttons();
++    set_text(heading_, title);
++    set_text(text_, text);
++    lv_subject_set_int(&working_, 0);
++    lv_subject_set_int(&ended_, 1);
++}
++
++void KilnRunOverlay::done() {
++    helix::nav::go_back();
++}
++
++void init_kiln_run_handlers() {
++    register_xml_callbacks({
++        {"on_kiln_run_button",
++         [](lv_event_t* e) {
++             if (auto index = helix::ui::event_user_int(e)) {
++                 get_kiln_run_overlay().press(*index);
++             }
++         }},
++        {"on_kiln_run_stop", [](lv_event_t*) { get_kiln_run_overlay().stop(); }},
++        {"on_kiln_run_done", [](lv_event_t*) { get_kiln_run_overlay().done(); }},
++    });
++}
++
++} // namespace helix::ui
+diff --git a/src/ui/calibration/ui_panel_calibration_tool_offset.cpp b/src/ui/calibration/ui_panel_calibration_tool_offset.cpp
+--- a/src/ui/calibration/ui_panel_calibration_tool_offset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_tool_offset.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include "ui_panel_calibration_tool_offset.h"
+ 
++#include "ui_kiln_run_overlay.h"
++
+ #include "ui_batch_filament_modal.h"
+ #include "ui_calibration_holds.h"
+ #include "ui_callback_helpers.h"
+@@ -850,6 +852,11 @@
+         return;
+     }
+     case cal::ProcedureKind::PrinterPrompt: {
++        // Kiln's guided run has its own screen
++        if (procedure.gcode == cal::kKilnPromptMacro) {
++            helix::ui::get_kiln_run_overlay().start(procedure.gcode, lv_tr("Tool docks"));
++            return;
++        }
+         // A macro that can leave heads out asks which to measure first. The
+         // picker's rows are the backend's heads; with none known yet (no
+         // backend, or one still discovering) the bare macro measures them all.
+diff --git a/src/ui/calibration/ui_panel_calibration_zoffset.cpp b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+--- a/src/ui/calibration/ui_panel_calibration_zoffset.cpp
++++ b/src/ui/calibration/ui_panel_calibration_zoffset.cpp
+@@ -3,6 +3,8 @@
+ 
+ #include "ui_panel_calibration_zoffset.h"
+ 
++#include "ui_kiln_run_overlay.h"
++
+ #include "ui_callback_helpers.h"
+ #include "ui_emergency_stop.h"
+ #include "ui_error_reporting.h"
+@@ -46,6 +48,7 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
+ #include <memory>
+ #include <utility>
+ 
+@@ -93,6 +96,7 @@
+     // Warm bed toggle (default off)
+     UI_MANAGED_SUBJECT_INT(warm_bed_subject_, 0, "zoffset_warm_bed", subjects_);
+     UI_MANAGED_SUBJECT_INT(kiln_tools_subject_, 0, "zoffset_kiln_tools", subjects_);
++    UI_MANAGED_SUBJECT_INT(kiln_paper_page_subject_, 0, "zoffset_kiln_paper_page", subjects_);
+     UI_MANAGED_SUBJECT_STRING(kiln_tool_text_subject_, kiln_tool_text_buf_, "",
+                               "zoffset_kiln_tool_text", subjects_);
+     UI_MANAGED_SUBJECT_STRING(kiln_next_text_subject_, kiln_next_text_buf_, "",
+@@ -178,6 +182,18 @@
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_tool_step(1); }},
+             {"on_zoffset_kiln_next_tool",
+              [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_next_tool(); }},
++            {"on_zoffset_kiln_paper",
++             [](lv_event_t*) { get_global_zoffset_cal_panel().handle_kiln_paper_page(); }},
++            {"on_zoffset_header_back",
++             [](lv_event_t*) { get_global_zoffset_cal_panel().handle_header_back(); }},
++            {"on_zoffset_kiln_clean",
++             [](lv_event_t*) {
++                 get_global_zoffset_cal_panel().handle_kiln_prompt("KILN_NOZZLE_CLEAN");
++             }},
++            {"on_zoffset_kiln_bowl",
++             [](lv_event_t*) {
++                 get_global_zoffset_cal_panel().handle_kiln_prompt("KILN_NOZZLE_BOWL");
++             }},
+         });
+ 
+         s_callbacks_registered = true;
+@@ -211,6 +227,7 @@
+ 
+     if (!run_in_progress()) {
+         reset_result_texts();
++        lv_subject_set_int(&kiln_paper_page_subject_, 0);
+         refresh_kiln_tool(true);
+         query_kiln_heights();
+     }
+@@ -1586,6 +1603,31 @@
+     start_calibration();
+ }
+ 
++void ZOffsetCalibrationPanel::handle_kiln_paper_page() {
++    if (state_ == State::IDLE && !run_done_) {
++        lv_subject_set_int(&kiln_paper_page_subject_, 1);
++    }
++}
++
++void ZOffsetCalibrationPanel::handle_header_back() {
++    if (state_ == State::IDLE && !run_done_ && lv_subject_get_int(&kiln_tools_subject_) != 0 &&
++        lv_subject_get_int(&kiln_paper_page_subject_) != 0) {
++        lv_subject_set_int(&kiln_paper_page_subject_, 0);
++        return;
++    }
++    helix::nav::go_back();
++}
++
++void ZOffsetCalibrationPanel::handle_kiln_prompt(const char* macro) {
++    if (!api_ || state_ != State::IDLE || run_done_) {
++        return;
++    }
++    // On its own screen, with the printer's questions as pages
++    helix::ui::get_kiln_run_overlay().start(macro, std::strcmp(macro, "KILN_NOZZLE_CLEAN") == 0
++                                                       ? lv_tr("Clean the nozzles")
++                                                       : lv_tr("Alignment bowl"));
++}
++
+ void ZOffsetCalibrationPanel::handle_kiln_tool_step(int direction) {
+     const int count = ToolState::instance().tool_count();
+     if (count < 2 || kiln_tool_index_ < 0 || state_ != State::IDLE) {
+diff --git a/ui_xml/calibration_hub_overlay.xml b/ui_xml/calibration_hub_overlay.xml
+--- a/ui_xml/calibration_hub_overlay.xml
++++ b/ui_xml/calibration_hub_overlay.xml
+@@ -100,7 +100,7 @@
+         <calibration_hub_tile name="cal_tile_bed_screws"
+                               step="bed_screws" glyph="S" label="Bed screws" callback="on_screws_tilt_row_clicked"/>
+         <calibration_hub_tile name="cal_tile_tool_offsets"
+-                              step="tool_offsets" glyph="T" label="Tool offsets" callback="on_tool_offset_row_clicked"/>
++                              step="tool_offsets" glyph="T" label="Tool docks" callback="on_tool_offset_row_clicked"/>
+         <calibration_hub_tile name="cal_tile_vertical_artifact"
+                               step="vertical_artifact" glyph="M" label="Vertical artifact compensation"
+                               callback="on_stepper_resonance_cal_clicked"/>
+diff --git a/ui_xml/calibration_zoffset_panel.xml b/ui_xml/calibration_zoffset_panel.xml
+--- a/ui_xml/calibration_zoffset_panel.xml
++++ b/ui_xml/calibration_zoffset_panel.xml
+@@ -57,7 +57,7 @@
+          whole screen like the run's pages (create() leaves its width alone). -->
+     <bind_style name="zo_w_transient" subject="zoffset_cal_run_mode" ref_value="0"/>
+     <bind_style name="zo_w_full" subject="zoffset_cal_run_mode" ref_value="1"/>
+-    <header_bar name="overlay_header" title="Z-Offset Calibration">
++    <header_bar name="overlay_header" title="Z-Offset Calibration" back_button_callback="on_zoffset_header_back">
+       <bind_flag_if_eq subject="zoffset_cal_run_mode" flag="hidden" ref_value="1"/>
+     </header_bar>
+     <!-- Inside a guided run the wizard's own header names the step and its place. -->
+@@ -81,7 +81,7 @@
+               width="100%" flex_grow="1" style_pad_all="#space_lg" flex_flow="column" style_flex_main_place="center"
+               style_flex_cross_place="center" style_pad_gap="#space_lg" scrollable="false">
+         <!-- A guided run never shows the intro: it starts at once and leaves on abort. -->
+-        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1" flag="hidden"/>
++        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1 or (zoffset_kiln_tools ne 0 and zoffset_kiln_paper_page eq 0)" flag="hidden"/>
+         <!-- Instructions -->
+         <lv_obj width="100%" style_pad_all="0" flex_flow="column" style_pad_gap="#space_sm">
+           <text_heading width="100%" text="Paper Test Calibration" style_text_align="center"/>
+@@ -134,9 +134,8 @@
+         </lv_obj>
+         <!-- Kiln's Creator 5: the head to calibrate (zoffset_kiln_tools is 0 elsewhere) -->
+         <lv_obj name="zo_kiln_tool_row"
+-                width="100%" height="content" style_pad_all="0" flex_flow="row"
+-                style_flex_main_place="center" style_flex_cross_place="center"
+-                style_pad_gap="#space_md" scrollable="false">
++                width="100%" height="content" style_pad_all="0" flex_flow="row" style_flex_main_place="center"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
+           <bind_flag_if_eq subject="zoffset_kiln_tools" flag="hidden" ref_value="0"/>
+           <text_body text="Print head"/>
+           <ui_button name="btn_kiln_tool_prev" height="#button_height_sm" icon="arrow_left" variant="secondary">
+@@ -159,6 +158,61 @@
+         </ui_button>
+       </lv_obj>
+       <!-- ================================================================== -->
++      <!-- STATE: IDLE (0) on Kiln's Creator 5 - clean the nozzles, then one of
++           two ways to measure them. The cleaning and the bowl are guided runs of
++           the printer's own (action:prompt dialogs) -->
++      <!-- ================================================================== -->
++      <lv_obj name="state_idle_kiln"
++              width="100%" flex_grow="1" style_pad_all="#space_md" flex_flow="column" style_pad_gap="#space_sm"
++              scrollable="true">
++        <bind_flag_if cond="zoffset_cal_state ne 0 or zoffset_cal_run_mode eq 1 or zoffset_kiln_tools eq 0 or zoffset_kiln_paper_page eq 1" flag="hidden"/>
++        <lv_obj name="zo_kiln_clean"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xxs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Clean the nozzles first"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="Take each tool off its dock by hand; it is heated in your hand for you to wipe. Nothing moves."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_clean" width="150" text="Clean" variant="secondary">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_clean"/>
++          </ui_button>
++        </lv_obj>
++        <lv_obj name="zo_kiln_paper"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Option 1: Paper test"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="One nozzle at a time, over the plate, until a sheet of paper drags lightly."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_paper" width="150" text="Start">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_paper"/>
++          </ui_button>
++        </lv_obj>
++        <lv_obj name="zo_kiln_bowl"
++                width="100%" height="content" style_bg_color="#card_bg" style_bg_opa="255"
++                style_radius="#border_radius" style_border_width="0" style_pad_all="#space_md" flex_flow="row"
++                style_flex_cross_place="center" style_pad_gap="#space_md" scrollable="false">
++          <lv_obj width="0" height="content" flex_grow="1" style_pad_all="0" style_pad_gap="#space_xxs"
++                  style_bg_opa="0" style_border_width="0" flex_flow="column" scrollable="false">
++            <text_body width="100%" text="Option 2: Alignment bowl"/>
++            <text_small width="100%" long_mode="wrap"
++                        text="All the nozzles by themselves, on the sensor under the build plate. The plate comes off."
++                        style_text_color="#text_muted"/>
++          </lv_obj>
++          <ui_button name="btn_kiln_bowl" width="150" text="Start">
++            <event_cb trigger="clicked" callback="on_zoffset_kiln_bowl"/>
++          </ui_button>
++        </lv_obj>
++      </lv_obj>
++      <!-- ================================================================== -->
+       <!-- STATE: PROBING (1) - Waiting for probe to complete -->
+       <!-- ================================================================== -->
+       <lv_obj name="state_probing"
+diff --git a/ui_xml/controls_panel.xml b/ui_xml/controls_panel.xml
+--- a/ui_xml/controls_panel.xml
++++ b/ui_xml/controls_panel.xml
+@@ -493,7 +493,7 @@
+                             flag="hidden"/>
+             </calib_tile>
+             <calib_tile icon="axis_arrow"
+-                        label="Tool Offsets" callback="on_calibration_tool_offsets" button_name="btn_tool_offsets"
++                        label="Tool Docks" callback="on_calibration_tool_offsets" button_name="btn_tool_offsets"
+                         icon_name="btn_tool_offsets_icon" moves_machine="true" hidden="true">
+               <bind_flag_if_eq subject="printer_has_tool_offset_cal" flag="hidden" ref_value="0"/>
+             </calib_tile>
+diff --git a/ui_xml/kiln_run_overlay.xml b/ui_xml/kiln_run_overlay.xml
+new file mode 100644
+--- /dev/null
++++ b/ui_xml/kiln_run_overlay.xml
+@@ -0,0 +1,78 @@
++<?xml version="1.0"?>
++<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
++<!-- A guided run of Kiln's own setup (ui_kiln_run_overlay.h): the tools and
++     their state, the question or what the printer is doing, the answers -->
++<component>
++  <styles>
++    <style name="kr_tool_wait" bg_color="#card_bg" border_color="#border" border_width="1"/>
++    <style name="kr_tool_now" bg_color="#elevated_bg" border_color="#primary" border_width="2"/>
++    <style name="kr_tool_done" bg_color="#card_bg" border_color="#success" border_width="2"/>
++  </styles>
++  <view name="kiln_run_overlay"
++        extends="lv_obj" width="#overlay_width_transient" height="100%" align="right_mid" style_bg_opa="255"
++        style_bg_color="#screen_bg" style_pad_all="0" style_pad_gap="0" style_border_width="0" scrollable="false"
++        flex_flow="column">
++    <header_bar name="overlay_header" title="Guided run" title_tag="" title_subject="kiln_run_title"/>
++    <lv_obj name="kr_tools"
++            width="100%" height="content" style_pad_hor="#space_md" style_pad_ver="#space_xs" style_pad_gap="#space_sm"
++            style_bg_opa="0" style_border_width="0" flex_flow="row" scrollable="false">
++      <bind_flag_if_eq subject="kiln_run_tool_count" flag="hidden" ref_value="0"/>
++      <repeat count="4">
++        <lv_obj name="kr_tool_${i}"
++                width="0" height="content" flex_grow="1" style_radius="#border_radius" style_bg_opa="255"
++                style_pad_all="#space_sm" style_pad_gap="#space_xs" flex_flow="row" style_flex_main_place="center"
++                style_flex_cross_place="center" scrollable="false">
++          <bind_style_if name="kr_tool_wait" cond="kiln_run_tool_${i} eq 0 or kiln_run_tool_${i} eq 3"/>
++          <bind_style_if name="kr_tool_now" cond="kiln_run_tool_${i} eq 1"/>
++          <bind_style_if name="kr_tool_done" cond="kiln_run_tool_${i} eq 2"/>
++          <text_body text="T${i}" translation_tag=""/>
++          <icon src="check" size="sm" variant="success">
++            <bind_flag_if_not_eq subject="kiln_run_tool_${i}" flag="hidden" ref_value="2"/>
++          </icon>
++          <text_small text="now" style_text_color="#primary">
++            <bind_flag_if_not_eq subject="kiln_run_tool_${i}" flag="hidden" ref_value="1"/>
++          </text_small>
++          <text_small text="skipped" style_text_color="#text_muted">
++            <bind_flag_if_not_eq subject="kiln_run_tool_${i}" flag="hidden" ref_value="3"/>
++          </text_small>
++        </lv_obj>
++      </repeat>
++    </lv_obj>
++    <lv_obj name="kr_body"
++            width="100%" height="0" flex_grow="1" style_pad_hor="#space_lg" style_pad_ver="#space_sm"
++            style_pad_gap="#space_md" style_bg_opa="0" style_border_width="0" flex_flow="column"
++            style_flex_main_place="center" style_flex_cross_place="center" style_flex_track_place="center"
++            scrollable="true">
++      <text_heading name="kr_heading"
++                    width="100%" bind_text="kiln_run_heading" long_mode="wrap" style_text_align="center"/>
++      <text_body name="kr_text" width="100%" bind_text="kiln_run_text" long_mode="wrap" style_text_align="center">
++        <bind_flag_if_eq subject="kiln_run_working" flag="hidden" ref_value="1"/>
++      </text_body>
++      <progress_bar name="kr_bar" width="80%" bind_value="kiln_run_percent">
++        <bind_flag_if_eq subject="kiln_run_working" flag="hidden" ref_value="0"/>
++      </progress_bar>
++    </lv_obj>
++    <lv_obj name="kr_footer"
++            width="100%" height="content" style_pad_all="#space_md" style_pad_gap="#space_sm" style_bg_opa="0"
++            style_border_width="0" flex_flow="row" scrollable="false">
++      <ui_button name="btn_kr_stop" width="110" text="Stop" variant="danger">
++        <bind_flag_if_eq subject="kiln_run_ended" flag="hidden" ref_value="1"/>
++        <event_cb trigger="clicked" callback="on_kiln_run_stop"/>
++      </ui_button>
++      <repeat count="4">
++        <ui_button name="btn_kr_primary_${i}" width="0" flex_grow="3" variant="primary" bind_text="kiln_run_button_${i}">
++          <bind_flag_if_not_eq subject="kiln_run_button_shown_${i}" flag="hidden" ref_value="1"/>
++          <event_cb trigger="clicked" callback="on_kiln_run_button" user_data="${i}"/>
++        </ui_button>
++        <ui_button name="btn_kr_other_${i}" width="0" flex_grow="2" variant="secondary" bind_text="kiln_run_button_${i}">
++          <bind_flag_if_not_eq subject="kiln_run_button_shown_${i}" flag="hidden" ref_value="2"/>
++          <event_cb trigger="clicked" callback="on_kiln_run_button" user_data="${i}"/>
++        </ui_button>
++      </repeat>
++      <ui_button name="btn_kr_done" width="0" flex_grow="1" text="Done" variant="primary">
++        <bind_flag_if_eq subject="kiln_run_ended" flag="hidden" ref_value="0"/>
++        <event_cb trigger="clicked" callback="on_kiln_run_done"/>
++      </ui_button>
++    </lv_obj>
++  </view>
++</component>

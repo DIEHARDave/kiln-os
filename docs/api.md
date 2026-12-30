@@ -912,7 +912,9 @@ Since v0.0.1; `heaters` since v0.0.10; `estimate`, `force` and the steps
 ### /printer/ad5x_soak/abort
 
 Stops a running bed soak calibration (`BED_SOAK_CALIBRATE`, or the setup
-wizard's `soak` step) within a second: heaters off, nothing saved. A G-code
+wizard's `soak` step) within a second: heaters off, nothing saved. During
+the Z offset estimate of `ESTIMATE=1` it takes a few seconds, and the soak's
+result is saved already. A G-code
 command can't do this, because the calibration holds the G-code queue. No
 parameters. With nothing running it does nothing.
 
@@ -1552,7 +1554,7 @@ are not API and may change in any release. Commands from plugins
 | `HEATER_IDLE_TIMEOUT` | `[MINUTES=]` | Show or set when idle heaters go off | v0.0.34 |
 | `KILN_Z_MODE` | `[MODE=mesh\|auto\|stock\|none]` | Show or set what `PRINT_START` does about Z before each print, saved (issue #111): `mesh` a new mesh of the print area (default), `auto` probe the bed centre and add its drift from the saved mesh to the Z offset (within 0.30 mm, else a mesh of the print area), `stock` the stock centre check, `none` (v1.2.2) no probing: the saved `default` mesh and Z offset (no `default` mesh: the start stops). A file's `LEVEL=1`/`LEVEL=0` still wins for that print. The mode for screens: `printer["gcode_macro KILN_Z_MODE"].mode` (`source`: `saved`, `legacy`, `default`) | v1.2.0 |
 | `TRASH_OFFSET` | `X=` `Y=` or `RESET=1` | Move the purge box spot | v0.0.17 |
-| `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=]` ... | Measure the bed's settling (abort: `/printer/ad5x_soak/abort`) | v0.0.7 |
+| `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=]` `[ESTIMATE=1]` ... | Measure the bed's settling (abort: `/printer/ad5x_soak/abort`); `ESTIMATE=1` (plugin API 1.31) then estimates the Z offset on the settled bed, without setting it | v0.0.7 |
 | `BED_SOAK_ENABLE` | `[ENABLE=0\|1]` | Soak on/off for every print | v0.0.8 |
 | `RESUME_INTERRUPTED`, `CLEAR_INTERRUPTED` | `CONFIRM=1`, `FORCE=1` | Continue / forget a print a power cut ended; resuming is refused while `printer.ifs.tube_blocked`, (unreleased) while the toolhead has no filament (`FORCE=1` goes on), and (unreleased) once Z was homed or moved since the print stopped, and (unreleased) while a setup step runs. Z offset steps made in the last pause that add up to more than 0.1 mm down are left out, with a message (unreleased) | v0.0.5 |
 | `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `CLEAR_NOZZLE`, `AUTO_FULL_BED_LEVEL` | | Quick actions | v0.0.1 |

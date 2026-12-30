@@ -237,6 +237,11 @@ leaves the namespace to AFC: at each Klipper start it checks for AFC's
 `lane1`..`lane4` records it wrote, so OrcaSlicer and Fluidd list each slot
 once. Any other record is left as it is.
 
+When AFC or Happy Hare is turned off or removed, their old records
+(`T0`..`T3`, `lane0`) would stay in the database, and OrcaSlicer would take
+those instead of Kiln's. Kiln removes them at the next Klipper start (up to
+v1.3.1-rc8 it didn't: OrcaSlicer went on showing the old filament).
+
 - **`filament_id`**: the slot's `FILAMENT_ID` (a linked Spoolman spool's
   `orca_filament_id`, or one picked on the screen) wins; without it,
   Kiln's id for the type, or none. A new type in the slot (another spool)
