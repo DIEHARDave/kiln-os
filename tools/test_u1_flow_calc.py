@@ -12,8 +12,10 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/etc/init.d/S60u1-flow-calc')
-LIB = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/lib/kiln/u1-vendor.sh')
+TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/'
+                    'rootfs/etc/init.d/S60u1-flow-calc')
+LIB = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/'
+                   'rootfs/usr/lib/kiln/u1-vendor.sh')
 PATH = '/usr/bin/flow_calc_server'
 
 
@@ -23,15 +25,22 @@ class FlowCalc(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d)
         self.put('proc/cmdline', 'root=/dev/x android_slotsufix=_a quiet\n')
         self.disk('mmcblk0', 'MMC', (('p6', 'system_a'), ('p7', 'system_b')))
-        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))     # a USB disk
-        self.put('usr/share/kiln/vendor-files.txt', '# list\n/usr/bin/rkaiq_3A_server %s camera\n'
-                 '%s %s,%s why\n' % ('1' * 64, PATH, '0' * 64, hashlib.sha256(b'calc').hexdigest()))
+        # a USB disk
+        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))
+        self.put('usr/share/kiln/vendor-files.txt',
+                 '# list\n/usr/bin/rkaiq_3A_server %s camera\n'
+                 '%s %s,%s why\n' % ('1' * 64, PATH, '0' * 64,
+                                     hashlib.sha256(b'calc').hexdigest()))
         self.put('stock' + PATH, b'calc')
-        for n, t in (('mount', 'echo "$*" >> $T/mounts; [ -d $T/stock ] || exit 1\n'
-                               'for m; do :; done; rmdir "$m"; ln -s $T/stock "$m"'),
-                     ('umount', 'rm "$1"; mkdir "$1"; echo umount >> $T/mounts'),
+        for n, t in (('mount', 'echo "$*" >> $T/mounts; '
+                               '[ -d $T/stock ] || exit 1\n'
+                               'for m; do :; done; rmdir "$m"; '
+                               'ln -s $T/stock "$m"'),
+                     ('umount', 'rm "$1"; mkdir "$1"; '
+                                'echo umount >> $T/mounts'),
                      ('logger', ':'), ('sync', ':'), ('sleep', ':'),
-                     ('killall', 'echo "$*" >> $T/killed; [ -e $T/stray ]'),
+                     ('killall',
+                      'echo "$*" >> $T/killed; [ -e $T/stray ]'),
                      ('start-stop-daemon', 'echo "$*" >> $T/ssd\n'
                       'case "$*" in *" -t "*) [ -e $T/running ];; esac')):
             self.put('bin/' + n, '#!/bin/sh\n' + t + '\n')
@@ -65,9 +74,11 @@ class FlowCalc(unittest.TestCase):
             return ''
 
     def run_tool(self, cmd='start'):
-        env = dict(os.environ, KILN_ROOT=self.d, T=self.d, PATH=self.d + '/bin:' + os.environ['PATH'])
+        env = dict(os.environ, KILN_ROOT=self.d, T=self.d,
+                   PATH=self.d + '/bin:' + os.environ['PATH'])
         r = subprocess.run(['sh', TOOL, cmd], env=env, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, universal_newlines=True)
+                           stderr=subprocess.STDOUT, universal_newlines=True,
+                           check=False)
         self.assertEqual(r.returncode, 0, r.stdout)
         return r.stdout
 
@@ -82,11 +93,13 @@ class FlowCalc(unittest.TestCase):
         self.assertIn('/dev/mmcblk0p7 ', self.text('mounts'))
         self.assertIn('ro,', self.text('mounts'))
         self.assertIn('umount', self.text('mounts'))
-        self.assertFalse(os.path.exists(self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server'))
+        self.assertFalse(os.path.exists(
+            self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server'))
         start = self.started()
         self.assertEqual(len(start), 1)
         self.assertIn('-c klipper', start[0])
-        self.assertIn(self.d + '/data/kiln/vendor' + PATH + ' --log-dir /home/klipper/printer_data/logs',
+        self.assertIn(self.d + '/data/kiln/vendor' + PATH
+                      + ' --log-dir /home/klipper/printer_data/logs',
                       start[0])
         shutil.rmtree(self.d + '/stock')
         self.run_tool()

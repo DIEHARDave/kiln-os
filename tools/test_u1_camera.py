@@ -12,10 +12,14 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/etc/init.d/S63u1-camera')
-PROBE = os.path.join(ROOT, 'buildroot/board/snapmakeru1/probe-features/probe-features')
-LIB = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/lib/kiln/u1-vendor.sh')
-FILES = {'/usr/bin/rkaiq_3A_server': b'server', '/usr/lib/librkaiq.so': b'library',
+TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/'
+                    'rootfs/etc/init.d/S63u1-camera')
+PROBE = os.path.join(ROOT, 'buildroot/board/snapmakeru1/'
+                     'probe-features/probe-features')
+LIB = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/'
+                   'rootfs/usr/lib/kiln/u1-vendor.sh')
+FILES = {'/usr/bin/rkaiq_3A_server': b'server',
+         '/usr/lib/librkaiq.so': b'library',
          '/etc/iqfiles/gc2053_default_JX8006.json': b'{}'}
 
 
@@ -25,18 +29,26 @@ class Camera(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d)
         self.put('proc/cmdline', 'root=/dev/x android_slotsufix=_b quiet\n')
         self.disk('mmcblk0', 'MMC', (('p6', 'system_a'), ('p7', 'system_b')))
-        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))     # a USB disk
+        # a USB disk
+        self.disk('sda', '', (('1', 'system_a'), ('2', 'system_b')))
         self.put('sys/class/video4linux/video11/name', 'rkisp_mainpath\n')
         self.put('usr/share/kiln/vendor-files.txt', '# list\n' + ''.join(
-            '%s %s,%s why it is\n' % (p, '0' * 64, hashlib.sha256(b).hexdigest()) for p, b in FILES.items())
-            + '/usr/bin/flow_calc_server %s another user\n' % hashlib.sha256(b'calc').hexdigest())
+            '%s %s,%s why it is\n'
+            % (p, '0' * 64, hashlib.sha256(b).hexdigest())
+            for p, b in FILES.items())
+            + '/usr/bin/flow_calc_server %s another user\n'
+            % hashlib.sha256(b'calc').hexdigest())
         for p, b in FILES.items():
             self.put('stock' + p, b)
-        for n, t in (('mount', 'echo "$*" >> $T/mounts; [ -d $T/stock ] || exit 1\n'
-                               'for m; do :; done; rmdir "$m"; ln -s $T/stock "$m"'),
-                     ('umount', 'rm "$1"; mkdir "$1"; echo umount >> $T/mounts'),
+        for n, t in (('mount', 'echo "$*" >> $T/mounts; '
+                               '[ -d $T/stock ] || exit 1\n'
+                               'for m; do :; done; rmdir "$m"; '
+                               'ln -s $T/stock "$m"'),
+                     ('umount', 'rm "$1"; mkdir "$1"; '
+                                'echo umount >> $T/mounts'),
                      ('logger', ':'), ('sync', ':'),
-                     ('start-stop-daemon', 'echo "$LD_LIBRARY_PATH $*" >> $T/started')):
+                     ('start-stop-daemon',
+                      'echo "$LD_LIBRARY_PATH $*" >> $T/started')):
             self.put('bin/' + n, '#!/bin/sh\n' + t + '\n')
             os.chmod(self.d + '/bin/' + n, 0o755)
         self.put('run/x', '')
@@ -68,9 +80,11 @@ class Camera(unittest.TestCase):
             return ''
 
     def start(self):
-        env = dict(os.environ, KILN_ROOT=self.d, T=self.d, PATH=self.d + '/bin:' + os.environ['PATH'])
-        r = subprocess.run(['sh', TOOL, 'start'], env=env, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, universal_newlines=True)
+        env = dict(os.environ, KILN_ROOT=self.d, T=self.d,
+                   PATH=self.d + '/bin:' + os.environ['PATH'])
+        r = subprocess.run(['sh', TOOL, 'start'], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, check=False)
         self.assertEqual(r.returncode, 0, r.stdout)
         return r.stdout
 
@@ -79,7 +93,8 @@ class Camera(unittest.TestCase):
         for p, b in FILES.items():
             with open(self.d + '/data/kiln/vendor' + p, 'rb') as f:
                 self.assertEqual(f.read(), b)
-        self.assertTrue(os.access(self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server', os.X_OK))
+        self.assertTrue(os.access(
+            self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server', os.X_OK))
         self.assertIn('/dev/mmcblk0p6 ', self.text('mounts'))
         self.assertIn('ro,', self.text('mounts'))
         self.assertIn('/data/kiln/vendor/usr/lib ', self.text('started'))
@@ -87,7 +102,8 @@ class Camera(unittest.TestCase):
         self.start()
         self.assertEqual(self.text('mounts').count('mmcblk0p6'), 1)
         self.assertEqual(self.text('started').count('\n'), 2)
-        self.assertFalse(os.path.exists(self.d + '/data/kiln/vendor/usr/bin/flow_calc_server'))
+        self.assertFalse(os.path.exists(
+            self.d + '/data/kiln/vendor/usr/bin/flow_calc_server'))
 
     def test_from_slot_a_the_other_is_b(self):
         self.put('proc/cmdline', 'android_slotsufix=_a\n')
@@ -107,14 +123,16 @@ class Camera(unittest.TestCase):
     def test_unknown_version_is_not_used(self):
         self.put('stock/usr/lib/librkaiq.so', 'another version')
         self.assertIn("doesn't know", self.start())
-        self.assertFalse(os.path.exists(self.d + '/data/kiln/vendor/usr/lib/librkaiq.so'))
+        self.assertFalse(os.path.exists(
+            self.d + '/data/kiln/vendor/usr/lib/librkaiq.so'))
         self.assertEqual(self.text('started'), '')
         self.assertIn('umount', self.text('mounts'))
 
     def test_damaged_copy_is_replaced(self):
         self.put('data/kiln/vendor/usr/bin/rkaiq_3A_server', 'half')
         self.start()
-        with open(self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server', 'rb') as f:
+        with open(self.d + '/data/kiln/vendor/usr/bin/rkaiq_3A_server',
+                  'rb') as f:
             self.assertEqual(f.read(), b'server')
 
     def test_no_stock_system(self):

@@ -99,7 +99,8 @@ def usb():
         names = os.listdir(SYS)
     except OSError:
         return []
-    return [(n, (read(SYS, n, 'idVendor'), read(SYS, n, 'idProduct')), read(SYS, n, 'product'))
+    return [(n, (read(SYS, n, 'idVendor'), read(SYS, n, 'idProduct')),
+             read(SYS, n, 'product'))
             for n in sorted(names) if re.fullmatch(r'\d+-[\d.]+', n)]
 
 
@@ -128,7 +129,8 @@ def other_main():
     """what a main board Kiln OS has no config for says it is, or ''. Only a
     device at the main board's own port: others on its host are no answer"""
     for path, i, text in usb():
-        if i != DFU and not heads_hub(path) and re.fullmatch(MAIN_PORT, path) and \
+        if i != DFU and not heads_hub(path) and \
+                re.fullmatch(MAIN_PORT, path) and \
                 (i != BOARDS['main'][3] or split(text)[0] != BOARDS['main'][4]):
             return '%s (USB %s:%s)' % ((text or 'no name',) + i)
     return ''
@@ -144,7 +146,8 @@ def wanted():
     version = read(FW, 'VERSION')
     if not re.fullmatch(r'\d{14}-[0-9a-f]{10}', version):
         raise SystemExit('u1-mcu: no board firmware in %s' % FW)
-    return version, {version} | {v.split()[0] for v in read(FW, 'COMPATIBLE').splitlines()
+    return version, {version} | {v.split()[0]
+                                 for v in read(FW, 'COMPATIBLE').splitlines()
                                  if v.strip() and not v.startswith('#')}
 
 
@@ -188,7 +191,8 @@ def set_pending(boards):
 
 
 def lava_io(*pins):
-    if subprocess.run(['lava_io', 'set'] + list(pins), stdout=subprocess.DEVNULL).returncode:
+    if subprocess.run(['lava_io', 'set'] + list(pins),
+                      stdout=subprocess.DEVNULL, check=False).returncode:
         raise OSError('lava_io set %s failed' % ' '.join(pins))
 
 
@@ -218,13 +222,16 @@ def flash_once(board, version):
         path = until(5, lambda: in_dfu(board))
         if not path:
             return NO_LOADER
-        r = subprocess.run(['dfu-util', '-d', ',%s:%s' % DFU, '-p', path, '-a', '0',
-                            '-s', '0x8000000:leave', '-D', os.path.join(FW, image)],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        r = subprocess.run(['dfu-util', '-d', ',%s:%s' % DFU, '-p', path,
+                            '-a', '0', '-s', '0x8000000:leave',
+                            '-D', os.path.join(FW, image)],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=120, check=False)
         # its exit status counts the board's leaving as an error
         if b'File downloaded successfully' not in r.stdout:
             lines = r.stdout.decode('utf-8', 'replace').strip().splitlines()
-            return 'dfu-util: ' + (lines[-1] if lines else 'exit %d' % r.returncode)
+            return 'dfu-util: ' + (lines[-1] if lines
+                                   else 'exit %d' % r.returncode)
         wait(1)
     except subprocess.TimeoutExpired:
         return 'dfu-util took too long'
@@ -300,7 +307,8 @@ def show(fits):
     for b in BOARDS:
         what, text = state(b, fits)
         good = good and what in ('fits', 'missing') and b not in todo
-        print('%-6s %-8s %s%s' % (b, what, text, ', flash not finished' if b in todo else ''))
+        print('%-6s %-8s %s%s' % (b, what, text,
+                                  ', flash not finished' if b in todo else ''))
     return good
 
 
@@ -310,7 +318,8 @@ def sync(version, fits):
     todo = pending()
     what, other = state('main', fits)[0], other_main()
     if what == 'unknown' or (what == 'missing' and
-                             (other or 'main' not in todo or os.path.exists(DISABLED))):
+                             (other or 'main' not in todo or
+                              os.path.exists(DISABLED))):
         main_off(other or product('main') or 'nothing on USB')
         return False
     if os.path.exists(DISABLED):

@@ -9,6 +9,7 @@
 # S64ad5x-camera makes the stream.
 # KILN_ROOT prefixes the paths (tests).
 umask 022
+# shellcheck disable=SC2034 # read by u1-vendor.sh's say
 TAG=u1-camera
 . "${KILN_ROOT:-}/usr/lib/kiln/u1-vendor.sh"
 SERVER=$V/usr/bin/rkaiq_3A_server

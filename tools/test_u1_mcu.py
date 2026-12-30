@@ -14,17 +14,25 @@ import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/bin/u1-mcu')
-KILN, STOCK, OLD = '20261216030643-0123456789', '20261207143731-107748fea9', '20260901000000-aaaaaaaaaa'
+TOOL = os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/'
+                    'bin/u1-mcu')
+KILN, STOCK, OLD = ('20261216030643-0123456789', '20261207143731-107748fea9',
+                    '20260901000000-aaaaaaaaaa')
 ZERO = '00000000000000-0000000000'
 # board: USB path, boot line, supply, id, chip. As on the printer: the heads'
 # hub on the xHCI host, the main board on the EHCI host, at port 4 as well
-HOSTS = {'1': 'fe500000.usb/xhci-hcd.0.auto/usb1', '3': 'fed00000.usb/usb3'}
-B = {'main': ('3-1.4', 'MAIN_MCU_BOOT', 'MAIN_MCU_POWER', '606f', 'stm32f103xe'),
-     'head0': ('1-1.3', 'HEAD_MCU2_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
-     'head1': ('1-1.4', 'HEAD_MCU3_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
-     'head2': ('1-1.2', 'HEAD_MCU1_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc'),
-     'head3': ('1-1.1', 'HEAD_MCU0_BOOT', 'HEAD_MCU_POWER', '614e', 'stm32f105xc')}
+HOSTS = {'1': 'fe500000.usb/xhci-hcd.0.auto/usb1',
+         '3': 'fed00000.usb/usb3'}
+B = {'main': ('3-1.4', 'MAIN_MCU_BOOT', 'MAIN_MCU_POWER', '606f',
+              'stm32f103xe'),
+     'head0': ('1-1.3', 'HEAD_MCU2_BOOT', 'HEAD_MCU_POWER', '614e',
+               'stm32f105xc'),
+     'head1': ('1-1.4', 'HEAD_MCU3_BOOT', 'HEAD_MCU_POWER', '614e',
+               'stm32f105xc'),
+     'head2': ('1-1.2', 'HEAD_MCU1_BOOT', 'HEAD_MCU_POWER', '614e',
+               'stm32f105xc'),
+     'head3': ('1-1.1', 'HEAD_MCU0_BOOT', 'HEAD_MCU_POWER', '614e',
+               'stm32f105xc')}
 
 
 class Boards:
@@ -51,7 +59,8 @@ class Boards:
             os.makedirs(p)
             os.makedirs(os.path.dirname(link), exist_ok=True)
             os.symlink(p, link)
-            for n, v in zip(('idVendor', 'idProduct', 'product'), ids + (text,)):
+            for n, v in zip(('idVendor', 'idProduct', 'product'),
+                            ids + (text,)):
                 with open(os.path.join(p, n), 'w') as f:
                     f.write(v + '\n')
 
@@ -69,7 +78,8 @@ class Boards:
         elif fw is None:                # a flash cut short
             self.usb(board, None, '')
         else:
-            self.usb(board, ('1d50', pid), fw if '-' in fw[:12] else chip + '-' + fw)
+            self.usb(board, ('1d50', pid),
+                     fw if '-' in fw[:12] else chip + '-' + fw)
 
     def lava_io(self, args):
         s = self.load()
@@ -90,7 +100,8 @@ class Boards:
             img = f.read()
         b = [n for n in B if B[n][0] == path][0]
         assert args[args.index('-s') + 1] == '0x8000000:leave'
-        assert open(os.path.join(self.d, 'usb', path, 'idVendor')).read().strip() == '2e3c'
+        with open(os.path.join(self.d, 'usb', path, 'idVendor')) as f:
+            assert f.read().strip() == '2e3c'
         s['flashed'].append(b)
         s['fw'][b] = None
         if s['cut']:                    # the power goes: u1-mcu too
@@ -119,15 +130,18 @@ class Test(unittest.TestCase):
         for n in ('lava_io', 'dfu-util'):
             with open(os.path.join(self.d, 'bin', n), 'w') as f:
                 f.write('#!/bin/sh\nexec "%s" "%s" --as %s "%s" "$@"\n'
-                        % (sys.executable, os.path.abspath(__file__), n, self.d))
+                        % (sys.executable, os.path.abspath(__file__), n,
+                           self.d))
             os.chmod(os.path.join(self.d, 'bin', n), 0o755)
-        for n, v in (('VERSION', KILN), ('COMPATIBLE', '# Snapmaker 2.2.0\n%s 2.2.0' % STOCK),
+        for n, v in (('VERSION', KILN),
+                     ('COMPATIBLE', '# Snapmaker 2.2.0\n%s 2.2.0' % STOCK),
                      ('main.bin', KILN), ('head.bin', KILN)):
             with open(os.path.join(self.d, 'fw', n), 'w') as f:
                 f.write(v)
 
     def start(self, unplugged=(), **fw):
-        self.b.s = {'fw': {b: fw.get(b, KILN) for b in B}, 'pins': {}, 'log': [], 'flashed': [],
+        self.b.s = {'fw': {b: fw.get(b, KILN) for b in B}, 'pins': {},
+                    'log': [], 'flashed': [],
                     'unplugged': list(unplugged), 'bad': {}, 'cut': False}
         self.b.save()
         self.powerup()
@@ -144,16 +158,21 @@ class Test(unittest.TestCase):
         self.b.save()
 
     def run_tool(self, *args, off=()):
-        r = subprocess.run([sys.executable, TOOL] + list(args), stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, universal_newlines=True, env=dict(
-                               os.environ, PATH=self.d + '/bin:' + os.environ['PATH'],
-                               KILN_USB_SYS=self.d + '/usb', KILN_U1_FW=self.d + '/fw',
+        r = subprocess.run([sys.executable, TOOL] + list(args),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, check=False, env=dict(
+                               os.environ,
+                               PATH=self.d + '/bin:' + os.environ['PATH'],
+                               KILN_USB_SYS=self.d + '/usb',
+                               KILN_U1_FW=self.d + '/fw',
                                KILN_U1_DATA=self.d + '/data',
                                KILN_U1_MAIN_OFF=self.d + '/run/main-board-off',
-                               KILN_U1_DEGRADED=self.d + '/run/data.degraded', KILN_U1_MCU_SPEED='0.05'))
+                               KILN_U1_DEGRADED=self.d + '/run/data.degraded',
+                               KILN_U1_MCU_SPEED='0.05'))
         s = self.b.load()
         if r.returncode >= 0:           # never left off or in the loader
-            self.assertEqual([p for p, v in s['pins'].items() if v != 1], list(off), r.stdout)
+            self.assertEqual([p for p, v in s['pins'].items() if v != 1],
+                             list(off), r.stdout)
         return r.returncode, r.stdout
 
     def flashed(self):
@@ -162,7 +181,8 @@ class Test(unittest.TestCase):
     def test_fit(self):
         self.start(head1=STOCK, main=STOCK)
         rc, out = self.run_tool('sync')
-        self.assertEqual((rc, self.flashed(), self.b.s['log']), (0, [], []), out)
+        self.assertEqual((rc, self.flashed(), self.b.s['log']), (0, [], []),
+                         out)
         self.assertEqual(self.run_tool('show')[0], 0)
 
     def test_after_snapmakers_system(self):
@@ -207,9 +227,13 @@ class Test(unittest.TestCase):
                 os.makedirs('%s/gpio/gpio%s' % (self.d, n), exist_ok=True)
                 with open('%s/gpio/gpio%s/value' % (self.d, n), 'w') as f:
                     f.write('0')
-            subprocess.check_call(['sh', os.path.join(os.path.dirname(TOOL), 'lava_io'), 'set',
-                                   'MAIN_MCU_POWER=1', 'HEAD_MCU_POWER=1'], stderr=subprocess.DEVNULL,
-                                  env=dict(os.environ, KILN_GPIO_SYS=self.d + '/gpio', KILN_U1_MAIN_OFF=off))
+            subprocess.check_call(['sh', os.path.join(os.path.dirname(TOOL),
+                                                      'lava_io'), 'set',
+                                   'MAIN_MCU_POWER=1', 'HEAD_MCU_POWER=1'],
+                                  stderr=subprocess.DEVNULL,
+                                  env=dict(os.environ,
+                                           KILN_GPIO_SYS=self.d + '/gpio',
+                                           KILN_U1_MAIN_OFF=off))
             now = []
             for n in ('16', '21'):
                 with open('%s/gpio/gpio%s/value' % (self.d, n)) as f:
@@ -231,7 +255,8 @@ class Test(unittest.TestCase):
         self.assertIn('nothing on USB: not a main board Kiln OS knows', out)
 
     def test_main_board_another_usb_id(self):
-        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), 'mcu')):
+        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD),
+                          (('1d50', '6eee'), 'mcu')):
             self.start()
             self.b.usb('main', ids, text)
             rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
@@ -252,8 +277,10 @@ class Test(unittest.TestCase):
     def test_other_main_board_after_a_cut(self):
         """main is in PENDING, but another board answers at its place: it is
         not written to, and it stays off"""
-        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), 'mcu'),
-                          (('1d50', '606f'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), '')):
+        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD),
+                          (('1d50', '6eee'), 'mcu'),
+                          (('1d50', '606f'), 'gd32h757zg-' + OLD),
+                          (('1d50', '6eee'), '')):
             self.start()
             with open(self.d + '/data/board-firmware.pending', 'w') as f:
                 f.write('main\n')
@@ -270,11 +297,13 @@ class Test(unittest.TestCase):
         self.start(main=OLD, head1=OLD)
         self.set(bad={'main': 3})
         rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
-        self.assertEqual((rc, self.flashed()), (1, ['main'] * 3 + ['head1']), out)
+        self.assertEqual((rc, self.flashed()),
+                         (1, ['main'] * 3 + ['head1']), out)
         self.assertTrue(os.path.exists(off))
         os.unlink(off)
         self.powerup()
-        self.assertEqual((self.run_tool('sync')[0], self.flashed()[4:]), (0, ['main']))
+        self.assertEqual((self.run_tool('sync')[0], self.flashed()[4:]),
+                         (0, ['main']))
         self.assertFalse(os.path.exists(off))
         # swapped for another one while its loader is asked for
         self.start(main=OLD)
@@ -288,15 +317,16 @@ class Test(unittest.TestCase):
         self.start(main=OLD)
         self.set(no_loader=True)
         rc, out = self.run_tool('sync')
-        self.assertEqual((rc, self.flashed(), os.path.exists(off)), (1, [], False), out)
+        self.assertEqual((rc, self.flashed(), os.path.exists(off)),
+                         (1, [], False), out)
 
     def test_main_board_comes_up_late(self):
         """another device on its host doesn't end the wait for it"""
         self.start()
         self.b.usb('main', None, '')
         self.other_device('3-1.3', '1d50', '614e', 'somebody-else')
-        late = threading.Timer(0.35, lambda: self.b.usb('main', ('1d50', '606f'),
-                                                        'stm32f103xe-' + KILN))
+        late = threading.Timer(0.35, lambda: self.b.usb(
+            'main', ('1d50', '606f'), 'stm32f103xe-' + KILN))
         late.start()
         rc, out = self.run_tool('sync')
         late.join()
@@ -306,7 +336,8 @@ class Test(unittest.TestCase):
         p = os.path.join(self.d, 'devices', HOSTS[path[0]], path)
         os.makedirs(p)
         os.symlink(p, os.path.join(self.d, 'usb', path))
-        for n, v in (('idVendor', vendor), ('idProduct', product), ('product', text)):
+        for n, v in (('idVendor', vendor), ('idProduct', product),
+                     ('product', text)):
             with open(os.path.join(p, n), 'w') as f:
                 f.write(v + '\n')
 
@@ -335,7 +366,8 @@ class Test(unittest.TestCase):
         self.start(head2=OLD, head3=OLD)
         self.set(bad={'head2': 3})
         rc, out = self.run_tool('sync')
-        self.assertEqual((rc, self.flashed()), (1, ['head2'] * 3 + ['head3']), out)
+        self.assertEqual((rc, self.flashed()),
+                         (1, ['head2'] * 3 + ['head3']), out)
         self.powerup()                  # head2 has nothing that runs now
         rc, out = self.run_tool('sync')
         self.assertEqual((rc, self.flashed()[4:]), (0, ['head2']), out)
@@ -347,13 +379,16 @@ class Test(unittest.TestCase):
             self.set(bad={}, cut=False)
             order = list(B)
             if b != order[0]:
-                self.assertEqual(self.run_tool('flash', *order[:order.index(b)])[0], 0)
+                self.assertEqual(
+                    self.run_tool('flash', *order[:order.index(b)])[0], 0)
             self.set(cut=True, flashed=[])
-            self.assertEqual((self.run_tool('sync')[0], self.flashed()), (-9, [b]))
+            self.assertEqual((self.run_tool('sync')[0], self.flashed()),
+                             (-9, [b]))
             self.set(cut=False)
             self.powerup()
             rc, out = self.run_tool('sync')
-            self.assertEqual((rc, self.flashed()), (0, [b] + order[order.index(b):]), out)
+            self.assertEqual((rc, self.flashed()),
+                             (0, [b] + order[order.index(b):]), out)
             self.assertEqual(set(self.b.s['fw'].values()), {KILN})
             self.assertEqual(self.run_tool('show')[0], 0)
 
@@ -364,7 +399,8 @@ class Test(unittest.TestCase):
         self.set(cut=False, unplugged=['head2'])
         self.powerup()
         rc, out = self.run_tool('sync')
-        self.assertEqual((rc, self.flashed(), out.count('try ')), (1, ['head2'], 1), out)
+        self.assertEqual((rc, self.flashed(), out.count('try ')),
+                         (1, ['head2'], 1), out)
         self.set(unplugged=[])
         self.powerup()
         self.assertEqual(self.run_tool('sync')[0], 0)
