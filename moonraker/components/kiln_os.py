@@ -279,8 +279,10 @@ DEVICE_SCHEMA = 1
 DEVICE_OS_UPDATE = pathlib.Path("/usr/lib/kiln/device/os-update")
 OS_UPDATES_ENABLE = pathlib.Path("/data/ad5x/os-updates.enable")
 # "squashfs" or "ext4.xz": a system image for the slot that isn't running,
-# xz-compressed ext4 for a boot loader or kernel that can't read squashfs
-DEVICE_PACKAGES = ("squashfs", "ext4.xz")
+# xz-compressed ext4 for a boot loader or kernel that can't read squashfs;
+# "tar": its files, for a printer that keeps its systems as folders. The
+# same as PACKAGES in buildroot/board/common/kiln_device.py
+DEVICE_PACKAGES = ("squashfs", "ext4.xz", "tar")
 DEVICE_INSTALL_WAIT = 900
 # The update channel (docs/updates.md, "Test channel"): in Moonraker's
 # database, so it survives Kiln OS updates; only POST /machine/kiln_os/channel

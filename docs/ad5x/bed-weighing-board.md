@@ -161,7 +161,7 @@ the stock steps 2 to 5 above, whatever the mode.
 
 ## Open stack
 
-- `klipper/ad5x/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
+- `klipper/common/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
   `WEIGHT_TARE` (stock's tare check: 10 tries, |reading| < 31, same error
   text), `WEIGHT_READ` and `WEIGHT_SEND CMD=...`. Tests:
   `tools/test_ad5x_weight.py`.

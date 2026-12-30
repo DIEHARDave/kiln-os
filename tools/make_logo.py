@@ -2,7 +2,8 @@
 """Boot logo for Kiln OS: 800x480 baseline JPEG (the panel size).
 
 usage: make_logo.py [--recovery] [-o logo.jpg] [--rgb565 preview.png]
-                    [--wordmark-font TTF] [--tagline TEXT] [--size WxH]
+                    [--wordmark-font TTF] [--tagline TEXT]
+                    [--tagline-size N] [--size WxH]
 The brand lockup (docs/brand/logo/kiln-lockup-single-dark.svg) on the
 brand ground: the mark (ring with four gaps and the K, drawn from the SVG's
 own geometry, no font), "KILN OS" in Fira Sans Compressed ExtraBold (the
@@ -19,6 +20,8 @@ printer's name as in its device.toml (default "for the Flashforge AD5X";
 the Creator 5 and 5 Pro share "for the Flashforge Creator 5",
 board/creator5/rootfs-overlay). docs/brand/README.md has the rule and
 the width limit.
+--tagline-size: a smaller tagline (default 22, in the lockup's units), when
+its text would be over that limit: the Adventurer 5M's is 18.5.
 --size: another panel (e.g. 480x272 or 1024x600); the lockup scales with
 the panel, by the smaller of the two ratios to 800x480.
 --raw JPEG [--size WxH] / --raw-turned JPEG OUT [--size WxH]: framebuffer
@@ -110,13 +113,14 @@ def rgb565_view(img):
                                b.point(lambda v: (v & 0xf8) | (v >> 5))))
 
 
-def render(recovery, wordmark_path=None, tagline=None, size=(W, H)):
+def render(recovery, wordmark_path=None, tagline=None, size=(W, H),
+           tag_size=TAG_SIZE):
     w, h = size
     # The lockup keeps its share of the panel: SCALE at 800x480, scaled by
     # the smaller of the two ratios on another panel
     s = SCALE * min(w / W, h / H) * SS
     word_f = wordmark_font(wordmark_path, round(WORD_SIZE * s))
-    tag_f = font("Regular", round(TAG_SIZE * s))
+    tag_f = font("Regular", round(tag_size * s))
     tagline = ("update  ·  backup  ·  rescue" if recovery
                else tagline or "for the Flashforge AD5X")
     # "KILN RECOVERY" would not fit the panel at the lockup's scale
@@ -169,6 +173,8 @@ def main():
     ap.add_argument("--tagline", metavar="TEXT",
                     help="the main logo's line under the wordmark "
                     "(default: for the Flashforge AD5X)")
+    ap.add_argument("--tagline-size", metavar="N", type=float, default=TAG_SIZE,
+                    help="its size in lockup units (default %(default)s)")
     ap.add_argument("--size", metavar="WxH", default="%dx%d" % (W, H),
                     help="panel size in pixels (default %(default)s)")
     args = ap.parse_args()
@@ -176,7 +182,8 @@ def main():
         size = parse_size(args.size)
     except ValueError:
         ap.error("--size: WIDTHxHEIGHT, e.g. 480x272")
-    img = render(args.recovery, args.wordmark_font, args.tagline, size)
+    img = render(args.recovery, args.wordmark_font, args.tagline, size,
+                 args.tagline_size)
     # baseline, full-resolution colour: what stock's cmd_jpeg_display reads
     img.save(args.output, "JPEG", quality=90, optimize=True, progressive=False,
              subsampling=0)
@@ -210,8 +217,9 @@ def open_sized(jpeg, size):
     return im
 
 
-def raw_frames(jpeg, size=(W, H)):
-    """make_logo.py --raw JPEG [--size WxH]: JPEG as the framebuffer's first
+def raw_frames(jpeg, size=(W, H), opaque=False):
+    """make_logo.py --raw JPEG [--size WxH] [--opaque]:
+    JPEG as the framebuffer's first
     frame, for S02ad5x-logo (busybox only, no Python that early): decoded
     and packed by ad5x-fb-show's own code, gzipped next to it, each line
     exactly the panel's width (no padding), at both depths S02 reads:
@@ -223,7 +231,10 @@ def raw_frames(jpeg, size=(W, H)):
       any other width W: NAME-16-<W*2>.raw.gz and NAME-32-<W*4>.raw.gz
         (480x272: logo-16-960, logo-32-1920).
     A panel whose driver pads its lines (stride above W * bpp / 8) needs
-    a frame of its own; S02 then finds none and S07 draws the logo."""
+    a frame of its own; S02 then finds none and S07 draws the logo.
+    --opaque: the 32 bpp frame's fourth byte is 255 instead of 0. The
+    Adventurer 5M's display (Allwinner, ARGB8888) reads it as opacity:
+    with 0 the whole logo is transparent and the panel black."""
     import gzip
     fb_show = load_fb_show()
     w, h = size
@@ -236,6 +247,9 @@ def raw_frames(jpeg, size=(W, H)):
         else:
             out = "%s-%d-%d.raw.gz" % (os.path.splitext(jpeg)[0], bpp, line)
             data = fb_show.pack(im, bpp)
+        if opaque and bpp == 32:
+            data = bytearray(data)
+            data[3::4] = b"\xff" * (len(data) // 4)
         assert len(data) == line * h
         # mtime 0, no name: the same JPEG gives the same file
         with open(out, "wb") as f:
@@ -265,6 +279,9 @@ def raw_turned(jpeg, out, size=(W, H)):
 def raw_main(argv):
     """--raw JPEG / --raw-turned JPEG OUT, each with an optional --size WxH."""
     size = (W, H)
+    opaque = "--opaque" in argv[:1] + argv[2:]
+    if opaque:
+        argv = [a for a in argv if a != "--opaque"]
     if "--size" in argv:
         i = argv.index("--size")
         try:
@@ -274,12 +291,12 @@ def raw_main(argv):
                              "e.g. 480x272") from None
         argv = argv[:i] + argv[i + 2:]
     if len(argv) == 2 and argv[0] == "--raw":
-        raw_frames(argv[1], size)
-    elif len(argv) == 3 and argv[0] == "--raw-turned":
+        raw_frames(argv[1], size, opaque)
+    elif len(argv) == 3 and argv[0] == "--raw-turned" and not opaque:
         raw_turned(argv[1], argv[2], size)
     else:
         raise SystemExit(
-            "usage: make_logo.py --raw JPEG [--size WxH]\n"
+            "usage: make_logo.py --raw JPEG [--size WxH] [--opaque]\n"
             "       make_logo.py --raw-turned JPEG OUT [--size WxH]")
 
 

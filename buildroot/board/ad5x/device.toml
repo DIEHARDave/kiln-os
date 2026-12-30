@@ -252,7 +252,7 @@ baud = 9600
 firmware = "vendor"
 flash_method = "none"
 required = false
-notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/ad5x/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
+notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/common/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
 
 [display]
 # kernel-ingenic66/README.md (ad5x-display.dtsi), docs/ad5x/pinout.md "J5 LCD"

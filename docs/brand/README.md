@@ -39,6 +39,8 @@ ExtraBold, the tagline in Noto Sans Regular, on Ground. Only the tagline changes
 - **Width limit:** the lockup takes at most 90% of the panel's width. That is about 28
   characters of tagline. Measured at 800x480: AD5X 76%, Neptune 4 Max 89%,
   "for the FLSUN T1 & T1 Pro" 80%; "for the Flashforge Creator 5 Pro" would be 92%, too wide.
+  A longer name that can't be cut gets a smaller tagline (`--tagline-size`), nothing else
+  changes: "for the Adventurer 5M (AD5M) / Pro" at 18.5 instead of 22 is 89%.
   The lockup scales with the panel by the smaller of its two ratios to 800x480, so the
   share holds on other panels.
 - **No maker marks.** Printer makers' logos, icons and pictures are never used, and no file
@@ -53,6 +55,7 @@ ExtraBold, the tagline in Noto Sans Regular, on Ground. Only the tagline changes
 |---|---|---|
 | Start-up logo, AD5X | 800x480 | `buildroot/board/ad5x/rootfs-overlay/usr/share/ad5x/logo.jpg` + `logo-16.raw.gz`, `logo-32.raw.gz` |
 | Start-up logo, Creator 5 / 5 Pro | 800x480, turned for its 480x800 panel | `board/creator5/.../logo.jpg` + `logo-32-1920.raw.gz` |
+| Start-up logo, Adventurer 5M | 800x480 | `board/ad5m/.../logo.jpg` + `logo-32.raw.gz` |
 | Recovery logo (shared) | 800x480 | `board/common/recovery/.../recovery-logo.jpg` (+ the Creator 5's turned frame) |
 | Start-up and recovery logo, a new printer | its panel, e.g. 480x272 or 1024x600 | `board/<id>/` and `board/<id>-recovery/` (below) |
 | README hero | 480x140 SVG, 960x280 PNG | `logo/kiln-lockup-dark.*` |
@@ -88,6 +91,8 @@ python3 tools/make_logo.py --recovery --size 480x272 \
   printer's recovery uses `--raw ... --size WxH` on its `recovery-logo.jpg` the same way.
 - A panel that sits turned in its case (as the Creator 5's) takes
   `--raw-turned JPEG OUT --size WxH` instead of `--raw`.
+- A display that reads the fourth byte of a 32 bpp pixel as opacity (the Adventurer 5M's)
+  shows a black panel without `--raw ... --opaque`.
 - A panel whose driver pads its lines (stride above width x bytes per pixel) gets no early
   frame; S07ad5x-board draws the JPEG instead.
 - Check the tagline on the printer itself, at arm's length, before the port's first

@@ -162,7 +162,7 @@ start, and again when an update carries newer board firmware
 | Mainboard (motion) | Nations N32G455 | `/dev/ttyS2` | mainline Klipper | `tools/build_mcu.sh`, configs `klipper/mcu-configs/`, patches `klipper/mcu-patches/`; binaries in `klipper/mcu-firmware/<version>/` | `ad5x-flash-n32` (`tools/flash_n32.py`), ROM bootloader |
 | Eboard (toolhead) | Nations N32G455 behind a bootloader | `/dev/ttyS5` | mainline Klipper | same | `ad5x-flash-iap` (`tools/flash_iap.py`), its bootloader |
 | IFS (filament unit) | Nations N32G455 | `/dev/ttyS4`, RS-485 | Flashforge's by default, driven by `klipper/ad5x/extras/ifs.py`; Klipper with `ifs-klipper.enable` | same (`FLASHED_IFS`) | `ad5x-flash-ifs` |
-| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/ad5x/extras/ad5x_weight.py` | | |
+| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/common/extras/ad5x_weight.py` | | |
 
 `klipper/mcu-dicts/FLASHED` and `FLASHED_IFS` name the firmware version
 an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
