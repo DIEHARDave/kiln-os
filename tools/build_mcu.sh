@@ -2,8 +2,9 @@
 # Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
 # the Creator 5 level board: N32G430; the Creator 5 main board: GD32H757).
 #
-# usage: tools/build_mcu.sh [--printer ad5x|creator5 [--stage-b] [--bench]] [mainline|xblax] [klipper checkout]
+# usage: tools/build_mcu.sh [--printer ad5x|ad5m|creator5 [--stage-b] [--bench]] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
+#   --printer ad5m:     the Adventurer 5M's mainboard and eboard, mainline only
 #   --printer creator5: the Creator 5's heater board, toolhead (eboard),
 #                       level board and main board, mainline only
 #                       (docs/creator5/board-firmware.md,
@@ -25,6 +26,7 @@
 #   xblax:              xblax/klipper (AD5M mod fork), klipper/mcu-configs/ad5x-<board>.config
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
+#         firmware/builds/ad5m/<version>/ with the same files (AD5M),
 #         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex,
 #         mainboard.bin (and mainboard.elf), *.dict; with --stage-b also
 #         mainboard-stageb.bin, .elf and .dict; with --bench
@@ -48,7 +50,7 @@ if [ "${1:-}" = --printer ]; then
     shift 2
 fi
 case "$PRINTER" in
-    ad5x|creator5) ;;
+    ad5x|ad5m|creator5) ;;
     *) echo "unknown printer: $PRINTER" >&2; exit 1 ;;
 esac
 STAGE_B=0
@@ -122,7 +124,7 @@ if [ "$PRINTER" = creator5 ]; then
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
-    [ "$SOURCE" = mainline ] && BOARDS="$BOARDS ifs"
+    [ "$SOURCE" = mainline ] && [ "$PRINTER" = ad5x ] && BOARDS="$BOARDS ifs"
 fi
 for board in $BOARDS; do
     cp "$REPO/klipper/mcu-configs/$PRINTER-$board$SUFFIX.config" "$WORK/$board.config"
@@ -247,6 +249,7 @@ PY
 fi
 
 DEST="$REPO/firmware/builds/$VERSION"
+[ "$PRINTER" = ad5m ] && DEST="$REPO/firmware/builds/ad5m/$VERSION"
 mkdir -p "$DEST"
 # The mainboard is flashed as a raw image (NationsCommand), the eboard as hex (IAPCommand).
 cp "$WORK/out-mainboard/klipper.bin"  "$DEST/mainboard.bin"
