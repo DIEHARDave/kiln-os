@@ -11,6 +11,8 @@ was armed, and armed for one start. "keep" is the real kiln-update.
   second system, without one, with one that didn't work, and with systems
   that can't arm: it always ends in Flashforge's system, never starts a
   system that didn't work, and one lost start never changes the system;
+- before Flashforge's system comes, the toolhead board waits for it in its
+  boot loader (one more short start, "restart" here);
 - a power cut before every change on the disk.
 """
 import importlib.machinery
@@ -129,11 +131,14 @@ def power_on(how, cut=-1):
     if not armed():
         return None
     os.unlink(TOP + "/armed")
+    if os.path.exists(TOP + "/waits"):
+        os.unlink(TOP + "/waits")
     before = ku.get("running")
     shutil.rmtree(BASE + "/last-start", ignore_errors=True)
     write(BASE + "/last-start/x", "x")
     r = subprocess.run([TOP + "/start", how, str(cut)], check=False,
                        env={"ARMED": TOP + "/armed",
+                            "WAITS": TOP + "/waits",
                             "PATH": os.environ["PATH"]})
     if r.returncode in (99, 97):
         return "cut", ""
@@ -162,13 +167,16 @@ def ends(what, most):
         if got is None:
             break
         seen.append(got[0])
+    check("%s: the toolhead board waits" % what, not seen or
+          seen[-1] == "restart" and os.path.exists(TOP + "/waits"), seen)
     check("%s: ends in Flashforge's" % what, len(seen) <= most, seen)
 
 
 def main():
     write(TOP + "/harness.c", HARNESS)
     write(TOP + "/python", '#!/bin/sh\n[ ! -e "$SYSTEM/broken" ] || exit 1\n'
-          ': > "$ARMED"\n', 0o755)
+          'case "$3" in arm) : > "$ARMED" ;; release) : > "$WAITS" ;; '
+          '*) exit 1 ;; esac\n', 0o755)
     subprocess.run([os.environ.get("CC", "cc"), "-Wall", "-O1",
                     '-DKILN="%s"' % BASE, '-DPYTHON="%s/python"' % TOP,
                     "-I", BOARD, "-Wno-format-truncation", "-Wno-return-type",
@@ -176,9 +184,10 @@ def main():
     write(ku.CMDLINE, "x init=/kiln/start\n")
 
     printer("ab")
-    got = [power_on("crash") for _ in range(4)]
+    got = [power_on("crash") for _ in range(5)]
     check("crashes: again, then the other one, then Flashforge's", got ==
-          [("a", ""), ("a", ""), ("b", "back try"), None], got)
+          [("a", ""), ("a", ""), ("b", "back try"), ("restart", ""),
+           None], got)
     printer("ab")
     got = [power_on("hang"), power_on("works"), power_on("works")]
     check("a hang: the other one at once, and it stays", got ==
@@ -188,38 +197,48 @@ def main():
           os.path.exists(BASE + "/failed-update/last-start/x"))
     with open(BASE + "/failed-update/start.log", encoding="ascii") as f:
         check("with its log", "a hangs" in f.read())
-    got = [power_on("crash") for _ in range(3)]
+    got = [power_on("crash") for _ in range(4)]
     check("the one that stopped isn't started again", got ==
-          [("b", ""), ("b", ""), None], got)
+          [("b", ""), ("b", ""), ("restart", ""), None], got)
     printer("a")
     got = [power_on("hang"), power_on("crash"), power_on("crash")]
     check("no other one", got == [("a", ""), ("restart", ""), None], got)
     printer("a")
-    got = [power_on("crash") for _ in range(3)]
-    check("no other one, crash", got == [("a", ""), ("a", ""), None], got)
+    got = [power_on("crash") for _ in range(4)]
+    check("no other one, crash", got == [("a", ""), ("a", ""),
+                                         ("restart", ""), None], got)
     printer("ab", confirmed=False)
-    got = [power_on("crash"), power_on("crash")]
-    check("never worked: as before", got == [("a", ""), None], got)
+    for how in ("crash", "hang"):
+        printer("ab", confirmed=False)
+        got = [power_on(how), power_on("crash"), power_on("crash")]
+        check("never worked: one start, " + how, got ==
+              [("a", ""), ("restart", ""), None], got)
+    printer("ab", confirmed=False)
+    got = [power_on("works"), power_on("crash"), power_on("works")]
+    check("its first one works: counted from there", got ==
+          [("a", ""), ("a", ""), ("a", "")] and not ku.get("starts"), got)
     printer(("root", "a"), slot="root", **{"try": "a"})
     got = [power_on("hang"), power_on("crash"), power_on("crash"),
-           power_on("crash")]
+           power_on("crash"), power_on("crash")]
     check("an update that fails, then its old system too", got ==
-          [("a", "try"), ("root", ""), ("root", ""), None], got)
+          [("a", "try"), ("root", ""), ("root", ""), ("restart", ""),
+           None], got)
     for text in ("", "zzz", "a", "root"):
         printer("ab", **{"try": text})
         got = [power_on("works"), power_on("works")]
         check("no such update: %r" % text, got == [("a", ""), ("a", "")] and
               not os.path.exists(BASE + "/try"), got)
-    printer("ab", starts="3")
+    printer("ab", starts="4")
     check("chosen by hand after all failed", power_on("works") == ("a", ""))
     for text in ("", "x", "9", "-1"):
         printer("ab", starts=text)
-        ends("count %r" % text, 4)
+        ends("count %r" % text, 5)
     printer("ab")
     write(BASE + "/a/broken", "")
-    got = [power_on("crash") for _ in range(4)]
+    got = [power_on("crash") for _ in range(5)]
     check("it can't arm: the other one does", got ==
-          [("a", ""), ("a", ""), ("b", "back try"), None], got)
+          [("a", ""), ("a", ""), ("b", "back try"), ("restart", ""),
+           None], got)
     write(BASE + "/b/broken", "")
     printer("ab")
     write(BASE + "/a/broken", "")
@@ -247,7 +266,7 @@ def main():
                     continue
                 check("%s %s: not a bad one" % (label, way),
                       got[0] != bad or got[0] == slot, got)
-            ends("%s %s" % (label, way), 4)
+            ends("%s %s" % (label, way), 5)
 
     # The power goes in kiln-start, then everything works again
     total = 0
@@ -273,7 +292,7 @@ def main():
                 if then and then[0] in "ab":
                     check(what + ": and it stays",
                           power_on("works") == (then[0], ""))
-                ends(what, 4)
+                ends(what, 5)
             else:
                 check("%s %s: cuts end" % (label, before), False)
     print("%d power cuts" % total)

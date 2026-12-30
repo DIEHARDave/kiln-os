@@ -12,11 +12,15 @@
 #   and the probe pin open; if either fails the move does not start
 # - during the move: the force is read all the time. Above max_probe_force
 #   without a trigger, or no reading for guard_blind_time, shuts Klipper down
+# - a reading only counts when its raw count changed: a working load cell's
+#   always does (150 different ones in a row, measured 2026-12-30), a frozen
+#   one repeats itself. Grams don't show it, they often stay at 0
 #
 # Copyright (C) 2026  ad5x-open contributors
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
+import re
 import mcu
 from . import ad5x_weight
 
@@ -46,6 +50,7 @@ class AD5MWeight(ad5x_weight.AD5XWeight):
         self.guard_seen = 0.
         self.guard_peak = self.last_probe_peak = 0
         self.guard_samples = 0
+        self.guard_raw = None
         self.mcu = mcu.get_printer_mcu(self.printer, config.get('mcu', 'mcu'))
         self.mcu.register_serial_response(self._bg_response, RESPONSE)
         self.printer.register_event_handler("homing:homing_move_begin",
@@ -114,16 +119,27 @@ class AD5MWeight(ad5x_weight.AD5XWeight):
         self._request("H7")
         self.last_weight = self.reply_value
         return self.last_weight
+    def _raw_count(self, text):
+        # "command H7 ok. 8596371 17 g": the count before the grams
+        m = re.search(r"ok\.?\s+(-?\d+)\s+-?\d+", text)
+        return None if m is None else int(m.group(1))
     def _tare(self):
         self.tare_time = None
         for attempt in range(self.tare_attempts):
             self._request("H1")
+            raws = set()
             for check in range(self.tare_checks):  # noqa: B007 (logged below)
                 self.reactor.pause(self.reactor.monotonic() + .1)
                 w = self._read_weight()
+                raws.add(self._raw_count(self.reply[1]))
                 if abs(w) >= self.tare_tolerance:
                     break
             else:
+                if len(raws) == 1 and self.tare_checks > 1 \
+                   and None not in raws:
+                    raise WeightError("the load cell's reading is frozen (%d,"
+                                      " %d times)" % (raws.pop(),
+                                                      self.tare_checks))
                 self.tare_time = self.reactor.monotonic()
                 logging.info("ad5m_weight: tared, reading %d", w)
                 return w
@@ -161,6 +177,7 @@ class AD5MWeight(ad5x_weight.AD5XWeight):
         self._guard_stop()
         self.guard_seen = self.reactor.monotonic()
         self.guard_peak = self.guard_samples = 0
+        self.guard_raw = None
         self.guard_timer = self.reactor.register_timer(self._guard_event,
                                                        self.reactor.NOW)
     def _probe_end(self, hmove):
@@ -179,13 +196,16 @@ class AD5MWeight(ad5x_weight.AD5XWeight):
             with self.mutex:
                 self._request("H7", attempts=1, timeout=self.monitor_timeout)
                 w = self.last_weight = self.reply_value
+                raw = self._raw_count(self.reply[1])
         except WeightError:
             w = None
         if timer is None or self.guard_timer is not timer:
             return self.reactor.NEVER       # the move ended meanwhile
         now = self.reactor.monotonic()
         if w is not None:
-            self.guard_seen = now
+            if raw is None or raw != self.guard_raw:
+                self.guard_seen = now
+            self.guard_raw = raw
             self.guard_samples += 1
             self.guard_peak = max(self.guard_peak, abs(w))
             if abs(w) > self.max_probe_force:
@@ -194,11 +214,11 @@ class AD5MWeight(ad5x_weight.AD5XWeight):
                     "ad5m_weight: %d g on the bed while probing and no"
                     " trigger: stopped" % (w,))
                 return self.reactor.NEVER
-        elif now - self.guard_seen > self.guard_blind_time:
+        if now - self.guard_seen > self.guard_blind_time:
             self._guard_stop()
             self.printer.invoke_shutdown(
-                "ad5m_weight: no load cell reading for %.1f s while probing:"
-                " stopped" % (now - self.guard_seen,))
+                "ad5m_weight: no new load cell reading for %.1f s while"
+                " probing: stopped" % (now - self.guard_seen,))
             return self.reactor.NEVER
         return now + .01
     def get_status(self, eventtime):

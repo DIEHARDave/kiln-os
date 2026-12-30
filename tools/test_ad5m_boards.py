@@ -5,6 +5,8 @@ S99kiln-boot does when it asks for the power switch, and boot_eboard
 --strict, with a pseudo-terminal as the toolhead board, a folder as
 /sys/class/gpio and a stand-in for ad5m-mcu (test_ad5m_mcu.py tests that).
 Needs nothing but Python and sh."""
+import importlib.machinery
+import importlib.util
 import os
 import pty
 import subprocess
@@ -107,7 +109,7 @@ def step(gpio, says="", code=0, what="start"):
             read(d + "/calls").strip()]
 
 
-def last(switch_off, running, asks=None):
+def last(switch_off, running, asks=None, calls=False):
     """S99kiln-boot start. Returns the commands it ran and if it's done;
     with ASKS, the starts before that ended in the picture: only what is
     left of that count and of the starts that weren't confirmed."""
@@ -135,12 +137,12 @@ def last(switch_off, running, asks=None):
         end = time.monotonic() + 15
         while not os.path.exists(d + "/run/done") and time.monotonic() < end:
             time.sleep(.05)
-        calls = [c for c in read(d + "/calls").splitlines()
-                 if c.strip() != "sync"]
-        if asks is not None:
+        ran = [c for c in read(d + "/calls").splitlines()
+               if c.strip() != "sync"]
+        if asks is not None and not calls:
             return tuple(read(d + n).strip() if os.path.exists(d + n)
                          else "" for n in ("/asks", "/starts"))
-        return calls, os.path.exists(d + "/run/done"), \
+        return ran, os.path.exists(d + "/run/done"), \
             os.path.exists(d + "/confirmed")
 
 
@@ -188,6 +190,25 @@ check("last script: a usual start is confirmed", last(False, "a"),
 check("last script: power switch: Kiln next, the picture, not confirmed",
       last(True, "a"),
       (["kiln-boot arm", "screen stop", "ad5m-mcu ask"], True, False))
+check("last script: after five of these Kiln isn't made the next start",
+      last(True, "a", "5", calls=True)[0], ["screen stop", "ad5m-mcu ask"])
+
+loader = importlib.machinery.SourceFileLoader(
+    "kiln_boot", os.path.join(os.path.dirname(LAST), "kiln-boot"))
+kb = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("kiln_boot", loader))
+loader.exec_module(kb)
+for confirmed, running, want in (
+        (False, "a", True), (True, "a", False), (True, "b try", True),
+        (True, "b back try", False), (True, None, True)):
+    with tempfile.TemporaryDirectory() as kb.BASE:
+        for name, text in (("confirmed", "" if confirmed else None),
+                           ("running", running)):
+            if text is not None:
+                with open(os.path.join(kb.BASE, name), "w") as f:
+                    f.write(text + "\n")
+        check("network needed: confirmed %s, running %s" % (
+            confirmed, running), kb.network_counts(), want)
 check("last script: an update's first start doesn't wait for the switch",
       last(True, "b try")[0][0], "kiln-boot confirm")
 sys.exit(1 if failed else 0)

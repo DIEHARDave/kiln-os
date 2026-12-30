@@ -9,7 +9,8 @@
  *   /kiln/a, b    Kiln's systems (or "root", from before there were two)
  *   /kiln/slot    the name of the one to start
  *   /kiln/try     an update, to be tried once (kiln-update)
- *   /kiln/starts  how many starts since the last confirmed one
+ *   /kiln/starts  how many starts since the last confirmed one; 3: the next
+ *                 one is that short start, 4: it was
  *   /kiln/bad     a system that didn't work: never started by itself
  * It makes that folder the root, read-only, with the data partition at
  * /data, and becomes Kiln's init. For an update it first has the system
@@ -21,6 +22,11 @@
  * then comes Flashforge's. A start that hangs goes to the other system
  * directly. "starts" is on the chip before Kiln becomes the next start, so
  * this always ends.
+ *
+ * Before Flashforge's system comes a last short start that runs no Kiln: it
+ * only puts the toolhead board into its boot loader (ad5m-mcu release).
+ * Flashforge's program finds the board only there, and restarts the printer
+ * over and over otherwise. After a crash nobody else has done that.
  *
  * The boot loader has already gone back to Flashforge's system for the
  * next start, so whatever fails here ends in a restart. A guard process
@@ -236,17 +242,20 @@ static int has_init(const char *name)
 	return !access(path, X_OK);
 }
 
-/* System NAME sets itself as the next start, with its own kiln-boot */
-static int arm(const char *name)
+/* PROGRAM ARG of system NAME, before that system runs. 0 when it worked */
+static int run(const char *name, const char *program, const char *arg)
 {
-	char top[64], dev[72];
+	char top[64], dev[72], data[72];
 	int status = -1, i;
 	pid_t pid;
 
 	snprintf(top, sizeof(top), KILN "/%s", name);
 	snprintf(dev, sizeof(dev), "%s/dev", top);
+	snprintf(data, sizeof(data), "%s/data", top);
 	if (mount("devtmpfs", dev, "devtmpfs", MS_NOSUID, "mode=0755"))
 		return -1;
+	if (mount("/", data, NULL, MS_BIND, NULL))
+		say("no /data for %s: %s", program, strerror(errno));
 	pid = fork();
 	if (pid == 0) {
 		int null;
@@ -257,8 +266,8 @@ static int arm(const char *name)
 		dup2(null, 0);
 		dup2(log_fd, 1);
 		dup2(log_fd, 2);
-		execl(PYTHON, "python3", "-B",
-		      "/usr/sbin/kiln-boot", "arm", (char *)NULL);
+		setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin", 1);
+		execl(PYTHON, "python3", "-B", program, arg, (char *)NULL);
 		_exit(127);
 	}
 	for (i = 0; pid > 0 && i < ARM_TIME * 10; i++) {
@@ -272,8 +281,31 @@ static int arm(const char *name)
 		kill(pid, SIGKILL);
 		status = -1;
 	}
+	umount2(data, MNT_DETACH);
 	umount2(dev, MNT_DETACH);
 	return status ? -1 : 0;
+}
+
+/* System NAME sets itself as the next start, with its own kiln-boot */
+static int arm(const char *name)
+{
+	return run(name, "/usr/sbin/kiln-boot", "arm");
+}
+
+/* The last start before Flashforge's system, which is next already */
+static void release(const char *name, const char *other)
+{
+	if (write_name(starts, "4", ""))
+		say("can't count the starts: %s", strerror(errno));
+	if (run(name, "/usr/sbin/ad5m-mcu", "release") && *other)
+		run(other, "/usr/sbin/ad5m-mcu", "release");
+	say("Restarting, %s is next", next);
+	rename(KILN "/start.log", KILN "/release.log");
+	sync();
+	sleep(3);
+	reboot(RB_AUTOBOOT);
+	for (;;)
+		pause();
 }
 
 /* The last start's logs, before this one writes its own */
@@ -338,29 +370,38 @@ static int count_start(char *name, size_t size)
 	char text[8], other[16];
 	int n = 0, have = other_than(name, other, sizeof(other));
 
-	/* One that never worked: Flashforge's system is next, as before */
-	if (access(KILN "/confirmed", F_OK))
-		return 0;
+	if (!have)
+		other[0] = 0;
 	if (!slurp(KILN "/starts", text, sizeof(text)))
-		n = text[0] >= '1' && text[0] <= '3' ? text[0] - '0' : 2;
-	if (n == 3)		/* somebody chose Kiln again since */
+		n = text[0] >= '1' && text[0] <= '4' ? text[0] - '0' : 2;
+	if (n == 3)
+		release(name, other);
+	if (n == 4)		/* somebody chose Kiln again since */
 		n = 0;
+	/* One that never worked gets one start */
+	if (access(KILN "/confirmed", F_OK)) {
+		if (write_name(KILN "/starts", "3", ""))
+			say("can't count the starts: %s", strerror(errno));
+		else if (arm(name))
+			say("Kiln couldn't be made the next start");
+		return 0;
+	}
+	if (n == 2 && !have) {
+		say("%s doesn't start any more, and there is no other system",
+		    name);
+		release(name, other);
+	}
 	snprintf(text, sizeof(text), "%d", n + 1);
 	if (write_name(KILN "/starts", text, "")) {
 		say("can't count the starts: %s", strerror(errno));
 		return 0;
 	}
 	if (n == 2) {
-		if (!have) {
-			say("%s doesn't start any more, and there is no "
-			    "other system. Restarting, %s is next", name, next);
-			restart();
-		}
+		if (arm(other) && arm(name))
+			say("Kiln couldn't be made the next start");
 		snprintf(name, size, "%s", other);
 		return 1;
 	}
-	if (n == 1 && !have)
-		return 0;
 	if (arm(name) && (!have || arm(other))) {
 		say("Kiln couldn't be made the next start");
 		return 0;

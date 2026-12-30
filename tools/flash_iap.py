@@ -404,7 +404,7 @@ def iap_write(ser, image: bytes, resend: int = 0) -> bool:
 def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
               trigger_f37: bool = False, wait_seconds: int = 20,
               dry_run: bool = False, start_app: bool = True,
-              resend: int = 0) -> bool:
+              resend: int = 0, start_tries: int = 1) -> bool:
     """Flashes firmware into MCU via Flashforge IAP protocol."""
     if trigger_f37 and port_name != "/dev/ttyS4":
         print("Error: F37 is only for the IFS on /dev/ttyS4; the eboard has no F37 entry.",
@@ -449,12 +449,24 @@ def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
         # After EOT the bootloader waits for 'A' to start the application
         # (on hardware, without it the eboard stays in the bootloader until a
         # power cycle). Verified on the printer 2026-11-02.
-        # The Adventurer 5M's says "Ready." again after EOT and may miss an 'A'
-        # sent meanwhile, so what comes before the ACK is skipped and 'A' is
-        # repeated. Seen on the printer 2026-12-30.
+        if start_tries <= 1:
+            ser.flush()
+            ser.write(CMD_START)
+            resp = ser.read_exact(1, timeout_s=3.0)
+            if resp == CMD_ACK:
+                print("Application started.")
+                return True
+            print(f"Warning: start response was {resp!r} (expected ACK); "
+                  "power-cycle the board.")
+            return False
+
+        # start_tries: only for a bootloader like the Adventurer 5M's. It says
+        # "Ready." again after EOT and may miss an 'A' sent meanwhile, so what
+        # comes before the ACK is skipped and 'A' is repeated. Seen on the
+        # printer 2026-12-30.
         ser.flush()
         heard = b""
-        for _ in range(5):
+        for _ in range(start_tries):
             ser.write(CMD_START)
             end = time.monotonic() + 1.0
             while time.monotonic() < end:

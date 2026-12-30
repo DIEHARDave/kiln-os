@@ -101,15 +101,19 @@ How it works (`buildroot/board/ad5m/kiln-update`, `kiln-start.c`):
   seconds) the count is gone. Without that, one after the other:
   the same system once more (a crash, a freeze, or only the power switch), the
   other system once, and then Flashforge's system. A start that
-  hangs for 600 seconds goes to the other system directly.
+  hangs for 600 seconds goes to the other system directly. A system that
+  never worked gets one start.
+- Right before Flashforge's system comes one more short start. It runs no
+  Kiln, it only puts the toolhead board into its boot loader ("Board
+  firmware", below). Its log is `/data/kiln/release.log`.
 - The other system stays when it is confirmed. The one that stopped is noted in
   `bad` and isn't started by itself any more, its logs are in
   `/data/kiln/failed-update/`, and the next update replaces it.
 - When Klipper isn't ready but Kiln runs, for example after a mistake in
   `printer.cfg`, Kiln stays on, so the mistake can be corrected. Such a start
   counts as one that wasn't confirmed: after the correction, restart.
-- To leave Kiln by the power switch alone: switch off early in three starts, or
-  in the first seconds of one. `kiln-boot stock` and a restart do the same.
+- To leave Kiln by the power switch alone: switch off early in four starts (the
+  last one is the short one), or in the first seconds of one. `kiln-boot stock` and a restart do the same.
   `sh install.sh start` in Flashforge's system brings Kiln back.
 - An update that was confirmed becomes the system in `slot`. `kiln-update
   status` shows both. The logs of one that failed are in
@@ -170,7 +174,9 @@ start of Kiln takes about two minutes longer for it.
   Flashforge's firmware isn't complete there, Kiln writes no board.
 - **At a shutdown** with Flashforge's system next, Kiln puts the toolhead
   board into its boot loader: Flashforge's program finds it only there.
-- **After a crash or a hang** nobody has done that. When Flashforge's system
+- **After a crash or a hang** the short start before Flashforge's system
+  does it. When that start fails too, or the boot loader never got as far as
+  Kiln, nobody has done it. When Flashforge's system
   starts then without the power having been off, its program doesn't find
   the toolhead board, and its start script restarts the printer over and
   over. **Switch the printer off, wait 10 seconds and switch it on**: the
@@ -211,7 +217,9 @@ and a restart bring Flashforge's system (or zMod) back.
 - If the loader can't write its settings, it tries again forever and starts
   nothing. That is in Flashforge's U-Boot, and zMod's command meets it too.
 - `S99kiln-boot` runs `kiln-boot confirm`: only when Klipper, the web page,
-  the screen and the network work is Kiln started again next time.
+  and the screen work is Kiln started again next time. The network counts
+  only until a system was confirmed once, so a router that is off doesn't
+  send a working Kiln away.
 - Until one start was confirmed (`/data/kiln/confirmed`), a start that isn't
   restarts the printer after five minutes, unless it prints. So do an
   update's first start and the other system's turn. Later ones stay on.

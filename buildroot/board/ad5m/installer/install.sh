@@ -164,7 +164,7 @@ arm() {	# SYSTEM
 		stop "$out"
 	fi
 	say "$out"
-	rm -f "$D/starts"	# chosen by hand: the first of its starts
+	rm -f "$D/starts" "$D/asks"	# chosen by hand: the first of its starts
 	sync
 	py "$1" kiln-boot status | grep -q "^next start: kiln\$" ||
 		stop "the boot settings don't say Kiln"

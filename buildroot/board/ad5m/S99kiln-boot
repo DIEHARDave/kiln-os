@@ -3,8 +3,8 @@
 # AD5M, started directly by the boot loader (init=/kiln/start) only: the
 # last start script. It tells kiln-start's guard that the start scripts are
 # through, then "kiln-boot confirm" in the background: Kiln is started again
-# next time only when Klipper, the web page, the screen and the network work
-# now. Until one start was confirmed, a start that isn't restarts the
+# next time only when Klipper, the web page and the screen work now, and the
+# network too when this system was never confirmed before. Until one start was confirmed, a start that isn't restarts the
 # printer, so Flashforge's system comes back by itself (not in a print).
 # The same for the first start of an update: the system before it is next,
 # and for the other system's turn when the usual one doesn't start any more
@@ -58,15 +58,20 @@ start)
 		# "b back try" for the other system's turn
 		try=$(grep -s ' try$' "$D/running")
 		if [ -e "$RUN/switch-off" ] && [ -z "$try" ]; then
-			out=$(kiln-boot arm 2>&1)
-			say "${out#kiln-boot: }"
-			say "a board needs the power switch: off and on"
-			${KILN_BOOT_SCREEN:-/etc/init.d/S70helixscreen} stop
-			ad5m-mcu ask
 			n=$(cat "$D/asks" 2>/dev/null)
 			case $n in ""|*[!0-9]*) n=0 ;; esac
 			echo $((n + 1)) > "$D/asks"
-			[ "$n" -ge 5 ] || rm -f "$D/starts"
+			sync
+			say "a board needs the power switch: off and on"
+			if [ "$n" -lt 5 ]; then
+				rm -f "$D/starts"
+				out=$(kiln-boot arm 2>&1)
+				say "${out#kiln-boot: }"
+			else
+				say "after 5 of these it counts as a failed start"
+			fi
+			${KILN_BOOT_SCREEN:-/etc/init.d/S70helixscreen} stop
+			ad5m-mcu ask
 			logs
 			sync
 			: > "$RUN/done"

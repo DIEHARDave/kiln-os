@@ -20,6 +20,8 @@ class Cell:
 
     def __init__(s):
         s.w = 60
+        s.raw = 8596371
+        s.frozen = False
         s.alive = True
         s.tares = 0
         s.cb = None
@@ -36,12 +38,13 @@ class Cell:
                 s.w = 0
         elif s.after:
             s.w = s.after.pop(0)  # readings while the bed is pressed
+        s.raw += not s.frozen
         p = {
             'status': s.status,
             'command': name.encode(),
             'value': s.w,
-            'raw_response': b"command %s ok. 8596371 %d g \r\n"
-            % (name.encode(), s.w),
+            'raw_response': b"command %s ok. %d %d g \r\n"
+            % (name.encode(), s.raw, s.w),
         }
         threading.Timer(0.005, s.cb, (p,)).start()
 
@@ -171,7 +174,7 @@ def tests(ev):
         w._run(w._tare) == 0 and w.get_status(r.monotonic())['tared'],
     )
     w._monitor_sample(1.0, *w._run(w._monitor_read))
-    check("raw count parsed", w.mon_raw == 8596371)
+    check("raw count parsed", w.mon_raw == cell.raw)
     cell, pr, w = setup()
     h = hm()
     pr.send_event("homing:homing_move_begin", h)
@@ -207,7 +210,7 @@ def tests(ev):
     pause(1.5)
     check(
         "dead load cell while probing shuts down",
-        pr.down and "no load cell reading" in pr.down,
+        pr.down and "no new load cell reading" in pr.down,
     )
     cell, pr, w = setup()
     h = hm()
@@ -218,6 +221,28 @@ def tests(ev):
     pause(0.4)
     pr.send_event("homing:homing_move_end", h)
     check("one missed reading does not", pr.down is None)
+    cell, pr, w = setup()
+    pr.send_event("homing:homing_move_begin", hm())
+    cell.frozen = True
+    pause(1.0)
+    check(
+        "a reading that freezes while probing shuts down",
+        pr.down and "no new load cell reading" in pr.down,
+    )
+    cell, pr, w = setup()
+    pr.send_event("homing:homing_move_begin", hm())
+    cell.frozen = True
+    pause(0.35)
+    cell.frozen = False
+    pause(0.6)
+    check("a few same readings do not", pr.down is None)
+    cell, pr, w = setup()
+    cell.frozen = True
+    check(
+        "a frozen load cell can't be tared",
+        "frozen"
+        in str(raises(pr.send_event, "homing:homing_move_begin", hm()) or ""),
+    )
     cell, pr, w = setup()
     cell.stuck = True
     cell.w = 400

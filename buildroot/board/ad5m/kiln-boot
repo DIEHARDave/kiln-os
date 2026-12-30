@@ -6,7 +6,8 @@ usage: kiln-boot status    what the next start is, and the two copies' state
        kiln-boot arm       start Kiln once, at the next start
        kiln-boot confirm   arm, but only when this Kiln works: Klipper
                            ready, Fluidd and the screen running,
-                           and the network has an address
+                           and, until it was confirmed once, the
+                           network has an address
        kiln-boot stock     start Flashforge's system from now on
        kiln-boot remove    take Kiln's commands out; what else starts stays
 
@@ -34,6 +35,7 @@ COPIES = os.environ.get("KILN_BOOT_COPIES",
 WEB = os.environ.get("KILN_BOOT_WEB", "http://127.0.0.1")
 MOONRAKER = os.environ.get("KILN_BOOT_MOONRAKER", "http://127.0.0.1:7125")
 WAIT = int(os.environ.get("KILN_BOOT_WAIT", "300"))
+BASE = os.environ.get("KILN_BOOT_DIR", "/data/kiln")
 SIZE = 0x20000
 
 STOCK = "run setargs_mmc boot_dsp0 boot_uImage"
@@ -199,6 +201,19 @@ def get(url):
         return r.read()
 
 
+def network_counts():
+    """Only for a system that never worked before: an install's or an
+    update's first start. Later a missing network is the network's fault."""
+    if not os.path.exists(BASE + "/confirmed"):
+        return True
+    try:
+        with open(BASE + "/running") as f:
+            words = f.read().split()
+    except OSError:
+        return True
+    return words[1:] == ["try"]
+
+
 def problem():
     """What doesn't work yet; None when everything does"""
     try:
@@ -215,6 +230,8 @@ def problem():
                       stdout=subprocess.DEVNULL, check=False).returncode:
         return "HelixScreen isn't running"
     # Without a network nobody can reach a Kiln that then starts every time
+    if not network_counts():
+        return None
     r = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
                        capture_output=True, text=True, check=False)
     if "inet " not in r.stdout:
