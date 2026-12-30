@@ -53,7 +53,9 @@ puts on both boards, and refuses to install without it.
 
 **From a USB stick** (FAT32): copy one of the `Adventurer5M-` files to it,
 nothing else with such a name, put it in and switch the printer on.
-Flashforge's start script unpacks it and runs it. Take the stick out when the
+Flashforge's start script unpacks it and runs it. Kiln's start doesn't look at
+the stick: when Kiln is on the printer, run `kiln-boot stock` on it first (as
+root, over SSH), then restart with the stick in. Take the stick out when the
 screen says so. `kiln-install.txt` on the stick is the log. The stick does its
 work once: `kiln-VERSION.done` on it says so. Delete that file to use it again.
 
@@ -190,11 +192,10 @@ it starts first (`S60ad5m-boards`, before Klipper):
 
 ## Not done
 
-Not tried on a printer: the first install from a USB stick and removing Kiln
-with one (both only in a virtual machine), `remove --all`, an update from the
-web page, a nozzle over 220 C or a bed over 55 C in a print, Wi-Fi, and the
-accelerometer. Not at all: an AD5M Pro (the installer refuses it), a printer
-without zMod, and Kiln's own kernel and board firmware.
+Not tried on a printer: `remove --all`, an update from the web page, a nozzle
+over 220 C or a bed over 55 C in a print, Wi-Fi, and the accelerometer. Not at
+all: an AD5M Pro (the installer refuses it), a printer without zMod, and
+Kiln's own kernel and board firmware.
 
 ## Tests
 
