@@ -582,6 +582,7 @@ files"). The device stays experimental either way.
 The checklist: kiln-port-kit's `kiln-checks` stages all pass, plus install
 from stock, update A/B and recovery, return to stock, Wi-Fi, camera, a full
 print, and the wrong device's update refused.
+[porting-checklist.md](porting-checklist.md) has it in full, point by point.
 
 ## Release files from a port's maintainer
 

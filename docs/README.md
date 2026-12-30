@@ -33,6 +33,8 @@ not yet in the public copy on GitHub.
 
 ## Adding a printer
 
+- [porting-checklist.md](porting-checklist.md): what a printer needs before others can install Kiln OS on it, as a list to tick off.
+- [devices.md](devices.md): how a printer is described, and where its files go.
 - [multihead/README.md](multihead/README.md): printers with several heads (tool changers): the shared code, and adding one, with a starting point for the Snapmaker U1.
 
 ## Writing plugins
