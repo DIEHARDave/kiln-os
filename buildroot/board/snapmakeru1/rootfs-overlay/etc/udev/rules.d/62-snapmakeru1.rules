@@ -1,0 +1,4 @@
+# Snapmaker U1: Klipper (user klipper) drives the RFID readers itself: SPI
+# bus 2 and their reset and RF pins on gpiochip1 (fm175xx_reader.py)
+SUBSYSTEM=="spidev", KERNEL=="spidev2.*", GROUP="klipper", MODE="0660"
+SUBSYSTEM=="gpio", KERNEL=="gpiochip1", GROUP="klipper", MODE="0660"

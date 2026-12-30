@@ -67,5 +67,6 @@ next power-up.
 
 **The heads stay off for 2 s before they get power again.** On early heads a
 quick off and on of their 5 V supply raised it to 24 V and damaged them
-(a note in Snapmaker's updater, which waits 2 s; UPD). `S03u1-io` and
-`u1-mcu` do the same.
+(a note in Snapmaker's updater, which waits 2 s; UPD). `S03u1-io`, `u1-mcu`
+and Klipper at its start do the same (Snapmaker's Klipper waited 0.2 s:
+patch `0108`).
