@@ -1,0 +1,376 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""ad5m-mcu: the Klipper firmware on the Adventurer 5M's two boards.
+
+usage: ad5m-mcu boot      at every start, before Klipper (S60ad5m-boards):
+                          starts the toolhead board and writes Kiln's
+                          firmware to a board that has Flashforge's
+       ad5m-mcu release   at every shutdown: when Flashforge's system is
+                          next, the toolhead board waits for it
+       ad5m-mcu status    what the boards run (stop Klipper first)
+       ad5m-mcu ask       the "switch off and on" picture
+
+"boot" ends with 0 (both boards are ready), 1 (a board can't be used) or 3
+(the printer must be switched off and on, then the next start goes on).
+
+Which board gets Kiln's firmware (/usr/share/kiln/mcu, built by
+tools/build_mcu.sh --printer ad5m): one that runs Flashforge's (its version
+starts with "?"), an older one of Kiln's, or half of one. Any other Klipper
+stays, so zMod's does: zMod wants its own back when it starts.
+
+The main board (/dev/ttyS5) is written through its chip's ROM boot loader
+(GPIO 206 is BOOT0, 205 the reset), which can't be overwritten. The toolhead
+board (/dev/ttyS1) has a boot loader of Flashforge's: it waits after
+power-on and after a reset, and nothing here writes it.
+
+The way back is ready before the first byte is written: an empty file
+"Update" in Flashforge's control folder. Flashforge's start script then
+writes its own firmware to both boards, once. Without that file no board is
+written. Its toolhead flasher only finds a board that waits in its boot
+loader, hence "release". After a hang, only the power switch does that.
+"""
+import errno
+import gzip
+import hashlib
+import os
+import subprocess
+import sys
+import time
+
+
+def _shared_dir():
+    here = os.path.dirname(os.path.realpath(__file__))
+    for d in (here, os.path.join(here, "../../../tools")):
+        if os.path.isfile(os.path.join(d, "mcu_version.py")):
+            return d
+    return "/usr/lib/ad5m"
+
+
+sys.path.insert(0, _shared_dir())
+import boot_eboard  # noqa: E402
+import flash_iap  # noqa: E402
+import flash_n32  # noqa: E402
+import mcu_version  # noqa: E402
+
+MAIN = "/dev/ttyS5"
+EBOARD = "/dev/ttyS1"
+RESET_GPIO, BOOT0_GPIO = 205, 206
+FIRMWARE = "/usr/share/kiln/mcu"
+STATE = "/data/ad5x/mcu"
+STOCK_PART = "/dev/mmcblk0p6"
+STOCK_MOUNT = "/run/ad5m-stock"
+FB = "/dev/fb0"
+FB_SYS = "/sys/class/graphics/fb0"
+BAUD = 230400
+# Klipper's serial request for the boot loader (Kiln's and zMod's firmware;
+# Flashforge's doesn't know it)
+REQUEST = b"~ \x1c Request Serial Bootloader!! ~"
+
+
+class Failed(Exception):
+    pass
+
+
+def say(text):
+    print("ad5m-mcu: " + text, flush=True)
+
+
+def show(name):
+    """A picture on the screen; HelixScreen starts later"""
+    try:
+        with open(FB_SYS + "/bits_per_pixel") as f:
+            if f.read().strip() != "32":
+                return
+        with open(FB_SYS + "/virtual_size") as f:
+            width, height = f.read().strip().split(",")
+        with gzip.open("%s/%s.raw.gz" % (FIRMWARE, name)) as f:
+            data = f.read()
+        if width != "800" or int(height) < 480:
+            return
+        with open(FB, "wb", buffering=0) as f:
+            # two pages: either may be the one on the screen
+            f.write(data * min(2, int(height) // 480))
+    except (OSError, ValueError) as e:
+        say("no picture: %s" % e)
+
+
+# What this printer's boards got from Kiln: "VERSION", or "writing VERSION"
+# from before the first byte until the board has answered with it.
+
+def record(board):
+    try:
+        with open("%s/%s" % (STATE, board)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def set_record(board, text):
+    os.makedirs(STATE, exist_ok=True)
+    path = "%s/%s" % (STATE, board)
+    with open(path + ".new", "w") as f:
+        f.write(text + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".new", path)
+    fd = os.open(STATE, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def firmware():
+    """The version of the image's firmware, with both files checked"""
+    with open(FIRMWARE + "/SHA256SUMS") as f:
+        sums = dict(reversed(line.split()) for line in f if line.strip())
+    for name in ("mainboard.bin", "eboard.hex"):
+        with open("%s/%s" % (FIRMWARE, name), "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != sums.get(name):
+                raise Failed("%s is damaged" % name)
+    with open(FIRMWARE + "/VERSION") as f:
+        return f.read().strip()
+
+
+def needs(board, version, want):
+    """True when Kiln's firmware goes on a board that answers VERSION"""
+    had = record(board)
+    if version == want:
+        return False
+    if version is None:
+        return bool(had)    # it had Kiln's; nobody else's is lost
+    return version.startswith("?") or had in (version, "writing " + version)
+
+
+def identify(port, seconds):
+    """The board's data dictionary; None when it doesn't answer"""
+    end = time.monotonic() + seconds
+    while True:
+        fd = mcu_version.open_port(port, BAUD)
+        try:
+            d = mcu_version.identify(fd, 1.0)
+        except (ValueError, IndexError, mcu_version.zlib.error):
+            d = None
+        finally:
+            os.close(fd)
+        if d or time.monotonic() > end:
+            return d
+
+
+def version_of(d):
+    return d.get("version", "") if d else None
+
+
+# The way back
+
+def stock_control(root):
+    """Flashforge's control folder, chosen as its start script does: the
+    newest. It must be able to write both boards."""
+    base = root + "/opt/PROGRAM/control"
+    names = [os.path.join(base, n) for n in os.listdir(base)
+             if not n.startswith(".")]
+    if not names:
+        raise Failed("Flashforge's control folder is empty")
+    path = max(names, key=lambda p: os.stat(p).st_mtime_ns)
+    sums = {}
+    with open(path + "/md5sum.list") as f:
+        for line in f:
+            if len(line.split()) == 2:
+                md5, name = line.split()
+                sums[name.removeprefix("./")] = md5
+    wanted = [n for n in sums if n != "Update"]
+    if not {"run.sh", "NationsCommand", "IAPCommand"} <= set(wanted) or \
+            not any(n.endswith(".bin") for n in wanted) or \
+            not any(n.endswith(".hex") for n in wanted):
+        raise Failed("Flashforge's board update isn't complete")
+    for name in wanted:
+        with open("%s/%s" % (path, name), "rb") as f:
+            if hashlib.md5(f.read()).hexdigest() != sums[name]:
+                raise Failed("Flashforge's %s isn't as it came" % name)
+    return path
+
+
+def arm_stock():
+    """Flashforge's start script writes its own firmware back, once"""
+    try:
+        os.makedirs(STOCK_MOUNT, exist_ok=True)
+        subprocess.run(["mount", "-t", "ext4", STOCK_PART, STOCK_MOUNT],
+                       check=True)
+        try:
+            flag = stock_control(STOCK_MOUNT) + "/Update"
+            if not os.path.exists(flag):
+                with open(flag, "w") as f:
+                    os.fsync(f.fileno())
+                fd = os.open(os.path.dirname(flag), os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+        finally:
+            subprocess.run(["umount", STOCK_MOUNT], check=True)
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise Failed("no way back to Flashforge's firmware, nothing is "
+                     "written: %s" % e) from e
+    say("Flashforge's system writes its own firmware back when it starts")
+
+
+# The main board
+
+def main_board(want):
+    if not needs("mainboard", version_of(identify(MAIN, 3)), want):
+        return
+    say("main board: writing %s" % want)
+    show("boards")
+    arm_stock()
+    set_record("mainboard", "writing " + want)
+    for _ in range(2):
+        if flash_n32.flash_n32(MAIN, FIRMWARE + "/mainboard.bin",
+                               boot0_pin=BOOT0_GPIO, nrst_pin=RESET_GPIO):
+            got = version_of(identify(MAIN, 5))
+            if got == want:
+                set_record("mainboard", want)
+                say("main board: runs %s" % want)
+                return
+            say("main board: answers %s" % got)
+    raise Failed("the main board could not be written")
+
+
+# The toolhead board
+
+def eboard_waits(tries):
+    """Its boot loader says "Ready" again and again"""
+    fd = boot_eboard.open_port(EBOARD, 115200)
+    try:
+        return boot_eboard.boot(fd, tries, lambda m: None, listen=True,
+                                strict=True) == 0
+    finally:
+        os.close(fd)
+
+
+def eboard_start():
+    fd = boot_eboard.open_port(EBOARD, 115200)
+    try:
+        return boot_eboard.boot(fd, 50, lambda m: None, strict=True) == 0
+    finally:
+        os.close(fd)
+
+
+def eboard_to_loader(d):
+    """From its running firmware into its boot loader"""
+    fd = mcu_version.open_port(EBOARD, BAUD)
+    try:
+        if d and version_of(d).startswith("?"):
+            # Flashforge's: any reset ends in the boot loader. Sent once,
+            # so nothing else reaches the boot loader: the answer to an
+            # empty block has the sequence number the board expects.
+            cmd = mcu_version.encode_int(d["commands"]["reset"])
+            os.write(fd, mcu_version.block(0, b""))
+            seq = [blk[1] & 15 for blk in mcu_version.Link(fd).blocks(
+                time.monotonic() + .3)]
+            if not seq:
+                return False
+            os.write(fd, mcu_version.block(seq[-1], cmd))
+        else:
+            os.write(fd, REQUEST)
+        mcu_version.termios.tcdrain(fd)
+    except (KeyError, BlockingIOError) as e:
+        say("toolhead board: %r" % e)
+    finally:
+        os.close(fd)
+    return eboard_waits(60)
+
+
+def eboard(want):
+    """True when it is ready, False when it needs the power switch"""
+    waits = eboard_waits(50)
+    broken = record("eboard").startswith("writing ")
+    d = None
+    if not (waits and broken):
+        if waits and not eboard_start():
+            say("toolhead board: its boot loader doesn't start it")
+        d = identify(EBOARD, 3)
+        if not needs("eboard", version_of(d), want):
+            if d is None:
+                say("toolhead board: no answer")
+            return True
+    say("toolhead board: writing %s" % want)
+    show("boards")
+    arm_stock()
+    # From here on the next power-on writes it without starting it first
+    set_record("eboard", "writing " + want)
+    if not waits or not broken:
+        if not eboard_to_loader(d):
+            say("toolhead board: its boot loader doesn't answer")
+            return False
+    if not flash_iap.flash_iap(EBOARD, FIRMWARE + "/eboard.hex"):
+        return False
+    got = version_of(identify(EBOARD, 10))
+    if got != want:
+        say("toolhead board: answers %s" % got)
+        return False
+    set_record("eboard", want)
+    say("toolhead board: runs %s" % want)
+    return True
+
+
+def boot():
+    want = firmware()
+    code = 0
+    try:
+        main_board(want)
+    except Failed as e:
+        say(str(e))
+        code = 1
+    try:
+        if not eboard(want):
+            say("switch the printer off and on again")
+            show("boards-off")
+            return 3
+    except Failed as e:
+        say(str(e))
+        code = 1
+    return code
+
+
+def release():
+    """Only for boards that Kiln wrote, when Kiln isn't next"""
+    if not record("eboard"):
+        return 0
+    r = subprocess.run(["kiln-boot", "status"], capture_output=True,
+                       text=True, check=False)
+    if r.returncode or "next start: kiln" in r.stdout:
+        return 0
+    if eboard_waits(10) or eboard_to_loader(identify(EBOARD, 3)):
+        say("toolhead board: waits for Flashforge's system")
+        return 0
+    say("toolhead board: not in its boot loader. Switch the printer off and "
+        "on if Flashforge's system keeps restarting")
+    return 1
+
+
+def status():
+    print("Kiln's firmware: %s" % firmware())
+    for name, port in (("mainboard", MAIN), ("eboard", EBOARD)):
+        print("%s: %s (Kiln wrote: %s)" % (
+            name, version_of(identify(port, 2)) or "no answer",
+            record(name) or "nothing"))
+    return 0
+
+
+def main():
+    commands = {"boot": boot, "release": release, "status": status,
+                "ask": lambda: show("boards-off")}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    try:
+        return commands[sys.argv[1]]()
+    except (Failed, OSError, mcu_version.termios.error) as e:
+        if isinstance(e, OSError) and e.errno == errno.ENOENT:
+            say("not there: %s" % e.filename)
+        else:
+            say(str(e))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

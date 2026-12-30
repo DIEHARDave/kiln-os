@@ -20,7 +20,7 @@ rootfs.ext4   the system, without a kernel: it runs on the printer's own
               Flashforge 5.4 kernel
 rootfs.tar    the same as a tar file
 Adventurer5M-kiln-VERSION.tgz    installs or updates Kiln, from a USB stick
-              or over SSH; needs Zmod on the printer
+              or over SSH; with Zmod on the printer or without
 kiln-os-VERSION-flashforge-ad5m-update.tar    the same file, the name a
               running Kiln looks for
 Adventurer5M-kiln-remove.tgz     takes Kiln away, from a USB stick

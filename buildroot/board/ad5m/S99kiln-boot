@@ -9,6 +9,10 @@
 # The same for the first start of an update: the system before it is next,
 # and for the other system's turn when the usual one doesn't start any more
 # (kiln-start.c): Flashforge's is next then.
+# A start that ended with "switch the printer off and on" (S60ad5m-boards)
+# waits for that, with the text on the screen, and Kiln is next. It is none
+# of the starts that kiln-start counts, five times in a row ("asks"); a board
+# that is never ready leads to Flashforge's system, which writes its own.
 # In /data/kiln: start.log, what happened; last-start/, the system's logs;
 # confirmed, there once a start was.
 umask 022
@@ -53,8 +57,24 @@ start)
 		# written by kiln-start: "a", "a try" for an update's first start,
 		# "b back try" for the other system's turn
 		try=$(grep -s ' try$' "$D/running")
+		if [ -e "$RUN/switch-off" ] && [ -z "$try" ]; then
+			out=$(kiln-boot arm 2>&1)
+			say "${out#kiln-boot: }"
+			say "a board needs the power switch: off and on"
+			${KILN_BOOT_SCREEN:-/etc/init.d/S70helixscreen} stop
+			ad5m-mcu ask
+			n=$(cat "$D/asks" 2>/dev/null)
+			case $n in ""|*[!0-9]*) n=0 ;; esac
+			echo $((n + 1)) > "$D/asks"
+			[ "$n" -ge 5 ] || rm -f "$D/starts"
+			logs
+			sync
+			: > "$RUN/done"
+			exit 0
+		fi
 		if out=$(kiln-boot confirm 2>&1); then
 			: > "$D/confirmed"
+			rm -f "$D/asks"
 			ok=1
 			keep=$(kiln-update keep 2>&1)
 		else

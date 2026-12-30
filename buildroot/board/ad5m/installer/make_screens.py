@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The installer's screens, as the printer's frame buffer has them.
+"""The installer's and ad5m-mcu's screens, as the frame buffer has them.
 
 usage: make_screens.py
 
-Writes screens/NAME.raw.gz next to this file: 800x480, four bytes a dot
+Writes screens/NAME.raw.gz next to this file (boards*.raw.gz are
+ad5m-mcu's, post-build.sh puts them into the image): 800x480, four bytes a dot
 (blue, green, red, spare). They are in the tree, so that building a package
 needs no fonts (tools/make_logo.py names them). Run it after a change here.
 """
@@ -26,6 +27,11 @@ SCREENS = {
     "remove": ("busy", "Removing Kiln OS", "This takes about a minute."),
     "remove-done": ("done", "Kiln OS is removed",
                     "Take out the USB stick. The printer starts as before."),
+    "boards": ("busy", "Updating the printer's boards",
+               "This takes about two minutes."),
+    "boards-off": ("power", "Switch the printer off and on",
+                   "Wait 10 seconds before you switch it on.",
+                   "The update of the boards goes on then."),
     "failed": ("fail", "Not done", "The reason is in kiln-install.txt",
                "on the USB stick. The printer starts as before."),
 }

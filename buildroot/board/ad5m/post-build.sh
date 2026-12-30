@@ -9,7 +9,9 @@
 #   /data/ad5x/klipper.enable (both boards run Klipper firmware).
 # - S04ad5m-memory: tmpfs sizes and swap.
 # - S39ad5m-mac: Ethernet's address, as Flashforge's system has it.
-# - S60ad5m-boards: gets both boards ready for Klipper.
+# - S60ad5m-boards: gets both boards ready for Klipper. ad5m-mcu: writes
+#   their firmware, klipper/mcu-firmware/ad5m/ (klipper/mcu-dicts/FLASHED_AD5M
+#   names the version), to boards that have Flashforge's.
 # - kiln-boot: what the printer starts next, Kiln or Flashforge's system.
 #   kiln-update: the two systems on the data partition, and os-update, the
 #   name under which the root agent runs it.
@@ -31,8 +33,23 @@ install -D -m 0755 "$BOARD/kiln-update" "$TARGET/usr/sbin/kiln-update"
 ln -sf /usr/sbin/kiln-update "$TARGET/usr/lib/kiln/device/os-update"
 install -D -m 0755 "$BOARD/S39ad5m-mac" "$TARGET/etc/init.d/S39ad5m-mac"
 install -D -m 0755 "$BOARD/S60ad5m-boards" "$TARGET/etc/init.d/S60ad5m-boards"
-install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/../tools/boot_eboard.py" \
-	"$TARGET/usr/bin/boot_eboard"
+install -D -m 0755 "$BOARD/ad5m-mcu" "$TARGET/usr/sbin/ad5m-mcu"
+TOOLS=$BR2_EXTERNAL_AD5X_PATH/../tools
+install -D -m 0755 "$TOOLS/boot_eboard.py" "$TARGET/usr/bin/boot_eboard"
+for t in boot_eboard flash_iap flash_n32 mainboard_isp mcu_version; do
+	install -D -m 0644 "$TOOLS/$t.py" "$TARGET/usr/lib/ad5m/$t.py"
+done
+KL=$BR2_EXTERNAL_AD5X_PATH/../klipper
+FW=$(cat "$KL/mcu-dicts/FLASHED_AD5M")
+(cd "$KL/mcu-firmware/ad5m/$FW" && sha256sum -c --quiet SHA256SUMS)
+rm -rf "$TARGET/usr/share/kiln/mcu"
+for f in mainboard.bin eboard.hex SHA256SUMS; do
+	install -D -m 0644 "$KL/mcu-firmware/ad5m/$FW/$f" \
+		"$TARGET/usr/share/kiln/mcu/$f"
+done
+echo "$FW" > "$TARGET/usr/share/kiln/mcu/VERSION"
+install -m 0644 "$BOARD"/installer/screens/boards*.raw.gz \
+	"$TARGET/usr/share/kiln/mcu/"
 install -D -m 0755 "$BOARD/S99kiln-boot" "$TARGET/etc/init.d/S99kiln-boot"
 "$HOST_DIR/bin/arm-linux-gcc" -std=gnu11 -Os -Wall -Wextra -Werror -static -s \
 	-o "$TARGET/usr/lib/kiln/device/kiln-start" "$BOARD/kiln-start.c"

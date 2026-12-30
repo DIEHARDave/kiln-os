@@ -131,7 +131,7 @@ firmware = "klipper"
 firmware_options = ["klipper"]
 flash_method = "none"
 required = true
-notes = "Runs the Klipper firmware Zmod installs, built with CONFIG_FLASHFORGE_LOADCELL: the load cell driver depends on it. Kiln has no firmware for it yet"
+notes = "Runs Kiln's Klipper firmware, or Zmod's when that is on it: both are built with CONFIG_FLASHFORGE_LOADCELL, which the load cell driver depends on"
 
 [[mcus]]
 name = "toolhead"
@@ -144,7 +144,7 @@ firmware = "klipper"
 firmware_options = ["klipper"]
 flash_method = "none"
 required = true
-notes = "Zmod's Klipper firmware too, behind a boot loader that waits after power-on: S60ad5m-boards answers it, as on the AD5X"
+notes = "Kiln's or Zmod's Klipper firmware too, behind a boot loader that waits after power-on: ad5m-mcu answers it, as on the AD5X"
 
 [display]
 present = true

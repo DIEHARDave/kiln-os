@@ -2,13 +2,16 @@
 
 Device id `ad5m`, status **experimental**, no install files published. Kiln
 OS is installed on the data partition, beside Flashforge's system, and runs
-on the printer's own 5.4 kernel. The boot loader, Flashforge's root partition
-and its kernel file are never written. The hardware is described in
+on the printer's own 5.4 kernel. The boot loader and Flashforge's kernel file
+are never written, and its root partition gets one empty file at most
+("Board firmware", below). The hardware is described in
 [device.md](device.md).
 
-**It needs [zMod](https://github.com/ghzserg/zmod) on the printer**: both
-boards keep the Klipper firmware zMod installs, and the way back leads to
-Flashforge's system with zMod.
+It installs on Flashforge's own system, with
+[zMod](https://github.com/ghzserg/zmod) or without. Without zMod Kiln writes
+its firmware to the printer's two boards, **which has been tried on emulated
+boards only, not on a printer**. All the results below are from a printer
+with zMod.
 
 Tested on one AD5M (not the Pro) from 2026-12-27 to 2026-12-29:
 
@@ -48,8 +51,9 @@ The build also makes these files in `buildroot/output-ad5m/images/`
 | `kiln-os-VERSION-flashforge-ad5m-update.tar` | the same bytes, under the name a running Kiln looks for |
 | `Adventurer5M-kiln-remove.tgz` | remove, from a USB stick |
 
-**zMod has to be on the printer.** Kiln needs the Klipper firmware that zMod
-puts on both boards, and refuses to install without it.
+On a printer without zMod the installer first checks Flashforge's own
+firmware for the two boards (`/opt/PROGRAM/control/`): it is the way back,
+and without all of it nothing is installed.
 
 **From a USB stick** (FAT32): copy one of the `Adventurer5M-` files to it,
 nothing else with such a name, put it in and switch the printer on.
@@ -59,12 +63,12 @@ root, over SSH), then restart with the stick in. Take the stick out when the
 screen says so. `kiln-install.txt` on the stick is the log. The stick does its
 work once: `kiln-VERSION.done` on it says so. Delete that file to use it again.
 
-**Over SSH**, from zMod: unpack the file (`tar -xf`, it is a plain tar) in a
+**Over SSH**, from Flashforge's system: unpack the file (`tar -xf`, it is a plain tar) in a
 folder on `/data` and run
 
     sh install.sh check        # looks only
     sh install.sh install      # then restart the printer
-    sh install.sh start        # Kiln is the next start again, after a visit to zMod
+    sh install.sh start        # Kiln is the next start again, after a visit there
     sh install.sh remove       # --all: with settings, G-code files and logs
 
 **On a running Kiln**: `kiln-update install FILE SHA256`, then a restart.
@@ -85,7 +89,7 @@ How it works (`buildroot/board/ad5m/kiln-update`, `kiln-start.c`):
   seconds after Linux has started. When Kiln confirms itself (about 45
   seconds) the count is gone. Without that, one after the other:
   the same system once more (a crash, a freeze, or only the power switch), the
-  other system once, and then Flashforge's system with zMod. A start that
+  other system once, and then Flashforge's system. A start that
   hangs for 600 seconds goes to the other system directly.
 - The other system stays when it is confirmed. The one that stopped is noted in
   `bad` and isn't started by itself any more, its logs are in
@@ -95,12 +99,14 @@ How it works (`buildroot/board/ad5m/kiln-update`, `kiln-start.c`):
   counts as one that wasn't confirmed: after the correction, restart.
 - To leave Kiln by the power switch alone: switch off early in three starts, or
   in the first seconds of one. `kiln-boot stock` and a restart do the same.
-  `sh install.sh start` in zMod brings Kiln back.
+  `sh install.sh start` in Flashforge's system brings Kiln back.
 - An update that was confirmed becomes the system in `slot`. `kiln-update
   status` shows both. The logs of one that failed are in
   `/data/kiln/failed-update/`.
 - `remove` first takes Kiln's commands out of the boot loader's settings, and
   deletes nothing when that fails. zMod stays the next start if it was.
+  Flashforge's start script gives both boards its own firmware back in the
+  start of its system that the removal needs.
 - Not signed: the list and the sha256 find damage, not a forged file.
 
 ## Setting up and printing
@@ -134,9 +140,43 @@ runout switch pauses the print.
   `[ad5m_weight]` (`klipper/ad5m/extras/ad5m_weight.py`) tares before every
   probing move, refuses to start one when something presses on the bed, and
   shuts Klipper down when the force gets too high or the readings stop.
-- **Board firmware.** Both boards keep the Klipper firmware zMod installed.
-  A printer without zMod can't run Kiln: its boards don't have it, and Kiln
-  has none for them.
+- **Board firmware.** Klipper on the boards is Kiln's own build or zMod's
+  (next section).
+
+## Board firmware
+
+`ad5m-mcu` (`buildroot/board/ad5m/ad5m-mcu`) looks at both boards at every
+start, before Klipper. It writes Kiln's firmware
+(`klipper/mcu-firmware/ad5m/`, from `tools/build_mcu.sh --printer ad5m`) to a
+board that runs Flashforge's, an older one of Kiln's, or half of one. Any
+other Klipper stays, so zMod's does: zMod's system needs its own. The first
+start of Kiln takes about two minutes longer for it.
+
+- **The way back.** Before the first byte is written, Kiln puts an empty file
+  `Update` into Flashforge's `/opt/PROGRAM/control/VERSION/`. Flashforge's
+  start script then writes its own firmware to both boards at its next start,
+  deletes the file and restarts. When the file can't be written, or
+  Flashforge's firmware isn't complete there, Kiln writes no board.
+- **At a shutdown** with Flashforge's system next, Kiln puts the toolhead
+  board into its boot loader: Flashforge's program finds it only there.
+- **After a crash or a hang** nobody has done that. When Flashforge's system
+  starts then without the power having been off, its program doesn't find
+  the toolhead board, and its start script restarts the printer over and
+  over. **Switch the printer off, wait 10 seconds and switch it on**: the
+  boot loader waits after every power-on.
+- **"Switch the printer off and on" on the screen** means that Kiln couldn't
+  reach the toolhead board's boot loader, or that writing it stopped half
+  way. Kiln goes on at the next power-on. Up to five such starts in a row
+  don't count as starts that weren't confirmed. If the board still isn't
+  ready after that, Flashforge's system comes back and writes its firmware.
+- The main board is written through its chip's ROM boot loader, and the
+  toolhead board's boot loader isn't written, so a board that lost power
+  while it was written can be written again.
+- `/data/ad5x/mcu/last-write.txt` is the log of the last write.
+  `ad5m-mcu status`, with Klipper stopped, says what the boards run.
+
+The main board's firmware has a driver for the board that weighs the bed
+(`klipper/mcu-patches/ad5m/`), with the commands zMod's has.
 
 ## Choosing what starts
 
@@ -145,7 +185,7 @@ settings: `status`, `arm`, `confirm`, `stock`, `remove`. The kernel then
 starts `/kiln/start` (`buildroot/board/ad5m/kiln-start.c`) on the data
 partition, and that makes one of the folders there Kiln's read-only
 root, with the partition at `/data`. `kiln-boot stock`
-and a restart bring zMod back.
+and a restart bring Flashforge's system (or zMod) back.
 
 - Kiln starts once per arming. The loader saves Flashforge's command first,
   and `kiln-start` sets the next start again only a few times without a
@@ -184,7 +224,7 @@ Flashforge's programs normally get the two boards ready, so Kiln does it when
 it starts first (`S60ad5m-boards`, before Klipper):
 
 - Toolhead board: its boot loader waits after power-on (115200 baud on
-  `/dev/ttyS1`, "Ready"). `boot_eboard` sends `A` and gets 0x06, as
+  `/dev/ttyS1`, "Ready"). `ad5m-mcu` sends `A` and gets 0x06, as
   `firmwareExe` does. A board that already runs Klipper gets nothing.
 - Main board: restarted with its reset pin (GPIO 205), with BOOT0 (GPIO 206)
   low. `NationsCommand -r`, which zMod runs, does it through the chip's ROM
@@ -192,10 +232,10 @@ it starts first (`S60ad5m-boards`, before Klipper):
 
 ## Not done
 
-Not tried on a printer: `remove --all`, an update from the web page, a nozzle
+Not tried on a printer: Kiln's board firmware and an install without zMod,
+`remove --all`, an update from the web page, a nozzle
 over 220 C or a bed over 55 C in a print, Wi-Fi, and the accelerometer. Not at
-all: an AD5M Pro (the installer refuses it), a printer without zMod, and
-Kiln's own kernel and board firmware.
+all: an AD5M Pro (the installer refuses it) and Kiln's own kernel.
 
 ## Tests
 
@@ -203,5 +243,7 @@ Kiln's own kernel and board firmware.
 through starts that work, crash, hang or lose power.
 `python3 tools/test_ad5m_update.py` goes through installs and updates on
 folders, with a power cut before every change on the disk.
+`python3 tools/test_ad5m_boards.py` and `test_ad5m_mcu.py` run the board step
+and `ad5m-mcu` against pretend boards on pseudo-terminals.
 `python3 tools/test_ad5m_weight.py KLIPPY` with `KLIPPY` the image's
 `/usr/lib/klipper/klippy` (it needs Klipper's extras with Kiln's in them).

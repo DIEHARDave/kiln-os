@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Kiln OS on the Flashforge Adventurer 5M: install, update, remove. It runs
-# on Flashforge's system with Zmod, as root:
+# on Flashforge's system, with Zmod or without, as root:
 #
 #   sh install.sh check         look only; says what would stop an install
 #   sh install.sh install       put Kiln in place; Kiln is the next start
@@ -17,7 +17,10 @@
 # this stick has done its work: left in the printer it does nothing more.
 #
 # Written: /data/kiln, and the boot loader's settings by kiln-boot. The boot
-# loader, Flashforge's system and its kernel stay as they are.
+# loader, Flashforge's system and its kernel stay as they are. Without Zmod
+# the installed Kiln writes its firmware to the printer's two boards at its
+# first start, and one empty file, Update, into Flashforge's system: with it
+# Flashforge's start script writes its own firmware back (ad5m-mcu).
 # The new system's own Python checks every file and changes the settings,
 # started through its own loader: nothing gets mounted inside /data/kiln.
 # SYS and the paths made from it have no spaces
@@ -28,6 +31,7 @@ D=${KILN_DIR:-/data/kiln}
 SYS=${KILN_SYSROOT:-}		# tests: a folder with this printer's files
 MOONRAKER=${KILN_BOOT_MOONRAKER:-http://127.0.0.1:7125}
 EMMC=$SYS/opt/config/mod_data/emmc
+CONTROL=$SYS/opt/PROGRAM/control
 HERE=$(cd "$(dirname "$0")" && pwd)
 NEED_MB=600
 STICK=
@@ -91,12 +95,22 @@ is_printer() {
 	! grep -q " $D" $SYS/proc/mounts || stop "something is mounted in $D"
 }
 
+has_zmod() {
+	case $(readlink $SYS/etc/init.d/S00fix) in *zmod*) return 0 ;; esac
+	return 1
+}
+
 is_ready() {
-	# Both boards need the Klipper firmware that Zmod installs
-	case $(readlink $SYS/etc/init.d/S00fix) in
-	*zmod*) ;;
-	*) stop "Zmod isn't installed. Kiln needs the firmware that Zmod puts on the printer's two boards: install Zmod first" ;;
-	esac
+	# Without Zmod the way back is Flashforge's own board update
+	if ! has_zmod; then
+		# the newest, as Flashforge's script picks it
+		# shellcheck disable=SC2012
+		c=$(ls -1t $CONTROL 2>/dev/null | head -n 1)
+		( cd $CONTROL/$c 2>/dev/null && grep -q "NationsCommand" md5sum.list &&
+			grep -q "IAPCommand" md5sum.list &&
+			grep -v "/Update\$" md5sum.list | md5sum -c >/dev/null 2>&1 ) ||
+			stop "Flashforge's firmware for the printer's boards isn't complete in $CONTROL. Install Flashforge's own update first"
+	fi
 	free=$(df -Pm /data | awk "NR == 2 { print \$4 }")
 	[ "${free:-0}" -ge $NEED_MB ] ||
 		stop "only ${free:-0} MB free in /data, $NEED_MB MB are needed"
@@ -111,13 +125,14 @@ no_print() {
 	*\"printing\"*|*\"paused\"*) stop "a print is on" ;;
 	*\"state\"*) ;;
 	*) [ "$ANYWAY" = 1 ] ||
-		stop "Zmod doesn't say if a print is on. When there is none: ANYWAY=1 sh install.sh $1" ;;
+		stop "nothing says if a print is on. When there is none: ANYWAY=1 sh install.sh $1" ;;
 	esac
 }
 
 # Zmod writes the same settings once in each start (emmc.sh). Wait until it
 # has, so that the two never write at the same time.
 zmod_done() {
+	has_zmod || return 0
 	i=0
 	while [ $i -lt "${KILN_ZMOD_WAIT:-300}" ]; do
 		if [ "$(cat $EMMC/boot_id.txt 2>/dev/null)" = "$(cat $SYS/proc/sys/kernel/random/boot_id)" ] &&
