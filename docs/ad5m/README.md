@@ -190,11 +190,11 @@ it starts first (`S60ad5m-boards`, before Klipper):
 
 ## Not done
 
-Not tried on a printer: the first install from a USB stick, removing Kiln
-(both only in a virtual machine), an update from the web page, a nozzle over
-220 C or a bed over 55 C in a print, Wi-Fi, and the accelerometer. Not at
-all: an AD5M Pro (the installer refuses it), a printer without zMod, and
-Kiln's own kernel and board firmware.
+Not tried on a printer: the first install from a USB stick and removing Kiln
+with one (both only in a virtual machine), `remove --all`, an update from the
+web page, a nozzle over 220 C or a bed over 55 C in a print, Wi-Fi, and the
+accelerometer. Not at all: an AD5M Pro (the installer refuses it), a printer
+without zMod, and Kiln's own kernel and board firmware.
 
 ## Tests
 
