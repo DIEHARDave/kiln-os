@@ -1,0 +1,17 @@
+# Platform Rockchip RK3562: what every image for an RK3562 printer has (the
+# Snapmaker U1). Only what follows from the chip: the CPU, the toolchain and
+# kernel headers, the host tools an RK3562 boot needs. The kernel (version,
+# config, device tree) is the device's (board/<device>/).
+
+# 4x Cortex-A53 (ARMv8-A) with CRC and crypto, as the RK3328
+BR2_aarch64=y
+BR2_cortex_a53=y
+BR2_TARGET_OPTIMIZATION="-mcpu=cortex-a53+crc+crypto"
+
+# Toolchain: glibc, GCC 14, headers of Rockchip's 6.1 kernel
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_6_1=y
+BR2_GCC_VERSION_14_X=y
+
+# mkimage: the boot partition's FIT
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y

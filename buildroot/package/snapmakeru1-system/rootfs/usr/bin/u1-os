@@ -1,0 +1,109 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# u1-os: which of the Kiln OS systems on the Snapmaker U1 starts
+# (/usr/lib/kiln/u1-boot.sh; the boot picker reads it at the next start).
+#
+#   u1-os show       RUNNING= (1, 2, r: the recovery), ORDER=, STARTS=,
+#                    CONFIRMED=, TRIAL=, NODATA=
+#   u1-os confirm    the running system works
+#   u1-os failed     it doesn't, and it was on trial: the next one starts.
+#                    Not the first of the order (the recovery stepped in for
+#                    it, or another one was chosen): the order stays. False
+#                    when there is nothing to go back to here (u1-slot failed
+#                    then gives the printer to the other slot)
+#   u1-os use WHAT   start 1, 2 or r next, on trial; the running system stays
+#                    the one to go back to
+#   u1-os kernel ID  the boot partition is about to be written, with a header
+#                    of this BOOTID (then: u1-slot trial)
+#   u1-os data       the data partition, while it isn't mounted: checked
+#                    read-only (e2fsck -n). When it is fine, the recovery uses
+#                    it again from its next start
+#   u1-os repair --yes  the same after e2fsck -fy, which repairs it: it may
+#                    move damaged files to lost+found, also those of
+#                    Snapmaker's system, which shares the partition
+# The boot picker leaves the data partition alone when it can't be used, and
+# the recovery doesn't try it again (NODATA 3 or more): /data is in RAM then.
+# KILN_RUNNING replaces what is running, KILN_RUN /run (tests).
+# shellcheck source=../lib/kiln/u1-boot.sh
+. "${KILN_BOOT_LIB:-/usr/lib/kiln/u1-boot.sh}"
+OS=${KILN_OS_DIR:-/userdata/kiln/os}
+
+die() { echo "u1-os: $*" >&2; exit 1; }
+# the file behind the root's loop device, or the partition
+running() {
+	local d f
+	[ -z "${KILN_RUNNING:-}" ] || { echo "$KILN_RUNNING"; return; }
+	d=$(mountpoint -d /)
+	f=$(cat "/sys/dev/block/$d/loop/backing_file" 2>/dev/null)
+	case $f in
+	*/1.img) echo 1 ;;
+	*/2.img) echo 2 ;;
+	*) echo r ;;
+	esac
+}
+
+u1_boot_init || die "no slot or no misc partition"
+run=$(running)
+state_read || { order=r starts=0 confirmed=0 trial=0 nodata=0; bootid=$(boot_id); }
+first=${order%"${order#?}"}
+
+case ${1:-} in
+show)
+	printf 'RUNNING=%s\nORDER=%s\nSTARTS=%s\nCONFIRMED=%s\nTRIAL=%s\nNODATA=%s\n' \
+		"$run" "$order" "$starts" "$confirmed" "$trial" "$nodata"
+	;;
+confirm)
+	# not the first one: the recovery stepped in, or another one was chosen
+	# already and waits for the restart. That one stays on trial.
+	[ "$run" != "$first" ] || confirmed=1
+	starts=0 trial=0 bootid=$(boot_id)
+	state_write || die "the state did not read back as written"
+	;;
+data|repair)
+	! mountpoint -q /userdata || die "the data partition is mounted: it is in use, not checked"
+	dev=$(part userdata) || die "no userdata partition"
+	if [ "$1" = repair ]; then
+		[ "${2:-}" = --yes ] || die "e2fsck -fy may move damaged files to lost+found, also Snapmaker's: u1-os repair --yes"
+		e2fsck -fy "$dev"
+		[ $? -lt 4 ] || die "e2fsck could not repair everything"
+	fi
+	mkdir -p "${KILN_RUN:-/run}/kiln/data-check"
+	KILN_FSCK_LOG=/dev/stdout data_check "$dev" "${KILN_RUN:-/run}/kiln/data-check" ||
+		die "$dev has errors, or doesn't mount: nothing changed (u1-os repair)"
+	# shellcheck disable=SC2034 # state_write writes it
+	nodata=0
+	state_write || die "the state did not read back as written"
+	echo "u1-os: the data partition is fine: the next start uses it"
+	;;
+failed)
+	if [ "$run" != "$first" ]; then
+		echo "u1-os: $run is not what was to start: the order stays ($order)"
+		exit 0
+	fi
+	[ "$confirmed" = 0 ] && [ "$first" != r ] || exit 1
+	drop
+	state_write || die "the state did not read back as written"
+	echo "u1-os: $run doesn't work: $order starts next"
+	;;
+use)
+	case ${2:-} in
+	r) order=r ;;
+	1|2)
+		[ -f "$OS/$2.img" ] || die "no $OS/$2.img"
+		case $run in r|"$2") order=${2}r ;; *) order=$2${run}r ;; esac ;;
+	*) die "use 1, 2 or r" ;;
+	esac
+	starts=0 confirmed=0
+	state_write || die "the state did not read back as written"
+	echo "u1-os: $2 starts next (order $order)"
+	;;
+kernel)
+	case ${2:-} in ''|*[!0-9a-f]*) die "kernel ID" ;; esac
+	# shellcheck disable=SC2034 # state_write writes it
+	bootid=$(boot_id)/$2 trial=1
+	state_write || die "the state did not read back as written"
+	;;
+*)
+	sed -n '3,/^\. /{/^\. /d;s/^# \{0,1\}//;p;}' "$0"
+	exit 2 ;;
+esac

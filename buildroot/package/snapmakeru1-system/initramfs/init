@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the boot picker, /init of the initramfs in Kiln OS's kernel.
+# It starts one of Kiln OS's systems (lib/kiln/u1-boot.sh: 1, 2 or the
+# recovery in the slot's system partition), counts the start until S99kiln-slot
+# says it got through, and with none left hands the printer to the other
+# slot, Snapmaker's.
+#
+# The start is counted first (pick), and then the data partition is checked,
+# read-only, and mounted here, because systems 1 and 2 are files on it; the
+# system finds it mounted on /userdata (S04kiln-data). Nothing is repaired by
+# itself: Snapmaker's system shares the partition (u1-os data, u1-os repair).
+# Without it the recovery starts, and a start that crashes or hangs on the way
+# counts like any other.
+# shellcheck disable=SC2154 # slot, order, starts, confirmed: u1-boot.sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+umask 022
+is_mounted() { grep -q " $1 " /proc/mounts 2>/dev/null; }
+mkdir -p /proc /sys /dev /new /userdata
+is_mounted /proc || mount -t proc proc /proc
+is_mounted /sys || mount -t sysfs sysfs /sys
+is_mounted /dev || mount -t devtmpfs devtmpfs /dev
+exec < /dev/console > /dev/console 2>&1
+echo 10 > /proc/sys/kernel/panic
+. /usr/lib/kiln/u1-boot.sh
+
+say() { echo "kiln-boot: $*"; }
+restart() { sync; sleep 1; reboot -f; sleep 60; }
+
+usable() {	# WHAT: mounted on /new, or false
+	local f=$OS/$1.img
+	case $1 in
+	r)	mount -t squashfs -o ro "$SYSTEM" /new || return 1 ;;
+	*)	[ -f "$f" ] || { say "no $f"; return 1; }
+		# on trial: the whole file, as it was installed
+		if [ "$confirmed" = 0 ] &&
+		   [ "$(sha256sum < "$f" | cut -d' ' -f1)" != "$(cat "$OS/$1.sha256" 2>/dev/null)" ]; then
+			say "$f is damaged"
+			return 1
+		fi
+		mount -t squashfs -o ro,loop "$f" /new || return 1 ;;
+	esac
+	[ -x /new/sbin/init ] || [ -L /new/sbin/init ] && [ -d /new/userdata ] && return 0
+	say "$1 is no Kiln OS system"
+	umount /new
+	return 1
+}
+
+# the eMMC takes a moment
+n=0
+until u1_boot_init && SYSTEM=$(part "system$slot") && DATA=$(part userdata); do
+	n=$((n + 1))
+	if [ $n = 100 ]; then
+		say "no eMMC partitions: restarting"
+		restart
+	fi
+	sleep 0.1
+done
+
+OS=/userdata/kiln/os
+
+# data_up: the data partition on /userdata (data_try calls it)
+data_up() {
+	data_check "$DATA" /userdata && mount -t ext4 -o noatime "$DATA" /userdata && return 0
+	say "the data partition can't be used now (u1-os data)"
+	return 1
+}
+
+pick
+if [ "$what" = other ]; then
+	if avb_other; then
+		say "no Kiln OS system starts: the other slot's turn"
+		umount /userdata 2>/dev/null
+		restart
+	fi
+	say "the other slot never worked: trying the recovery again"
+	starts=1 what=r
+	state_write
+	[ -n "$data" ] || [ "$nodata" -ge "$TRIES_DATA" ] || data_try || :
+	usable r || restart
+fi
+say "starting $what (order $order, start $starts, confirmed $confirmed)"
+
+# the kernel is in the boot partition: a system made for another one gets
+# this one's modules
+v=$(uname -r)
+if [ ! -d "/new/lib/modules/$v" ] && [ -d "/lib/modules/$v" ]; then
+	mkdir /modules && mount -t tmpfs -o mode=0755 tmpfs /modules &&
+		cp -R "/lib/modules/$v" /modules/ && mount -o remount,ro /modules &&
+		mount -o move /modules /new/lib/modules && say "modules for $v from the boot partition"
+fi
+! is_mounted /userdata || mount -o move /userdata /new/userdata
+umount /sys
+umount /proc
+mount -o move /dev /new/dev
+exec switch_root -c /dev/console /new /sbin/init
