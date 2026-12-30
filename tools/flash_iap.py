@@ -440,14 +440,22 @@ def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
         # After EOT the bootloader waits for 'A' to start the application
         # (on hardware, without it the eboard stays in the bootloader until a
         # power cycle). Verified on the printer 2026-11-02.
+        # The Adventurer 5M's says "Ready." again after EOT and may miss an 'A'
+        # sent meanwhile, so what comes before the ACK is skipped and 'A' is
+        # repeated. Seen on the printer 2026-12-30.
         ser.flush()
-        ser.write(CMD_START)
-        resp = ser.read_exact(1, timeout_s=3.0)
-        if resp == CMD_ACK:
-            print("Application started.")
-            return True
+        heard = b""
+        for _ in range(5):
+            ser.write(CMD_START)
+            end = time.monotonic() + 1.0
+            while time.monotonic() < end:
+                resp = ser.read_exact(1, timeout_s=0.2)
+                if resp == CMD_ACK:
+                    print("Application started.")
+                    return True
+                heard += resp
 
-        print(f"Warning: start response was {resp!r} (expected ACK); power-cycle the board.")
+        print(f"Warning: start response was {heard!r} (expected ACK); power-cycle the board.")
         return False
 
     finally:

@@ -206,6 +206,7 @@ class Head(Board):
     deaf = False        # nothing brings the boot loader
     resets = 0
     cut = 0             # stops taking blocks after this many
+    lost = 0            # start commands it still misses after a write
 
     def power_on(self):
         self.mode, self.next, self.partial = "loader", 0, None
@@ -213,7 +214,7 @@ class Head(Board):
     def tick(self):
         if self.mode == "loader" and self.partial is None and \
                 time.monotonic() > self.next:
-            os.write(self.fd, b"Ready\r\n")
+            os.write(self.fd, b"Ready.\r\n")
             self.next = time.monotonic() + .3
 
     def got(self, data):
@@ -227,6 +228,9 @@ class Head(Board):
         if self.mode != "loader":
             return b""
         if self.partial is None:
+            if data[:1] == b"A" and self.lost:
+                self.lost -= 1
+                return b""
             if data[:1] == b"A":
                 self.start_app()
                 return b"\x06"
@@ -250,7 +254,10 @@ class Head(Board):
             elif self.partial[:1] == b"\x04":
                 self.partial = self.partial[1:]
                 self.flash = self.new
-                out += b"\x06"
+                # as the real one does: "Ready." again, and a start command
+                # sent meanwhile is lost
+                self.partial, self.next, self.lost = None, 0, 1
+                return out + b"\x06Ready.\r\n"
             elif self.partial[:1] == b"A":
                 self.start_app()
                 return out + b"\x06"

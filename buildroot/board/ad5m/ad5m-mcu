@@ -289,6 +289,8 @@ def eboard(want):
         if waits and not eboard_start():
             say("toolhead board: its boot loader doesn't start it")
         d = identify(EBOARD, 3)
+        if broken and version_of(d) == want:
+            set_record("eboard", want)
         if not needs("eboard", version_of(d), want):
             if d is None:
                 say("toolhead board: no answer")
