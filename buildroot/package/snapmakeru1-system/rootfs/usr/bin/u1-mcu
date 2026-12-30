@@ -30,7 +30,9 @@ Snapmaker's on the chip this config is for, or one whose flash didn't finish
 Snapmaker hasn't published) has other pins: a heater's could be where this
 config has a fan. So with another one, another USB id, or nothing on USB,
 sync switches it off and writes MAIN_OFF, with which lava_io keeps it off:
-Klipper then finds no main board.
+Klipper then finds no main board. The same after a flash of it that failed,
+unless a firmware known here still answers. A flash that didn't finish is no
+reason to write to another board that answers in its place.
 
 No flash without PENDING written: not with /data in RAM (S04kiln-data), nor
 when it can't be written.
@@ -48,6 +50,7 @@ SYS = os.environ.get('KILN_USB_SYS', '/sys/bus/usb/devices')
 # main board is on the other host (EHCI, fed00000.usb), at its hub's port 4.
 # The bus numbers come from the order the hosts start in, so not by those.
 HEADS_HOST = '/fe500000.usb/'
+MAIN_PORT = r'\d+-1\.4'
 FW = os.environ.get('KILN_U1_FW', '/usr/share/kiln/mcu/snapmakeru1')
 DATA = os.environ.get('KILN_U1_DATA', '/data/ad5x')
 PENDING = os.path.join(DATA, 'board-firmware.pending')
@@ -122,10 +125,12 @@ def product(board):
 
 
 def other_main():
-    """the product string of a main board Kiln OS has no config for, or ''"""
+    """what a main board Kiln OS has no config for says it is, or ''. Only a
+    device at the main board's own port: others on its host are no answer"""
     for path, i, text in usb():
-        if i[0] == '1d50' and at('main', path) and text and split(text)[0] != BOARDS['main'][4]:
-            return text
+        if i != DFU and not heads_hub(path) and re.fullmatch(MAIN_PORT, path) and \
+                (i != BOARDS['main'][3] or split(text)[0] != BOARDS['main'][4]):
+            return '%s (USB %s:%s)' % ((text or 'no name',) + i)
     return ''
 
 
@@ -240,6 +245,16 @@ def klipper_runs():
     return False
 
 
+def main_off(text, why='not a main board Kiln OS knows'):
+    say('main: %s: %s. It stays off' % (text, why))
+    try:
+        os.makedirs(os.path.dirname(MAIN_OFF), exist_ok=True)
+        with open(MAIN_OFF, 'w', encoding='utf-8') as f:
+            f.write(text + '\n')
+    finally:
+        lava_io('MAIN_MCU_POWER=0')
+
+
 def flash(boards, version):
     """those that failed"""
     left = [b for b in BOARDS if b in set(boards) | set(pending())]
@@ -270,6 +285,12 @@ def flash(boards, version):
                 break
         else:
             failed.append(b)
+    if 'main' in failed and split(product('main'))[0] != BOARDS['main'][4]:
+        other = other_main()
+        if other:
+            main_off(other)
+        else:
+            main_off('its flash failed', 'the next start tries again')
     return failed
 
 
@@ -283,23 +304,14 @@ def show(fits):
     return good
 
 
-def main_off(text):
-    say('main: %s: not a main board Kiln OS knows. It stays off' % text)
-    try:
-        os.makedirs(os.path.dirname(MAIN_OFF), exist_ok=True)
-        with open(MAIN_OFF, 'w', encoding='utf-8') as f:
-            f.write(text + '\n')
-    finally:
-        lava_io('MAIN_MCU_POWER=0')
-
-
 def sync(version, fits):
     # its firmware may take a moment to show up on USB after power-up
     until(10, lambda: product('main') or other_main())
     todo = pending()
-    what = state('main', fits)[0]
-    if what == 'unknown' or (what == 'missing' and 'main' not in todo):
-        main_off(other_main() or product('main') or 'nothing on USB')
+    what, other = state('main', fits)[0], other_main()
+    if what == 'unknown' or (what == 'missing' and
+                             (other or 'main' not in todo or os.path.exists(DISABLED))):
+        main_off(other or product('main') or 'nothing on USB')
         return False
     if os.path.exists(DISABLED):
         say('off (%s)' % DISABLED)

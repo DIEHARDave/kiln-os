@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,7 +62,9 @@ class Boards:
         fw = s['fw'][board]
         if s['pins'].get(supply, 1) == 0 or board in s['unplugged']:
             self.usb(board, None, '')
-        elif s['pins'].get(boot, 1) == 0:
+        elif board == 'main' and s.get('other_main'):
+            self.usb(board, ('28e9', '0189'), 'gd32h757zg-' + OLD)
+        elif s['pins'].get(boot, 1) == 0 and not s.get('no_loader'):
             self.usb(board, ('2e3c', 'df11'), 'AT32 Bootloader DFU')
         elif fw is None:                # a flash cut short
             self.usb(board, None, '')
@@ -245,6 +248,67 @@ class Test(unittest.TestCase):
         self.powerup()
         rc, out = self.run_tool('sync')
         self.assertEqual((rc, self.flashed()), (0, ['main', 'main']), out)
+
+    def test_other_main_board_after_a_cut(self):
+        """main is in PENDING, but another board answers at its place: it is
+        not written to, and it stays off"""
+        for ids, text in ((('28e9', '0189'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), 'mcu'),
+                          (('1d50', '606f'), 'gd32h757zg-' + OLD), (('1d50', '6eee'), '')):
+            self.start()
+            with open(self.d + '/data/board-firmware.pending', 'w') as f:
+                f.write('main\n')
+            self.b.usb('main', ids, text)
+            rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+            self.assertEqual((rc, self.flashed()), (1, []), out)
+            self.assertIn('stays off', out)
+            os.unlink(self.d + '/run/main-board-off')
+
+    def test_main_board_flash_fails(self):
+        """the main board stays on after a failed flash only with a firmware
+        known here; the note stays, and the next start tries again"""
+        off = self.d + '/run/main-board-off'
+        self.start(main=OLD, head1=OLD)
+        self.set(bad={'main': 3})
+        rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+        self.assertEqual((rc, self.flashed()), (1, ['main'] * 3 + ['head1']), out)
+        self.assertTrue(os.path.exists(off))
+        os.unlink(off)
+        self.powerup()
+        self.assertEqual((self.run_tool('sync')[0], self.flashed()[4:]), (0, ['main']))
+        self.assertFalse(os.path.exists(off))
+        # swapped for another one while its loader is asked for
+        self.start(main=OLD)
+        self.set(other_main=True)
+        rc, out = self.run_tool('sync', off=['MAIN_MCU_POWER'])
+        self.assertEqual((rc, self.flashed()), (1, []), out)
+        with open(off) as f:
+            self.assertIn('gd32h757', f.read())
+        os.unlink(off)
+        # the old firmware is still on it: Snapmaker's, known, so it stays on
+        self.start(main=OLD)
+        self.set(no_loader=True)
+        rc, out = self.run_tool('sync')
+        self.assertEqual((rc, self.flashed(), os.path.exists(off)), (1, [], False), out)
+
+    def test_main_board_comes_up_late(self):
+        """another device on its host doesn't end the wait for it"""
+        self.start()
+        self.b.usb('main', None, '')
+        self.other_device('3-1.3', '1d50', '614e', 'somebody-else')
+        late = threading.Timer(0.35, lambda: self.b.usb('main', ('1d50', '606f'),
+                                                        'stm32f103xe-' + KILN))
+        late.start()
+        rc, out = self.run_tool('sync')
+        late.join()
+        self.assertEqual((rc, self.flashed()), (0, []), out)
+
+    def other_device(self, path, vendor, product, text):
+        p = os.path.join(self.d, 'devices', HOSTS[path[0]], path)
+        os.makedirs(p)
+        os.symlink(p, os.path.join(self.d, 'usb', path))
+        for n, v in (('idVendor', vendor), ('idProduct', product), ('product', text)):
+            with open(os.path.join(p, n), 'w') as f:
+                f.write(v + '\n')
 
     def test_no_note_no_flash(self):
         """/data in RAM, or the note can't be written: nothing is flashed"""
