@@ -11,6 +11,10 @@
 # - S39ad5m-mac: Ethernet's address, as Flashforge's system has it.
 # - S60ad5m-boards: gets both boards ready for Klipper.
 # - kiln-boot: what the printer starts next, Kiln or Flashforge's system.
+#   kiln-update: the two systems on the data partition, and os-update, the
+#   name under which the root agent runs it.
+#   kiln-start: the program that starts Kiln from the data partition; it
+#   goes to /kiln/start there. S99kiln-boot: reports a good start.
 # - The "runtime" camera feature (device.toml).
 # - Moonraker: no file observer, Flashforge's kernel has no inotify.
 set -e
@@ -22,10 +26,16 @@ mkdir -p "$TARGET/usr/lib/kiln/device"
 : > "$TARGET/usr/lib/kiln/device/own-boot-layer"
 : > "$TARGET/usr/lib/kiln/device/klipper-on"
 install -D -m 0755 "$BOARD/S04ad5m-memory" "$TARGET/etc/init.d/S04ad5m-memory"
+install -D -m 0755 "$BOARD/kiln-boot" "$TARGET/usr/sbin/kiln-boot"
+install -D -m 0755 "$BOARD/kiln-update" "$TARGET/usr/sbin/kiln-update"
+ln -sf /usr/sbin/kiln-update "$TARGET/usr/lib/kiln/device/os-update"
 install -D -m 0755 "$BOARD/S39ad5m-mac" "$TARGET/etc/init.d/S39ad5m-mac"
 install -D -m 0755 "$BOARD/S60ad5m-boards" "$TARGET/etc/init.d/S60ad5m-boards"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/../tools/boot_eboard.py" \
 	"$TARGET/usr/bin/boot_eboard"
+install -D -m 0755 "$BOARD/S99kiln-boot" "$TARGET/etc/init.d/S99kiln-boot"
+"$HOST_DIR/bin/arm-linux-gcc" -std=gnu11 -Os -Wall -Wextra -Werror -static -s \
+	-o "$TARGET/usr/lib/kiln/device/kiln-start" "$BOARD/kiln-start.c"
 install -D -m 0755 "$BOARD/probe-features/probe-features" \
 	"$TARGET/usr/lib/kiln/device/probe-features"
 install -D -m 0755 "$BOARD/probe-features/S60ad5m-features" \

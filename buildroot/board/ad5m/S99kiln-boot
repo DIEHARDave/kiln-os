@@ -1,0 +1,102 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AD5M, started directly by the boot loader (init=/kiln/start) only: the
+# last start script. It tells kiln-start's guard that the start scripts are
+# through, then "kiln-boot confirm" in the background: Kiln is started again
+# next time only when Klipper, the web page, the screen and the network work
+# now. Until one start was confirmed, a start that isn't restarts the
+# printer, so Flashforge's system comes back by itself (not in a print).
+# The same for the first start of an update: the system before it is next,
+# and for the other system's turn when the usual one doesn't start any more
+# (kiln-start.c): Flashforge's is next then.
+# In /data/kiln: start.log, what happened; last-start/, the system's logs;
+# confirmed, there once a start was.
+umask 022
+D=${KILN_BOOT_DIR:-/data/kiln}
+RUN=${KILN_BOOT_RUN:-/run/kiln-boot}
+CMDLINE=${KILN_BOOT_CMDLINE:-/proc/cmdline}
+MOONRAKER=${KILN_BOOT_MOONRAKER:-http://127.0.0.1:7125}
+
+say() {
+	echo "$(cut -d. -f1 /proc/uptime)s $*" >> "$D/start.log"
+	echo "kiln-boot: $*" 2>/dev/null > /dev/kmsg
+}
+
+logs() {
+	L=$D/last-start
+	mkdir -p "$L"
+	dmesg > "$L/dmesg.txt"
+	cp /var/log/messages "$L/messages.txt"
+	cp /data/ad5x/printer_data/logs/network.log "$L/"
+	tail -c 200000 /data/ad5x/printer_data/logs/klippy.log > "$L/klippy.log"
+	{
+		ip addr
+		ip route
+		grep . /sys/class/net/eth0/carrier /sys/class/net/eth0/operstate \
+			/sys/class/net/eth0/speed
+		ps
+		free
+	} > "$L/state.txt" 2>&1
+} 2>/dev/null
+
+printing() {
+	wget -T 5 -qO- "$MOONRAKER/printer/objects/query?print_stats=state" \
+		2>/dev/null | grep -Eq '"state": *"(printing|paused)"'
+}
+
+case "$1" in
+start)
+	grep -q ' init=/kiln/start' "$CMDLINE" || exit 0
+	mkdir -p "$RUN"
+	: > "$RUN/started"
+	(
+		# written by kiln-start: "a", "a try" for an update's first start,
+		# "b back try" for the other system's turn
+		try=$(grep -s ' try$' "$D/running")
+		if out=$(kiln-boot confirm 2>&1); then
+			: > "$D/confirmed"
+			ok=1
+			keep=$(kiln-update keep 2>&1)
+		else
+			ok=
+		fi
+		say "${out#kiln-boot: }"
+		[ -z "${keep:-}" ] || say "${keep#kiln-update: }"
+		logs
+		if [ -z "$ok" ] && ! printing &&
+			{ [ -n "$try" ] || [ ! -e "$D/confirmed" ]; }; then
+			next="Flashforge's system"
+			case $try in
+			""|*" back try") ;;
+			*) next="the system before the update" ;;
+			esac
+			say "restarting, $next is next"
+			sync
+			reboot
+			# the guard's watchdog stays on: it helps if this hangs
+			exit 0
+		fi
+		sync
+		: > "$RUN/done"
+	) </dev/null >/dev/null 2>&1 &
+	;;
+stop)	# the first one at shutdown: it can't hang longer than this
+	grep -q ' init=/kiln/start' "$CMDLINE" || exit 0
+	# init ends this too when the other scripts are through. BusyBox's init
+	# doesn't say if it is a restart or power-off: a hung one restarts.
+	# shellcheck disable=SC2016
+	setsid sh -c '
+		sleep "$1"
+		{ echo "$(cut -d. -f1 /proc/uptime)s the shutdown hung"
+		  ps; } > "$2/shutdown-hung.txt" 2>&1
+		sync &
+		sleep 5
+		reboot -nf
+	' sh "${KILN_BOOT_STOP_LIMIT:-90}" "$D" </dev/null >/dev/null 2>&1 &
+	;;
+logs)	# kiln-start's guard, when the start scripts hang
+	logs
+	sync
+	;;
+esac
+exit 0

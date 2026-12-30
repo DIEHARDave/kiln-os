@@ -1,0 +1,262 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""kiln-boot: choose what the Adventurer 5M starts at the next power-on.
+
+usage: kiln-boot status    what the next start is, and the two copies' state
+       kiln-boot arm       start Kiln once, at the next start
+       kiln-boot confirm   arm, but only when this Kiln works: Klipper
+                           ready, Fluidd and the screen running,
+                           and the network has an address
+       kiln-boot stock     start Flashforge's system from now on
+       kiln-boot remove    take Kiln's commands out; what else starts stays
+
+Kiln is started once per arming. The boot loader first saves Flashforge's
+own command and only then starts Kiln, so a Kiln that fails before its first
+program runs is followed by Flashforge's system. That program, kiln-start,
+arms it again for the few starts it allows without a confirmed one.
+
+The boot loader (U-Boot 2018.05) keeps its settings twice, in partitions 2
+and 3: checksum, counter, text. The valid copy with the higher counter
+counts. With no valid copy left it can't start anything, so this only ever
+writes the copy that isn't in use, reads it back, and refuses to touch
+settings it doesn't know. U-Boot saves in the same way.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+import zlib
+
+COPIES = os.environ.get("KILN_BOOT_COPIES",
+                        "/dev/mmcblk0p2:/dev/mmcblk0p3").split(":")
+WEB = os.environ.get("KILN_BOOT_WEB", "http://127.0.0.1")
+MOONRAKER = os.environ.get("KILN_BOOT_MOONRAKER", "http://127.0.0.1:7125")
+WAIT = int(os.environ.get("KILN_BOOT_WAIT", "300"))
+SIZE = 0x20000
+
+STOCK = "run setargs_mmc boot_dsp0 boot_uImage"
+ZMOD = ("setenv bootcmd " + STOCK + ";saveenv;"
+        "run setargs_mmc boot_dsp0 boot_zmod")
+# Flashforge's system is saved as the next one first. The same form as Zmod's:
+# this loader has U-Boot's simple parser, without && or if, and it stops at
+# the first command that fails. It waits at its prompt then, and the next
+# power-on starts Flashforge's system.
+KILN = ("setenv bootcmd " + STOCK + ";saveenv;"
+        "run setargs_kiln boot_dsp0 boot_kiln")
+LOAD = ("part list mmc 0;fatload mmc 0:1 0x43000000 uImage;"
+        "fatload mmc 0:1 0x44864e70 sunxi.dtb;")
+BOOT = "bootm 0x43000000 - 0x44864e70"
+# What Flashforge's settings must hold for these commands to be right
+KNOWN = {
+    "boot_dsp0": "sunxi_flash read 43000000 ${dsp0_partition};"
+                 "bootr 43000000 0 0",
+    "boot_uImage": LOAD + "fdt resize;" + BOOT,
+    "mmc_root": "/dev/mmcblk0p6",
+    "init": "/init",
+}
+ROOT_ARGS = "root=${mmc_root}  init=${init} "
+# Flashforge's kernel and device tree, changed as Zmod does it: the eMMC at
+# a safe speed, and the memory kept for unused parts given to Linux
+VARS = {
+    "boot_kiln":
+        LOAD + "fdt addr 0x44864e70;fdt resize;"
+        "fdt rm /soc@3000000/sdmmc@4020000 mmc-hs200-1_8v;"
+        "fdt rm /soc@3000000/sdmmc@4020000 mmc-ddr-1_8v;"
+        "fdt set /soc@3000000/sdmmc@4020000 max-frequency <0x2faf080>;"
+        "fdt rsvmem delete 3;fdt rsvmem delete 2;fdt rsvmem delete 1;"
+        "fdt rsvmem delete 0;fdt rsvmem add 0x41b00000 0x100000;" + BOOT,
+}
+# No "rootwait": it waits forever for a disk that doesn't come, and nothing
+# restarts the printer then. Without it the kernel gives up and restarts.
+KILN_ARGS = ("root=/dev/mmcblk0p7 rootdelay=3 rw init=/kiln/start panic=10 ")
+
+
+class Refused(Exception):
+    pass
+
+
+def parse(data):
+    """A copy's counter and settings; None when it isn't valid"""
+    if len(data) != SIZE or \
+            zlib.crc32(data[5:]) != int.from_bytes(data[:4], "little"):
+        return None
+    end = data.find(b"\0\0", 5)
+    if end < 0:
+        return None
+    env = {}
+    for line in data[5:end].split(b"\0"):
+        key, eq, value = line.decode("latin-1").partition("=")
+        if not eq:
+            return None
+        env[key] = value
+    return data[4], env
+
+
+def read(path):
+    with open(path, "rb") as f:
+        # not from Linux's cache: what is on the chip
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        return f.read(SIZE)
+
+
+def load():
+    """(index of the copy in use, its counter, its settings, both copies)"""
+    copies = [parse(read(p)) for p in COPIES]
+    a, b = copies
+    if not a and not b:
+        raise Refused("neither copy of the boot settings is valid. Do not "
+                      "switch the printer off: restore them first")
+    if a and b:
+        if {a[0], b[0]} == {0, 255}:
+            use = 0 if a[0] == 0 else 1
+        else:
+            use = 1 if b[0] > a[0] else 0
+    else:
+        use = 0 if a else 1
+    return use, copies[use][0], copies[use][1], copies
+
+
+def save(env, use, counter):
+    text = b"".join(("%s=%s" % kv).encode("latin-1") + b"\0"
+                    for kv in sorted(env.items())) + b"\0"
+    if len(text) > SIZE - 5:
+        raise Refused("the settings don't fit")
+    body = text.ljust(SIZE - 5, b"\0")
+    data = (zlib.crc32(body).to_bytes(4, "little") +
+            bytes([(counter + 1) % 256]) + body)
+    other = COPIES[1 - use]
+    fd = os.open(other, os.O_WRONLY)
+    try:
+        done = 0
+        while done < SIZE:
+            done += os.write(fd, data[done:])
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    if read(other) != data:
+        raise Refused("%s reads back different: the old settings still "
+                      "count" % other)
+    now = load()
+    if now[0] == use or now[2] != env:
+        raise Refused("the new settings don't count, the old ones do")
+
+
+def next_start(env):
+    cmd = env.get("bootcmd")
+    if cmd == KILN:
+        ours = all(env.get(k) == v for k, v in kiln_vars(env).items())
+        return "kiln" if ours else "kiln, by an older kiln-boot"
+    return {STOCK: "stock", ZMOD: "zmod"}.get(cmd, "unknown")
+
+
+def kiln_vars(env):
+    args = env.get("setargs_mmc", "")
+    if args.count(ROOT_ARGS) != 1:
+        raise Refused("setargs_mmc isn't Flashforge's")
+    return dict(VARS, setargs_kiln=args.replace(ROOT_ARGS, KILN_ARGS))
+
+
+def check_known(env):
+    for key, value in KNOWN.items():
+        if env.get(key) != value:
+            raise Refused("%s isn't what this printer's firmware has: %s" %
+                          (key, env.get(key)))
+    kiln_vars(env)          # setargs_mmc too
+    if next_start(env) == "unknown":
+        raise Refused("unknown bootcmd: %s" % env.get("bootcmd"))
+
+
+def arm():
+    use, counter, env, _ = load()
+    check_known(env)
+    new = dict(env, bootcmd=KILN, **kiln_vars(env))
+    if new == env:
+        print("kiln-boot: Kiln is already the next start")
+        return
+    save(new, use, counter)
+    print("kiln-boot: the next start is Kiln, once")
+
+
+def stock(remove=False):
+    use, counter, env, _ = load()
+    # Flashforge's command works only with its own settings in place
+    check_known(env)
+    new = dict(env, bootcmd=STOCK)
+    if remove:
+        if env["bootcmd"] == ZMOD:      # Kiln isn't next: leave Zmod's
+            new["bootcmd"] = ZMOD
+        for key in kiln_vars(env):
+            new.pop(key, None)
+    if new != env:
+        save(new, use, counter)
+    print("kiln-boot: Flashforge's system from the next start on")
+
+
+def get(url):
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return r.read()
+
+
+def problem():
+    """What doesn't work yet; None when everything does"""
+    try:
+        info = json.loads(get(MOONRAKER + "/printer/info"))["result"]
+        if info["state"] != "ready":
+            return "Klipper is " + info["state"]
+    except Exception as e:
+        return "Moonraker doesn't answer (%s)" % e
+    try:
+        get(WEB + "/")
+    except Exception as e:
+        return "the web page doesn't answer (%s)" % e
+    if subprocess.run(["pidof", "helix-screen"],
+                      stdout=subprocess.DEVNULL, check=False).returncode:
+        return "HelixScreen isn't running"
+    # Without a network nobody can reach a Kiln that then starts every time
+    r = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                       capture_output=True, text=True, check=False)
+    if "inet " not in r.stdout:
+        return "the network has no address"
+    return None
+
+
+def confirm():
+    end = time.monotonic() + WAIT
+    good = 0
+    while good < 3:         # three times in a row, not a lucky moment
+        why = problem()
+        good = 0 if why else good + 1
+        if time.monotonic() > end:
+            # kiln-start may have made Kiln the next one already
+            kiln = next_start(load()[2]).startswith("kiln")
+            raise Refused("not confirmed: %s. The next start is %s" % (
+                why or "too late",
+                "Kiln once more" if kiln else "Flashforge's system"))
+        time.sleep(2)
+    arm()
+
+
+def status():
+    use, _, env, copies = load()
+    print("next start: %s" % next_start(env))
+    for i, path in enumerate(COPIES):
+        c = copies[i]
+        print("%s: %s%s" % (path, "counter %d" % c[0] if c else "NOT VALID",
+                            ", in use" if i == use else ""))
+
+
+def main():
+    commands = {"status": status, "arm": arm, "confirm": confirm,
+                "stock": stock, "remove": lambda: stock(remove=True)}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    try:
+        commands[sys.argv[1]]()
+    except (Refused, OSError) as e:
+        sys.exit("kiln-boot: %s" % e)
+
+
+if __name__ == "__main__":
+    main()

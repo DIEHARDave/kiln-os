@@ -1,0 +1,423 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""kiln-update: Kiln's system folders on the Adventurer 5M's data partition.
+
+usage: kiln-update status
+       kiln-update install FILE SHA256   an update, on a running Kiln
+       kiln-update verify                read the running system's files again
+       kiln-update place DIR             (the installer) DIR/root and
+                                         DIR/manifest.json become a system
+       kiln-update same MANIFEST         (the installer) exit 0 when the
+                                         system to start is that one, whole
+       kiln-update keep                  (S99kiln-boot) this start worked
+
+In /data/kiln:
+  a, b        one system each, with a.json and b.json, their files' list.
+              "root", without a list: a system from before there were two
+  slot        the system to start: the last one that worked
+  try         a system to try once, after an update (kiln-start.c)
+  running     what was started: its name, and "try" for a first try, "back
+              try" when the system in slot didn't start any more
+  starts      starts since the last confirmed one (kiln-start.c)
+  bad         a system that didn't work: not started by itself
+  start       the program that starts them (kiln-start.c)
+  .new, .old  being written, being deleted: never started
+
+An update goes into the folder that isn't used. It gets its name only when
+every file was read back from the chip and is right, and the next start
+tries it once. "keep" makes it the system to start; until then every other
+start is the system before it. The other system also gets its turn, once,
+when the one in slot doesn't start any more.
+"""
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+
+BASE = os.environ.get("KILN_DIR", "/data/kiln")
+CMDLINE = os.environ.get("KILN_BOOT_CMDLINE", "/proc/cmdline")
+MOUNTS = os.environ.get("KILN_MOUNTS", "/proc/mounts")
+DONE = os.environ.get("KILN_BOOT_RUN", "/run/kiln-boot") + "/done"
+KILN_BOOT = os.environ.get("KILN_BOOT", "/usr/sbin/kiln-boot")
+START = "usr/lib/kiln/device/kiln-start"
+DEVICE = "ad5m"
+FORMAT = 1
+NAMES = ("root", "a", "b")
+# os-update, a link to this, is what the root agent runs (docs/devices.md)
+NAME = os.path.basename(sys.argv[0])
+SPARE = 200 << 20           # what stays free on the data partition
+
+
+class Refused(Exception):
+    """Not now, or not this file: nothing was changed"""
+
+
+class Failed(Exception):
+    pass
+
+
+def path(*names):
+    return os.path.join(BASE, *names)
+
+
+def sync_dir(name):
+    fd = os.open(name, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def get(name):
+    """A state file's words"""
+    try:
+        with open(path(name), encoding="ascii") as f:
+            return f.read(100).split()
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def put(name, data, mode=0o644):
+    """All of the file or nothing, also when the power goes"""
+    new = path(name + ".new")
+    with open(new, "wb") as f:
+        f.write(data)
+        os.fchmod(f.fileno(), mode)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(new, path(name))
+    sync_dir(BASE)
+
+
+def drop(name):
+    try:
+        os.unlink(path(name))
+    except FileNotFoundError:
+        return
+    sync_dir(BASE)
+
+
+def good():
+    """The system that starts when nothing is tried, None without one"""
+    name = (get("slot") or ["root"])[0]
+    if name in NAMES and os.path.isdir(path(name)):
+        return name
+    return None
+
+
+def running():
+    """(name, is it an update not kept yet) of the system that runs"""
+    try:
+        with open(CMDLINE, encoding="latin-1") as f:
+            if " init=/kiln/start" not in f.read():
+                return None, False
+    except OSError:
+        return None, False
+    words = get("running") or ["root"]
+    # kiln-start's note stays the whole session, "keep" makes it the slot
+    return words[0], "try" in words[1:] and get("slot") != words[:1]
+
+
+def delete(name):
+    """A folder of ours. Out of the way first: a half one has no name"""
+    top = path(name)
+    if not os.path.lexists(top):
+        return
+    with open(MOUNTS, encoding="latin-1") as f:
+        for line in f:
+            if (line.split()[1] + "/").startswith(top + "/"):
+                raise Failed("%s is in use: %s" % (top, line.split()[1]))
+    old = path(".old")
+    if name != ".old":
+        delete(".old")
+        os.rename(top, old)
+        sync_dir(BASE)
+    shutil.rmtree(old)
+    if name in NAMES:
+        drop(name + ".json")
+
+
+def digest(name):
+    h = hashlib.sha256()
+    with open(name, "rb") as f:
+        # from the chip, not from Linux's cache
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        while True:
+            block = f.read(1 << 16)
+            if not block:
+                return h.hexdigest()
+            h.update(block)
+
+
+def differences(top, files):
+    """What isn't as the list says; /dev is the printer's"""
+    bad = []
+    left = dict(files)
+    seen = {}
+    for folder, dirs, names in os.walk(top):
+        if folder == top and "dev" in dirs:
+            dirs.remove("dev")
+        for n in dirs + names:
+            full = os.path.join(folder, n)
+            rel = os.path.relpath(full, top)
+            want = left.pop(rel, None)
+            if want is None:
+                bad.append("%s: not in the list" % rel)
+                continue
+            st = os.lstat(full)
+            if stat.S_ISLNK(st.st_mode):
+                have = ["l", 0, 0, 0, os.readlink(full)]
+            elif stat.S_ISDIR(st.st_mode):
+                have = ["d", stat.S_IMODE(st.st_mode), st.st_uid,
+                        st.st_gid, ""]
+            elif stat.S_ISREG(st.st_mode):
+                if st.st_ino not in seen:       # hard links once
+                    seen[st.st_ino] = digest(full)
+                have = ["f", stat.S_IMODE(st.st_mode), st.st_uid,
+                        st.st_gid, seen[st.st_ino]]
+            else:
+                have = ["?"]
+            if have != want:
+                bad.append("%s: %s" % (rel, "damaged" if have[:4] == want[:4]
+                                       else "type, mode or owner"))
+    return bad + ["%s: missing" % rel for rel in left]
+
+
+def manifest(name):
+    try:
+        with open(name, encoding="utf-8") as f:
+            m = json.load(f)
+        ok = m["format"] == FORMAT and START in m["files"]
+        device, _ = m["device"], (m["version"], m["id"], int(m["size"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Refused("this is not a Kiln OS system for the Adventurer 5M, "
+                      "or it needs a newer installer") from None
+    if device != DEVICE:
+        raise Refused("this is Kiln OS for %s, not for the Adventurer 5M" %
+                      device)
+    if not ok:
+        raise Refused("this update has a form this Kiln doesn't know")
+    return m
+
+
+def new_start(top):
+    """The program that starts the systems, from a system"""
+    with open(os.path.join(top, START), "rb") as f:
+        data = f.read()
+    if not data.startswith(b"\x7fELF"):
+        raise Failed("%s isn't a program" % START)
+    try:
+        with open(path("start"), "rb") as f:
+            if f.read() == data:
+                return
+    except FileNotFoundError:
+        pass
+    put("start", data, 0o755)
+
+
+def room(m):
+    v = os.statvfs(BASE)
+    need = m["size"] + SPARE
+    if v.f_bavail * v.f_frsize < need:
+        raise Refused("not enough room on the printer: %d MB free, "
+                      "%d MB needed" % (v.f_bavail * v.f_frsize >> 20,
+                                        need >> 20))
+
+
+def place(new):
+    """The checked folder NEW becomes a system"""
+    delete(".old")
+    m = manifest(os.path.join(new, "manifest.json"))
+    top = os.path.join(new, "root")
+    os.sync()
+    bad = differences(top, m["files"])
+    if bad:
+        raise Failed("%d files are not right: %s" %
+                     (len(bad), "; ".join(bad[:5])))
+    now, _ = running()
+    keep = good()
+    if keep and not now and not os.path.exists(path("confirmed")):
+        keep = None         # never worked: nothing to go back to
+    target = "b" if "a" in (keep, now) else "a"
+    drop("try")
+    for name in NAMES:
+        if name not in (keep, now):
+            delete(name)
+    delete("failed-update")
+    for name in ("tried", "bad", "starts"):
+        drop(name)
+    with open(os.path.join(new, "manifest.json"), "rb") as f:
+        put(target + ".json", f.read())
+    os.rename(top, path(target))
+    sync_dir(BASE)
+    if not now:
+        # From Flashforge's system. The one on the printer may be older
+        # than "try"; a running Kiln leaves it to keep().
+        new_start(path(target))
+    if keep:
+        put("try", target.encode() + b"\n")
+    else:
+        put("slot", target.encode() + b"\n")
+        drop("confirmed")
+    print("%s: Kiln OS %s is in place%s" %
+          (NAME, m["version"],
+           ", to be tried at the next start" if keep else ""))
+
+
+def install(name, want):
+    now, trying = running()
+    if not now:
+        raise Refused("this isn't a Kiln that the printer started itself")
+    if trying or not os.path.exists(DONE):
+        raise Refused("start-up has not finished yet, try again in a few "
+                      "minutes")
+    if get("try"):
+        raise Refused("an update is waiting for a restart already")
+    if os.path.exists(path("starts")):
+        raise Refused("this start had a problem and wasn't confirmed: see "
+                      "/data/kiln/start.log, then kiln-boot confirm and "
+                      "kiln-update keep")
+    r = subprocess.run([KILN_BOOT, "status"], capture_output=True,
+                       text=True, check=False)
+    if "next start: kiln\n" not in r.stdout:
+        # an update would restart into Flashforge's system
+        raise Refused("Kiln isn't the next start: this start had a problem, "
+                      "or kiln-boot was told so. See /data/kiln/start.log, "
+                      "then kiln-boot confirm")
+    if not os.path.isfile(name) or os.path.islink(name):
+        raise Failed("no file %s" % name)
+    if digest(name) != want:
+        raise Failed("sha256 mismatch")
+    delete(".old")          # what can't be deleted shows before the work
+    delete(".new")
+    os.mkdir(path(".new"), 0o755)
+    try:
+        r = subprocess.run(["tar", "-xf", name, "-C", path(".new"),
+                            "manifest.json"], check=False)
+        if r.returncode:
+            raise Refused("this is not a Kiln OS update for the "
+                          "Adventurer 5M")
+        room(manifest(path(".new", "manifest.json")))
+        os.mkdir(path(".new", "root"), 0o755)
+        # one after the other through a pipe: neither /tmp nor the data
+        # partition has to hold the inner file. BusyBox's tar has no -z
+        out = subprocess.Popen(["tar", "-xOf", name, "rootfs.tar.gz"],
+                               stdout=subprocess.PIPE)
+        plain = subprocess.Popen(["gzip", "-dc"], stdin=out.stdout,
+                                 stdout=subprocess.PIPE)
+        out.stdout.close()
+        r = subprocess.run(["tar", "-xpf", "-", "-C", path(".new", "root")],
+                           stdin=plain.stdout, check=False)
+        plain.stdout.close()
+        if any([out.wait(), plain.wait(), r.returncode]):
+            raise Failed("the update could not be unpacked")
+        place(path(".new"))
+    finally:
+        delete(".new")
+
+
+def keep():
+    name, trying = running()
+    if name not in NAMES:
+        return
+    if trying and "back" in get("running"):
+        # before the slot changes: a cut between them does this again
+        put("bad", ("%s stopped\n" % good()).encode())
+        put("slot", name.encode() + b"\n")
+        print("%s: this system works and stays" % NAME)
+    elif trying:
+        put("slot", name.encode() + b"\n")
+        delete("failed-update")
+        print("%s: the update works and stays" % NAME)
+    drop("tried")
+    drop("starts")
+    if os.path.exists(path("slot")):    # not an older kiln-start's
+        new_start(path(name))
+
+
+def version(name):
+    try:
+        with open(path(name, "etc/kiln-version"), encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VERSION="):
+                    return line[8:].strip()
+    except OSError:
+        pass
+    return "?"
+
+
+def same(name):
+    m = manifest(name)
+    have = good()
+    if not have or get("try"):
+        return False
+    try:
+        old = manifest(path(have + ".json"))
+    except Refused:
+        return False
+    return old["files"] == m["files"] and \
+        not differences(path(have), m["files"])
+
+
+def verify():
+    name = running()[0] or good()
+    if not name:
+        raise Failed("no Kiln here")
+    bad = differences(path(name), manifest(path(name + ".json"))["files"])
+    if bad:
+        raise Failed("%d files are not right: %s" %
+                     (len(bad), "; ".join(bad[:20])))
+    print("%s: every file of %s is right" % (NAME, version(name)))
+
+
+def status():
+    now, trying = running()
+    bad = get("bad") or [""]
+    for name in NAMES:
+        if not os.path.isdir(path(name)):
+            continue
+        words = ["didn't work"] if name == bad[0] else []
+        if name == now:
+            words.append("running" + (", first try" if trying else ""))
+        if name == good():
+            words.append("starts normally")
+        if get("try") == [name]:
+            words.append("is tried at the next start")
+        print("%s: %s%s" % (name, version(name),
+                            "".join(", " + w for w in words)))
+    if os.path.isdir(path("failed-update")) and "stopped" in bad:
+        print("%s didn't start any more: its logs are in %s" %
+              (bad[0], path("failed-update")))
+    elif os.path.isdir(path("failed-update")):
+        # kiln-start notes a failed update in "bad", and nothing when the
+        # other system didn't start either
+        print("%s didn't work: its logs are in %s" %
+              ("the last update" if bad[0] else "an earlier start",
+               path("failed-update")))
+
+
+def main(argv):
+    commands = {"status": (status, 0), "install": (install, 2),
+                "verify": (verify, 0), "place": (place, 1),
+                "same": (same, 1), "keep": (keep, 0)}
+    if not argv or argv[0] not in commands or \
+            len(argv) - 1 != commands[argv[0]][1]:
+        sys.stderr.write(__doc__.split("\n\n")[1] + "\n")
+        return 2
+    os.umask(0o022)
+    try:
+        r = commands[argv[0]][0](*argv[1:])
+    except Refused as e:
+        print("%s: %s" % (NAME, e))
+        return 3
+    except (Failed, OSError, shutil.Error) as e:
+        print("%s: %s" % (NAME, e))
+        return 1
+    return 1 if r is False else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
