@@ -14,6 +14,9 @@
 #   they don't, the printer reboots into the system before it, or into the
 #   other slot. A confirmed one is marked again, as Snapmaker's system does
 #   at every start, and printer-health only watches.
+#   The recovery in place of another system (the data partition can't be
+#   used) isn't that system's trial: this start is kept, and the system's
+#   trial waits for the data partition.
 # confirm: this start works (printer-health's CONFIRM_CMD).
 # failed MESSAGE: it doesn't (FAIL_CMD, just before the reboot): kept in
 #   /data/ad5x/health/log. A new system: the one before it starts. A new
@@ -26,7 +29,12 @@ confirm() { u1-os confirm; u1-slot confirm && touch /run/kiln-booted; }
 case "$1" in
 start)
 	st=$(u1-slot show) || { echo "kiln-slot: no slot state"; touch /run/kiln-booted; exit 0; }
-	if printf '%s\n' "$st" "$(u1-os show)" | grep -qE '^(TRY=|CONFIRMED=0)'; then
+	os=$(u1-os show)
+	if [ "$(echo "$os" | sed -n 's/^RUNNING=//p')" = r ] && ! echo "$os" | grep -q '^ORDER=r'; then
+		echo "kiln-slot: the recovery stepped in: the data partition can't be used (u1-os data)"
+		confirm
+		setsid $HEALTH watch </dev/null >/dev/null 2>&1 &
+	elif printf '%s\n' "$st" "$os" | grep -qE '^(TRY=|CONFIRMED=0)'; then
 		if grep -qx 'CONFIRM=printer-stack' /etc/kiln/health.conf; then
 			echo "kiln-slot: $(echo "$st" | sed -n 's/^RUNNING=/slot /p') on trial: printer-health checks it"
 			setsid $HEALTH try </dev/null >/dev/null 2>&1 &

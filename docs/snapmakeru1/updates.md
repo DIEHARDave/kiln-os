@@ -30,9 +30,18 @@ for both.
 Each start is counted before anything of it is used, so a start that
 crashes or hangs on the way counts like one that fails later. The data
 partition is checked read-only (`e2fsck -n`, after a mount that replays its
-journal) and never repaired by itself: Snapmaker's system shares it. If it
-can't be used, the recovery starts with `/data` in RAM, and so do the
-recovery's starts after its first. `u1-os data` checks it again, and when it
-is fine, the next start uses it. `u1-os repair --yes` repairs it with
-`e2fsck -fy`, which may move damaged files to `lost+found`, Snapmaker's
-included.
+journal) and never repaired by itself: Snapmaker's system shares it.
+
+If the data partition can't be used, the recovery starts with `/data` in RAM:
+
+- **In place of system 1 or 2:** the order stays, and the next start tries the
+  data partition again. A new system on trial stays on trial, and Kiln OS
+  keeps its slot.
+- **When the recovery is the first of the order:** it goes without the data
+  partition from then on. It does so too when the check or the mount never
+  came back at three starts in a row. A start interrupted after them, by a
+  power cut for one, changes nothing.
+
+`u1-os data` checks it again, and when it is fine, the next start uses it.
+`u1-os repair --yes` repairs it with `e2fsck -fy`, which may move damaged
+files to `lost+found`, Snapmaker's included.

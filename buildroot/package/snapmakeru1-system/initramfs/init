@@ -59,7 +59,7 @@ done
 
 OS=/userdata/kiln/os
 
-# data_up: the data partition on /userdata (pick calls it)
+# data_up: the data partition on /userdata (data_try calls it)
 data_up() {
 	data_check "$DATA" /userdata && mount -t ext4 -o noatime "$DATA" /userdata && return 0
 	say "the data partition can't be used now (u1-os data)"
@@ -76,7 +76,7 @@ if [ "$what" = other ]; then
 	say "the other slot never worked: trying the recovery again"
 	starts=1 what=r
 	state_write
-	[ -n "$data" ] || data_up || :
+	[ -n "$data" ] || [ "$nodata" -ge "$TRIES_DATA" ] || data_try || :
 	usable r || restart
 fi
 say "starting $what (order $order, start $starts, confirmed $confirmed)"

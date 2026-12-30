@@ -4,11 +4,13 @@
 # (/usr/lib/kiln/u1-boot.sh; the boot picker reads it at the next start).
 #
 #   u1-os show       RUNNING= (1, 2, r: the recovery), ORDER=, STARTS=,
-#                    CONFIRMED=, TRIAL=
+#                    CONFIRMED=, TRIAL=, NODATA=
 #   u1-os confirm    the running system works
 #   u1-os failed     it doesn't, and it was on trial: the next one starts.
-#                    False when there is nothing to go back to here (u1-slot
-#                    failed then gives the printer to the other slot)
+#                    Not the first of the order (the recovery stepped in for
+#                    it, or another one was chosen): the order stays. False
+#                    when there is nothing to go back to here (u1-slot failed
+#                    then gives the printer to the other slot)
 #   u1-os use WHAT   start 1, 2 or r next, on trial; the running system stays
 #                    the one to go back to
 #   u1-os kernel ID  the boot partition is about to be written, with a header
@@ -20,7 +22,7 @@
 #                    move damaged files to lost+found, also those of
 #                    Snapmaker's system, which shares the partition
 # The boot picker leaves the data partition alone when it can't be used, and
-# the recovery's starts after its first: /data is in RAM then.
+# the recovery doesn't try it again (NODATA 3 or more): /data is in RAM then.
 # KILN_RUNNING replaces what is running, KILN_RUN /run (tests).
 # shellcheck source=../lib/kiln/u1-boot.sh
 . "${KILN_BOOT_LIB:-/usr/lib/kiln/u1-boot.sh}"
@@ -42,22 +44,19 @@ running() {
 
 u1_boot_init || die "no slot or no misc partition"
 run=$(running)
-state_read || { order=r starts=0 confirmed=0 trial=0; bootid=$(boot_id); }
+state_read || { order=r starts=0 confirmed=0 trial=0 nodata=0; bootid=$(boot_id); }
 first=${order%"${order#?}"}
 
 case ${1:-} in
 show)
-	printf 'RUNNING=%s\nORDER=%s\nSTARTS=%s\nCONFIRMED=%s\nTRIAL=%s\n' \
-		"$run" "$order" "$starts" "$confirmed" "$trial"
+	printf 'RUNNING=%s\nORDER=%s\nSTARTS=%s\nCONFIRMED=%s\nTRIAL=%s\nNODATA=%s\n' \
+		"$run" "$order" "$starts" "$confirmed" "$trial" "$nodata"
 	;;
 confirm)
 	# not the first one: the recovery stepped in, or another one was chosen
 	# already and waits for the restart. That one stays on trial.
 	[ "$run" != "$first" ] || confirmed=1
 	starts=0 trial=0 bootid=$(boot_id)
-	# the recovery without the data partition: its next start goes without it
-	# too, until "u1-os data" finds it fine
-	[ ! -e "${KILN_RUN:-/run}/kiln/data.degraded" ] || [ "$run$first" != rr ] || starts=1
 	state_write || die "the state did not read back as written"
 	;;
 data|repair)
@@ -71,14 +70,17 @@ data|repair)
 	mkdir -p "${KILN_RUN:-/run}/kiln/data-check"
 	KILN_FSCK_LOG=/dev/stdout data_check "$dev" "${KILN_RUN:-/run}/kiln/data-check" ||
 		die "$dev has errors, or doesn't mount: nothing changed (u1-os repair)"
-	if [ "$first" = r ]; then
-		starts=0
-		state_write || die "the state did not read back as written"
-	fi
+	# shellcheck disable=SC2034 # state_write writes it
+	nodata=0
+	state_write || die "the state did not read back as written"
 	echo "u1-os: the data partition is fine: the next start uses it"
 	;;
 failed)
-	[ "$run" = "$first" ] && [ "$confirmed" = 0 ] && [ "$first" != r ] || exit 1
+	if [ "$run" != "$first" ]; then
+		echo "u1-os: $run is not what was to start: the order stays ($order)"
+		exit 0
+	fi
+	[ "$confirmed" = 0 ] && [ "$first" != r ] || exit 1
 	drop
 	state_write || die "the state did not read back as written"
 	echo "u1-os: $run doesn't work: $order starts next"
