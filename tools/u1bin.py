@@ -94,8 +94,8 @@ def upfile_parse(b):
         sys.exit("u1bin: not a Snapmaker firmware file (magic %r)" % magic)
     _checked(raw, 6, "header")
     out = {'magic_ver': magic_ver, 'version': version.rstrip(b'\0 ').decode(),
-           'build_date': date.rstrip(b'\0 ').decode(), 'reserved': reserved.hex(),
-           'files': [], 'ext': None}
+           'build_date': date.rstrip(b'\0 ').decode(),
+           'reserved': reserved.hex(), 'files': [], 'ext': None}
     if files > len(UP_NAMES):
         sys.exit("u1bin: %d files in the header (4 known)" % files)
     for i in range(files):
@@ -110,7 +110,8 @@ def upfile_parse(b):
         xs = struct.calcsize(UP_EXT)
         raw = b[ext_off:ext_off + ext_size].translate(_DECODE)
         _checked(raw, 4, "extra entry")
-        ver, _len, _cs, typ, name_len, off, size, md5 = struct.unpack_from(UP_EXT, raw)
+        ver, _len, _cs, typ, name_len, off, size, md5 = \
+            struct.unpack_from(UP_EXT, raw)
         name = raw[xs:xs + name_len].decode()
         data = b[off:off + size]
         if hashlib.md5(data).digest() != md5:
@@ -124,8 +125,9 @@ def upfile_build(u):
     off = hs + len(UP_NAMES) * es
     entries = b''
     body = b''
-    for name, typ, data in u['files']:
-        raw = struct.pack(UP_ENTRY, typ, 0, off, len(data), hashlib.md5(data).digest())
+    for _name, typ, data in u['files']:
+        raw = struct.pack(UP_ENTRY, typ, 0, off, len(data),
+                          hashlib.md5(data).digest())
         entries += _with_sum(raw, 2).translate(_ENCODE)
         body += data
         off += len(data)
@@ -135,10 +137,12 @@ def upfile_build(u):
         nm = name.encode()
         ext_off, ext_size = off, struct.calcsize(UP_EXT) + len(nm)
         raw = struct.pack(UP_EXT, ver, ext_size - 4, 0, typ, len(nm),
-                          off + ext_size, len(data), hashlib.md5(data).digest()) + nm
+                          off + ext_size, len(data),
+                          hashlib.md5(data).digest()) + nm
         body += _with_sum(raw, 4).translate(_ENCODE) + data
-    raw = struct.pack(UP_HEADER, UP_MAGIC, u['magic_ver'], 0, u['version'].encode(),
-                      u['build_date'].encode(), len(u['files']), ext_off, ext_size,
+    raw = struct.pack(UP_HEADER, UP_MAGIC, u['magic_ver'], 0,
+                      u['version'].encode(), u['build_date'].encode(),
+                      len(u['files']), ext_off, ext_size,
                       bytes.fromhex(u['reserved']))
     return _with_sum(raw, 6).translate(_ENCODE) + entries + body
 
@@ -169,7 +173,8 @@ def rkcrc(b, crc=0):
 
 
 BLOCK = 2048
-PART = '<32s60s5I'           # name, file, nand_size, pos, nand_addr, padded, size
+# name, file, nand_size, pos, nand_addr, padded, size
+PART = '<32s60s5I'
 PARTS_AT = 0x8c
 MAX_PARTS = 16
 
@@ -186,7 +191,8 @@ def rkfw_parse(b):
     lo, ll, io, il = struct.unpack_from('<4I', b, 25)
     if hashlib.md5(b[:-32]).hexdigest().encode() != b[-32:]:
         sys.exit("u1bin: update.img: MD5 doesn't match")
-    if head_len != 0x66 or lo != head_len or io != lo + ll or io + il != len(b) - 32:
+    if (head_len != 0x66 or lo != head_len or io != lo + ll
+            or io + il != len(b) - 32):
         sys.exit("u1bin: update.img: a layout this tool doesn't know")
     return {'header': b[:head_len].hex(), 'loader': b[lo:lo + ll],
             'rkaf': rkaf_parse(b[io:io + il])}
@@ -195,7 +201,8 @@ def rkfw_parse(b):
 def rkfw_build(f):
     h = bytearray.fromhex(f['header'])
     a = rkaf_build(f['rkaf'])
-    struct.pack_into('<4I', h, 25, len(h), len(f['loader']), len(h) + len(f['loader']), len(a))
+    struct.pack_into('<4I', h, 25, len(h), len(f['loader']),
+                     len(h) + len(f['loader']), len(a))
     b = bytes(h) + f['loader'] + a
     return b + hashlib.md5(b).hexdigest().encode()
 
@@ -206,7 +213,8 @@ def rkaf_parse(a):
     if a[:4] != b'RKAF':
         sys.exit("u1bin: no RKAF image in update.img")
     length, = struct.unpack_from('<I', a, 4)
-    if length + 4 != len(a) or struct.pack('<I', rkcrc(a[:length])) != a[length:]:
+    if (length + 4 != len(a)
+            or struct.pack('<I', rkcrc(a[:length])) != a[length:]):
         sys.exit("u1bin: RKAF: length or CRC doesn't match")
     n, = struct.unpack_from('<I', a, 0x88)
     parts, files = [], {}
@@ -220,7 +228,9 @@ def rkaf_parse(a):
         data = a[pos:pos + size]
         if name == 'parameter':
             plen, = struct.unpack_from('<I', data, 4)
-            if data[:4] != b'PARM' or struct.pack('<I', rkcrc(data[8:8 + plen])) != data[8 + plen:]:
+            if (data[:4] != b'PARM'
+                    or struct.pack('<I', rkcrc(data[8:8 + plen]))
+                    != data[8 + plen:]):
                 sys.exit("u1bin: parameter: wrapper or CRC doesn't match")
             data = data[8:8 + plen]
         files[fn] = data
@@ -254,13 +264,15 @@ def rkaf_build(r):
             pos, size = BLOCK + len(body), len(data)
             body += _pad(data)
             placed[fn] = (pos, size)
-        struct.pack_into(PART, head, PARTS_AT + i * ps, name.encode(), fn.encode(),
-                         nand_size, pos, nand_addr, (size + BLOCK - 1) // BLOCK, size)
+        struct.pack_into(PART, head, PARTS_AT + i * ps, name.encode(),
+                         fn.encode(), nand_size, pos, nand_addr,
+                         (size + BLOCK - 1) // BLOCK, size)
     length = BLOCK + len(body)
     for i in selfs:
         name, fn, nand_size, nand_addr = r['parts'][i]
-        struct.pack_into(PART, head, PARTS_AT + i * ps, name.encode(), fn.encode(),
-                         nand_size, 0, nand_addr, (length + 4 + 511) // 512 * 512, length + 4)
+        struct.pack_into(PART, head, PARTS_AT + i * ps, name.encode(),
+                         fn.encode(), nand_size, 0, nand_addr,
+                         (length + 4 + 511) // 512 * 512, length + 4)
     struct.pack_into('<I', head, 4, length)
     struct.pack_into('<I', head, 0x88, len(r['parts']))
     a = bytes(head) + body
@@ -280,25 +292,32 @@ def parse(path):
 
 
 def build_bin(u, fw):
-    files = [(n, t, rkfw_build(fw) if n == 'update.img' else d) for n, t, d in u['files']]
+    files = [(n, t, rkfw_build(fw) if n == 'update.img' else d)
+             for n, t, d in u['files']]
     return upfile_build(dict(u, files=files))
 
 
 def info(a):
     _b, u, fw = parse(a.bin)
-    print("version %s, built %s, format %d" % (u['version'], u['build_date'], u['magic_ver']))
+    print("version %s, built %s, format %d"
+          % (u['version'], u['build_date'], u['magic_ver']))
     for name, typ, data in u['files']:
-        print("  %-16s type %d  %10d bytes  md5 %s" % (name, typ, len(data), hashlib.md5(data).hexdigest()))
+        print("  %-16s type %d  %10d bytes  md5 %s"
+              % (name, typ, len(data), hashlib.md5(data).hexdigest()))
     if u['ext']:
         ver, typ, name, data = u['ext']
-        print("  %-16s type %d  %10d bytes  md5 %s (extra)" % (name, typ, len(data), hashlib.md5(data).hexdigest()))
+        print("  %-16s type %d  %10d bytes  md5 %s (extra)"
+              % (name, typ, len(data), hashlib.md5(data).hexdigest()))
     r = fw['rkaf']
-    print("update.img: loader %d bytes, %d parts" % (len(fw['loader']), len(r['parts'])))
+    print("update.img: loader %d bytes, %d parts"
+          % (len(fw['loader']), len(r['parts'])))
     for name, fn, nand_size, nand_addr in r['parts']:
         where = "" if nand_addr == 0xffffffff else "sector %d" % nand_addr
-        size = "" if nand_size in (0, 0xffffffff) else ", %d MiB" % (nand_size // 2048)
+        size = ("" if nand_size in (0, 0xffffffff)
+                else ", %d MiB" % (nand_size // 2048))
         data = r['files'].get(fn, b'')
-        print("  %-12s %-18s %10d bytes  %s%s" % (name, fn, len(data), where, size))
+        print("  %-12s %-18s %10d bytes  %s%s"
+              % (name, fn, len(data), where, size))
 
 
 def unpack(a):
@@ -335,12 +354,14 @@ def _load_dir(d):
         man = json.load(f)
     files = {fn: get(fn) for _n, fn, _s, _a in man['parts'] if fn != 'SELF'}
     fw = {'header': man['rkfw_header'], 'loader': get('loader.bin'),
-          'rkaf': {'header': man['rkaf_header'], 'parts': man['parts'], 'files': files}}
+          'rkaf': {'header': man['rkaf_header'], 'parts': man['parts'],
+                   'files': files}}
     u = {'magic_ver': man['magic_ver'], 'version': man['version'],
          'build_date': man['build_date'], 'reserved': man['reserved'],
          'files': [(n, t, b'' if n == 'update.img' else get(n))
                    for n, t in zip(UP_NAMES, man['types'])],
-         'ext': (man['ext'][0], man['ext'][1], man['ext'][2], get(man['ext'][2]))
+         'ext': (man['ext'][0], man['ext'][1], man['ext'][2],
+                 get(man['ext'][2]))
          if man['ext'] else None}
     return u, fw
 
@@ -349,7 +370,8 @@ def _write(path, b):
     with open(path + '.tmp', 'wb') as f:
         f.write(b)
     os.replace(path + '.tmp', path)
-    print("wrote %s: %d bytes, md5 %s" % (path, len(b), hashlib.md5(b).hexdigest()))
+    print("wrote %s: %d bytes, md5 %s"
+          % (path, len(b), hashlib.md5(b).hexdigest()))
 
 
 def pack(a):
@@ -360,7 +382,8 @@ def pack(a):
 def check(a):
     b, u, fw = parse(a.bin)
     same = build_bin(u, fw) == b
-    print("%s: %s" % (a.bin, "packs back byte for byte" if same else "DIFFERS when packed back"))
+    print("%s: %s" % (a.bin, "packs back byte for byte" if same
+                      else "DIFFERS when packed back"))
     sys.exit(0 if same else 1)
 
 
@@ -384,7 +407,8 @@ def check_mcus(u):
     if u['ext']:
         files[u['ext'][2]] = u['ext'][3]
     want = files['MCU_DESC'].split(b'\n')[0].decode().strip()
-    bad = ["%s has %s" % (n, mcu_version(d) or "no version") for n, d in files.items()
+    bad = ["%s has %s" % (n, mcu_version(d) or "no version")
+           for n, d in files.items()
            if n.endswith('.bin') and mcu_version(d) != want]
     if bad:
         sys.exit("u1bin: MCU_DESC says %s, but %s: the printer would stop "
@@ -404,13 +428,15 @@ def build(a):
             if name == 'MiniLoaderAll.bin':
                 fw['loader'] = data
         elif name in UP_NAMES[1:]:
-            u['files'] = [(n, t, data if n == name else d) for n, t, d in u['files']]
+            u['files'] = [(n, t, data if n == name else d)
+                          for n, t, d in u['files']]
         elif u['ext'] and name == u['ext'][2]:
             u['ext'] = u['ext'][:3] + (data,)
         else:
             sys.exit("u1bin: no file %s in %s (have: %s)" % (
-                name, a.stock, ", ".join(list(r['files']) + UP_NAMES[1:]
-                                         + ([u['ext'][2]] if u['ext'] else []))))
+                name, a.stock,
+                ", ".join(list(r['files']) + UP_NAMES[1:]
+                          + ([u['ext'][2]] if u['ext'] else []))))
         print("  %s <- %s (%d bytes)" % (name, path, len(data)))
     if a.no_gd32:
         # A printer with the GD32H757 main board refuses a file without that
@@ -427,7 +453,8 @@ def build(a):
         if len(a.date) != 14 or not a.date.isdigit():
             sys.exit("u1bin: the date is YYYYMMDDhhmmss")
         u['build_date'] = a.date
-    print("version %s (from stock %s), built %s" % (u['version'], stock_version, u['build_date']))
+    print("version %s (from stock %s), built %s"
+          % (u['version'], stock_version, u['build_date']))
     _write(a.out, build_bin(u, fw))
 
 
@@ -445,18 +472,22 @@ def main():
     p = sub.add_parser('check')
     p.add_argument('bin')
     p = sub.add_parser('build')
-    p.add_argument('--stock', required=True, help="a stock U1 .bin (loader, U-Boot, MCU firmware)")
+    p.add_argument('--stock', required=True,
+                   help="a stock U1 .bin (loader, U-Boot, MCU firmware)")
     p.add_argument('-o', '--out', required=True)
     p.add_argument('--version', required=True)
     p.add_argument('--date', help="YYYYMMDDhhmmss (default: the stock file's)")
     p.add_argument('--skip-mcu-check', action='store_true',
-                   help="build even if the MCU images don't match MCU_DESC (tests)")
+                   help="build even if the MCU images don't match MCU_DESC "
+                        "(tests)")
     p.add_argument('--no-gd32', action='store_true',
-                   help="leave gd32h757.bin out: for a system that doesn't support that main "
-                        "board (Kiln OS), whose printers then refuse the file")
+                   help="leave gd32h757.bin out: for a system that doesn't "
+                        "support that main board (Kiln OS), whose printers "
+                        "then refuse the file")
     p.add_argument('--set', action='append', metavar='NAME=FILE')
     a = ap.parse_args()
-    {'info': info, 'unpack': unpack, 'pack': pack, 'check': check, 'build': build}[a.cmd](a)
+    {'info': info, 'unpack': unpack, 'pack': pack, 'check': check,
+     'build': build}[a.cmd](a)
 
 
 if __name__ == '__main__':

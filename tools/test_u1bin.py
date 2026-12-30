@@ -18,7 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, 'tools/u1bin.py')
 B = importlib.machinery.SourceFileLoader('u1bin', TOOL).load_module()
 U = importlib.machinery.SourceFileLoader(
-    'u1_update', os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs/usr/bin/u1-update')).load_module()
+    'u1_update',
+    os.path.join(ROOT, 'buildroot/package/snapmakeru1-system/rootfs'
+                       '/usr/bin/u1-update')).load_module()
 
 DESC = '20261207143731-107748fea9'
 NONE = 0xffffffff
@@ -26,20 +28,28 @@ NONE = 0xffffffff
 
 def mcu(chip, version=DESC):
     """an MCU image with its USB product string, as the boards' firmware has"""
-    return os.urandom(3000) + ('%s-%s' % (chip, version)).encode('utf-16le') + os.urandom(500)
+    return (os.urandom(3000) + ('%s-%s' % (chip, version)).encode('utf-16le')
+            + os.urandom(500))
 
 
 def stock(gd32=True):
-    files = {'parameter.txt': b'FIRMWARE_VER: 1.0\nCMDLINE: mtdparts=made-up\n',
+    files = {'parameter.txt':
+             b'FIRMWARE_VER: 1.0\nCMDLINE: mtdparts=made-up\n',
              'uboot.img': os.urandom(5000), 'boot.img': os.urandom(9000),
              'rootfs.img': os.urandom(20000), 'misc.img': bytes(4096),
              'oem.img': os.urandom(3000), 'userdata.img': os.urandom(2500)}
-    parts = [['parameter', 'parameter.txt', NONE, NONE], ['bootloader', 'MiniLoaderAll.bin', 0, NONE],
-             ['uboot_a', 'uboot.img', 8192, 0x4000], ['uboot_b', 'uboot.img', 8192, 0x6000],
-             ['misc', 'misc.img', 8192, 0x8000], ['boot_a', 'boot.img', 64, 0xa000],
-             ['boot_b', 'boot.img', 64, 0x2a000], ['system_a', 'rootfs.img', NONE, 0x4a000],
-             ['system_b', 'rootfs.img', NONE, 0x14a000], ['oem', 'oem.img', NONE, 0x24a000],
-             ['userdata', 'userdata.img', NONE, 0x34a000], ['backup', 'SELF', 0, 0]]
+    parts = [['parameter', 'parameter.txt', NONE, NONE],
+             ['bootloader', 'MiniLoaderAll.bin', 0, NONE],
+             ['uboot_a', 'uboot.img', 8192, 0x4000],
+             ['uboot_b', 'uboot.img', 8192, 0x6000],
+             ['misc', 'misc.img', 8192, 0x8000],
+             ['boot_a', 'boot.img', 64, 0xa000],
+             ['boot_b', 'boot.img', 64, 0x2a000],
+             ['system_a', 'rootfs.img', NONE, 0x4a000],
+             ['system_b', 'rootfs.img', NONE, 0x14a000],
+             ['oem', 'oem.img', NONE, 0x24a000],
+             ['userdata', 'userdata.img', NONE, 0x34a000],
+             ['backup', 'SELF', 0, 0]]
     loader = os.urandom(4000)
     files['MiniLoaderAll.bin'] = loader
     rkfw = bytearray(0x66)
@@ -51,8 +61,10 @@ def stock(gd32=True):
           'rkaf': {'header': bytes(rkaf).hex(), 'parts': parts, 'files': files}}
     u = {'magic_ver': 2, 'version': '2.2.0.262', 'build_date': '20261207143731',
          'reserved': bytes(8).hex(),
-         'files': [('update.img', 0, b''), ('at32f403a.bin', 1, mcu('at32f403a')),
-                   ('at32f415.bin', 2, mcu('at32f415')), ('MCU_DESC', 3, (DESC + '\n').encode())],
+         'files': [('update.img', 0, b''),
+                   ('at32f403a.bin', 1, mcu('at32f403a')),
+                   ('at32f415.bin', 2, mcu('at32f415')),
+                   ('MCU_DESC', 3, (DESC + '\n').encode())],
          'ext': (1, 4, 'gd32h757.bin', mcu('gd32h757')) if gd32 else None}
     return B.build_bin(u, fw)
 
@@ -70,8 +82,9 @@ class U1Bin(unittest.TestCase):
         return p
 
     def run_it(self, *args, ok=True):
-        r = subprocess.run([sys.executable, TOOL] + list(args), stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, universal_newlines=True)
+        r = subprocess.run([sys.executable, TOOL] + list(args),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, check=False)
         self.assertEqual(r.returncode == 0, ok, r.stdout)
         return r.stdout
 
@@ -79,13 +92,15 @@ class U1Bin(unittest.TestCase):
         self.boot = os.urandom(12000)
         self.system = os.urandom(30000)
         out = os.path.join(self.d, 'kiln.bin')
-        return out, self.run_it('build', '--stock', self.stock, '-o', out, '--version', '1.3.1-u1',
-                                '--set', 'boot.img=' + self.put('kiln-boot.img', self.boot),
-                                '--set', 'rootfs.img=' + self.put('kiln-system.img', self.system),
-                                *extra, ok=ok)
+        return out, self.run_it(
+            'build', '--stock', self.stock, '-o', out, '--version', '1.3.1-u1',
+            '--set', 'boot.img=' + self.put('kiln-boot.img', self.boot),
+            '--set', 'rootfs.img=' + self.put('kiln-system.img', self.system),
+            *extra, ok=ok)
 
     def test_packs_back_byte_for_byte(self):
-        self.assertIn('packs back byte for byte', self.run_it('check', self.stock))
+        self.assertIn('packs back byte for byte',
+                      self.run_it('check', self.stock))
         d = os.path.join(self.d, 'out')
         self.run_it('unpack', self.stock, d)
         with open(os.path.join(d, 'manifest.json')) as f:
@@ -109,7 +124,8 @@ class U1Bin(unittest.TestCase):
         files = fw['rkaf']['files']
         self.assertEqual(files['boot.img'], self.boot)
         self.assertEqual(files['rootfs.img'], self.system)
-        for fn in ('uboot.img', 'misc.img', 'oem.img', 'userdata.img', 'parameter.txt'):
+        for fn in ('uboot.img', 'misc.img', 'oem.img', 'userdata.img',
+                   'parameter.txt'):
             self.assertEqual(files[fn], sfw['rkaf']['files'][fn], fn)
         self.assertEqual(fw['loader'], sfw['loader'])
         self.assertEqual(u['files'][1:], su['files'][1:])
@@ -127,8 +143,10 @@ class U1Bin(unittest.TestCase):
             self.assertEqual(b.parts['boot' + s].size, len(self.boot))
             self.assertEqual(b.parts['system' + s].size, len(self.system))
         b.verify([b.parts['boot_a'], b.parts['system_a']])
-        self.assertEqual(b.parts['system_a'].sha256, hashlib.sha256(self.system).hexdigest())
-        self.assertEqual(b.parts['boot_a'].sha256, hashlib.sha256(self.boot).hexdigest())
+        self.assertEqual(b.parts['system_a'].sha256,
+                         hashlib.sha256(self.system).hexdigest())
+        self.assertEqual(b.parts['boot_a'].sha256,
+                         hashlib.sha256(self.boot).hexdigest())
 
     def test_no_gd32(self):
         out, log = self.kiln('--no-gd32')
@@ -137,35 +155,49 @@ class U1Bin(unittest.TestCase):
 
     def test_too_big_for_its_partition(self):
         big = self.put('big.img', bytes(64 * 512 + 1))
-        out = self.run_it('build', '--stock', self.stock, '-o', os.path.join(self.d, 'x.bin'),
-                          '--version', '1', '--set', 'boot.img=' + big, ok=False)
+        out = self.run_it('build', '--stock', self.stock,
+                          '-o', os.path.join(self.d, 'x.bin'),
+                          '--version', '1', '--set', 'boot.img=' + big,
+                          ok=False)
         self.assertIn('partition boot_a holds 32768', out)
 
     def test_board_firmware_must_match_mcu_desc(self):
         other = self.put('main.bin', mcu('at32f403a', '20250101000000-0000000'))
-        args = ['build', '--stock', self.stock, '-o', os.path.join(self.d, 'x.bin'), '--version', '1',
+        args = ['build', '--stock', self.stock,
+                '-o', os.path.join(self.d, 'x.bin'), '--version', '1',
                 '--set', 'at32f403a.bin=' + other]
         out = self.run_it(*args, ok=False)
-        self.assertIn('MCU_DESC says %s, but at32f403a.bin has 20250101000000-0000000' % DESC, out)
+        self.assertIn('MCU_DESC says %s, but at32f403a.bin has '
+                      '20250101000000-0000000' % DESC, out)
         self.run_it(*args + ['--skip-mcu-check'])
 
     def test_refusals(self):
         x = os.path.join(self.d, 'x.bin')
         self.assertIn('the version holds 24 bytes',
-                      self.run_it('build', '--stock', self.stock, '-o', x, '--version', 'v' * 25, ok=False))
-        self.assertIn('YYYYMMDDhhmmss', self.run_it('build', '--stock', self.stock, '-o', x,
-                                                    '--version', '1', '--date', '2026', ok=False))
-        self.assertIn('no file kernel.img', self.run_it('build', '--stock', self.stock, '-o', x, '--version',
-                                                        '1', '--set', 'kernel.img=' + self.stock, ok=False))
+                      self.run_it('build', '--stock', self.stock, '-o', x,
+                                  '--version', 'v' * 25, ok=False))
+        self.assertIn('YYYYMMDDhhmmss',
+                      self.run_it('build', '--stock', self.stock, '-o', x,
+                                  '--version', '1', '--date', '2026',
+                                  ok=False))
+        self.assertIn('no file kernel.img',
+                      self.run_it('build', '--stock', self.stock, '-o', x,
+                                  '--version', '1',
+                                  '--set', 'kernel.img=' + self.stock,
+                                  ok=False))
         self.assertFalse(os.path.exists(x))
 
     def test_damaged(self):
         with open(self.stock, 'rb') as f:
             b = bytearray(f.read())
         b[-100] ^= 1
-        self.assertIn("MD5 doesn't match", self.run_it('check', self.put('bad.bin', bytes(b)), ok=False))
+        self.assertIn("MD5 doesn't match",
+                      self.run_it('check', self.put('bad.bin', bytes(b)),
+                                  ok=False))
         self.assertIn('not a Snapmaker firmware file',
-                      self.run_it('info', self.put('none.bin', os.urandom(4096)), ok=False))
+                      self.run_it('info',
+                                  self.put('none.bin', os.urandom(4096)),
+                                  ok=False))
 
 
 if __name__ == '__main__':
