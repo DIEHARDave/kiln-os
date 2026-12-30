@@ -1,0 +1,24 @@
+# Platform Allwinner R528 (sun8iw20p1; the T113 and D1s are the same
+# family): what every image for a printer with an R528 has (the Flashforge
+# AD5M today). tools/make_defconfig.py puts it first in a defconfig whose
+# fragment says "# platform: r528" (docs/devices.md, "Platforms"). Only what
+# follows from the chip and the oldest kernel it starts: the CPU, the
+# toolchain and kernel headers. The kernel is the device's
+# (board/<device>/).
+
+# 2x Cortex-A7 (ARMv7-A) with NEON and VFPv4, hard float
+BR2_arm=y
+BR2_cortex_a7=y
+BR2_ARM_FPU_NEON_VFPV4=y
+BR2_ARM_EABIHF=y
+
+# Toolchain: glibc, GCC 14, headers of Linux 5.4. glibc uses system calls
+# newer than 5.4 without a fallback when it is built with newer headers
+# (with 6.1's, posix_spawn with addclosefrom and faccessat with AT_EACCESS
+# fail with ENOSYS), and the vendor kernel of these boards is 5.4.61. Not older either: NetworkManager needs 5.4. Buildroot has no 5.4
+# choice any more, so the version is given by hand.
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_VERSION=y
+BR2_DEFAULT_KERNEL_VERSION="5.4.302"
+BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_5_4=y
+BR2_GCC_VERSION_14_X=y

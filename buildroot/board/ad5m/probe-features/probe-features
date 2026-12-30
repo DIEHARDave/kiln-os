@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# probe-features: the AD5M's "runtime" features (device.toml) found now, for
+# Moonraker's kiln_os and Klipper's plugin manager (docs/devices.md,
+# "Features found at start"). Installed as
+# /usr/lib/kiln/device/probe-features by board/ad5m/post-build.sh; run at
+# every start by S60ad5m-features and by udev when a video4linux node comes
+# or goes (63-kiln-camera-feature.rules).
+#
+# camera: true when a UVC camera's capture node is there, by the test
+# S64ad5x-camera uses to start ustreamer for it.
+#   /run/kiln/device-features.json  {"camera": B}
+# Nothing else is read or written. KILN_PROBE_ROOT prefixes the paths
+# (tests).
+
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=${KILN_PROBE_ROOT:-}
+RUN=$ROOT/run/kiln
+# as in S64ad5x-camera
+CAMERA_IGNORE="0bda:d565"
+
+camera() {	# true when a UVC camera's capture node is there
+	for v in "$ROOT"/sys/class/video4linux/video*; do
+		[ -e "$v" ] || continue
+		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
+		drv=$(basename "$(readlink -f "$v/device/driver")" 2>/dev/null)
+		[ "$drv" = uvcvideo ] || continue
+		usb=$(dirname "$(readlink -f "$v/device")")
+		ids="$(cat "$usb/idVendor" 2>/dev/null):$(cat "$usb/idProduct" 2>/dev/null)"
+		case " $CAMERA_IGNORE " in *" $ids "*) continue ;; esac
+		echo true
+		return
+	done
+	echo false
+}
+
+mkdir -p "$RUN"
+# a file of its own per run: udev may run two at once (video0, video1)
+tmp=$RUN/device-features.json.$$
+printf '{"camera": %s}\n' "$(camera)" > "$tmp" &&
+	mv -f "$tmp" "$RUN/device-features.json" || rm -f "$tmp"

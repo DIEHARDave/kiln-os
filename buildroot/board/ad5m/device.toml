@@ -1,0 +1,233 @@
+# Kiln OS device profile: Flashforge Adventurer 5M (AD5M).
+#
+# The format is kiln-port-kit's profile, version 2 (docs/devices.md). The
+# build makes /etc/kiln/device.json from this file (board/common/
+# post-build.sh). Check it with
+#   buildroot/board/common/kiln_device.py check <this file>
+#
+# Port status: experimental. It is installed on one AD5M, starts and prints
+# there on Flashforge's own kernel, and has been updated there.
+
+profile_version = 2
+
+[device]
+name = "Flashforge Adventurer 5M"
+vendor = "Flashforge"
+model = "AD5M"
+id = "ad5m"
+codename = "AD5M"
+status = "experimental"
+maintainers = ["DIEHARDave"]
+dt_compatible = ["flashforge,ad5m", "allwinner,sun8i-r528"]
+notes = "Only one AD5M was looked at. The AD5M Pro and other board versions are untested."
+
+[soc]
+name = "Allwinner R528"
+platform = "r528"
+arch = "arm"
+endianness = "little"
+cores = 2
+ram_mb = 128
+ram_variants_mb = [128]
+compatible = ["allwinner,sun8i-r528", "arm,sun8iw20p1"]
+cpu_flags = ["armv7-a", "neon-vfpv4"]
+cflags = "-march=armv7-a -mtune=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard"
+notes = "sun8iw20p1, 2x Cortex-A7, the T113's and D1s's family. About 108 MB usable to Linux."
+
+[soc.toolchain]
+libc = "glibc"
+kernel_headers = "5.4"
+br2 = [
+    "BR2_arm=y",
+    "BR2_cortex_a7=y",
+    "BR2_ARM_FPU_NEON_VFPV4=y",
+    "BR2_ARM_EABIHF=y",
+    "BR2_TOOLCHAIN_BUILDROOT_GLIBC=y",
+    "BR2_TOOLCHAIN_BUILDROOT_CXX=y",
+]
+
+[storage]
+type = "emmc"
+device = "/dev/mmcblk0"
+table = "gpt"
+# Allwinner's boot code at sectors 16 and 256, U-Boot and OP-TEE at 32800
+# (a second copy at 24576)
+reserved_head = "36MiB"
+notes = "7.3 GB. Flashforge's layout stays: Kiln never writes the boot loader area, the stock root or the stock kernel file"
+
+[[storage.partitions]]
+number = 1
+name = "boot-resource"
+size = "34MiB"
+role = "boot"
+fs = "vfat"
+notes = "FAT16: Flashforge's kernel (uImage) and sunxi.dtb. Its header claims 128 MB, more than the partition"
+
+[[storage.partitions]]
+number = 2
+name = "env"
+role = "boot_flag"
+notes = "U-Boot's settings, first copy"
+
+[[storage.partitions]]
+number = 3
+name = "env-redund"
+role = "boot_flag"
+notes = "U-Boot's settings, second copy"
+
+[[storage.partitions]]
+number = 4
+name = "boot"
+role = "other"
+notes = "An Android boot image the current boot command does not use"
+
+[[storage.partitions]]
+number = 5
+name = "dsp0"
+role = "other"
+notes = "Firmware of the chip's DSP"
+
+[[storage.partitions]]
+number = 6
+name = "rootfs"
+size = "1.25GiB"
+role = "other"
+fs = "ext4"
+notes = "Flashforge's system"
+
+[[storage.partitions]]
+number = 7
+name = "UDISK"
+size = "rest"
+role = "data"
+fs = "ext4"
+mount = "/data"
+notes = "5.9 GB. Kiln's system and its data go beside Flashforge's files"
+
+[boot]
+bootloader = "u-boot"
+bootloader_version = "Flashforge's U-Boot 2018.05 with OP-TEE"
+kiln_bootloader = "none"
+kernel_start = "vendor-u-boot"
+fallback = "Flashforge's system; after an update, the system before it"
+# kiln-boot confirms a start itself (S99kiln-boot)
+confirm = "ssh"
+console = "ttyS3,115200n8 (UART3)"
+
+[boot.kernel]
+release = "5.4.61"
+source = "Flashforge's own kernel, on the printer; not in the image"
+image_format = "uimage"
+default = true
+
+[[mcus]]
+name = "mainboard"
+klipper_name = "mcu"
+connection = "uart"
+bus = "uart"
+path = "/dev/ttyS5"
+baud = 230400
+firmware = "klipper"
+firmware_options = ["klipper"]
+flash_method = "none"
+required = true
+notes = "Runs the Klipper firmware Zmod installs, built with CONFIG_FLASHFORGE_LOADCELL: the load cell driver depends on it. Kiln has no firmware for it yet"
+
+[[mcus]]
+name = "toolhead"
+klipper_name = "eboard"
+connection = "uart"
+bus = "uart"
+path = "/dev/ttyS1"
+baud = 230400
+firmware = "klipper"
+firmware_options = ["klipper"]
+flash_method = "none"
+required = true
+notes = "Zmod's Klipper firmware too, behind a boot loader that waits after power-on: S60ad5m-boards answers it, as on the AD5X"
+
+[display]
+present = true
+resolution = "800x480"
+bpp = 32
+interface = "lvds"
+api = "fbdev"
+fb_device = "/dev/fb0"
+touch_controller = "resistive, on the R528's own touch controller"
+rotation = 0
+ui_process = "helix-screen"
+notes = "Raw touch values 0-4095 with Y upside down: the range is in helixscreen-settings.json"
+
+[klipper]
+config_dir = "/home/klipper/printer_data/config"
+kiln_config = "klipper/ad5m/"
+kinematics = "corexy"
+host = "klippy"
+
+[features]
+"filament.runout" = true
+"home.z" = { present = true, kind = "max_switch" }
+"probe.bed" = true
+"probe.load_cell" = true
+"probe.tare" = true
+"bed.mesh" = true
+"z.multi" = false
+"motion.drivers" = true
+"motion.current_control" = true
+"motion.stall_detect" = false
+"motion.accelerometer" = false
+"fan.part" = true
+"fan.board" = true
+"light.chamber" = true
+"sound.buzzer" = false
+"net.ethernet" = true
+"net.wifi" = false
+camera = "runtime"
+"display.touch" = true
+"filament.ifs" = false
+"tool.multi" = false
+"os.return_stock" = false
+"os.boot_recovery" = false
+"os.extended_memory" = false
+"os.own_bootloader" = false
+
+[feature_notes]
+"filament.runout" = "switch on !PB14"
+"home.z" = "the bed homes down, away from the nozzle, to a switch"
+"probe.load_cell" = "load cells under the bed, read and tared through the mainboard's Klipper firmware (ad5m_weight)"
+"motion.drivers" = "4x TMC2209 on UART"
+"net.wifi" = "RTL8821CU; not tried under Kiln"
+camera = "a USB UVC camera"
+
+[updates]
+board = "ad5m"
+hw_revision = "1.0"
+ab_slots = true
+recovery_location = "none"
+boot_flag = "files in /data/kiln: slot, try (kiln-update, kiln-start.c)"
+rootfs_format = "folders /data/kiln/a and b on the data partition"
+update_agent = ["S68ad5x-update-agent (device mode)", "kiln-update"]
+update_format = "kiln-os-<version>-flashforge-ad5m-update.tar (installer/make_package.py): the system's files, for the folder that isn't running. The same file, as Adventurer5M-kiln-<version>.tgz, installs Kiln from a USB stick. None published (experimental)"
+package = "tar"
+
+[release]
+asset_prefix = "flashforge-ad5m"
+
+[kiln]
+helixscreen = true
+recovery = false
+ab_updates = true
+kiln_host = false
+plugins = true
+root_agent = true
+plugin_object = "kiln_plugins"
+plugin_api_min = "1.0"
+web_ui = ["fluidd", "mainsail"]
+
+[kiln.status]
+survey = "done"
+kernel = "not-started"
+klipper = "in-progress"
+screen = "in-progress"
+updates = "in-progress"
+plugins = "not-started"

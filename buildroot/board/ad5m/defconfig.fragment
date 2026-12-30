@@ -1,0 +1,50 @@
+# Kiln OS for the Flashforge Adventurer 5M (R528, 128 MB): EXPERIMENTAL.
+#
+# Kiln's main image on the R528 platform. No kernel and no boot files: this
+# step runs on the printer's own Flashforge 5.4.61 kernel, which stays where
+# it is, and the system is an ext4 image. HelixScreen on the 800x480 panel.
+# Not for a printer you rely on (docs/devices.md, "Status";
+# docs/ad5m/README.md).
+# Build: buildroot/board/ad5m/build.sh
+# platform: r528
+# base: common
+
+# Only what is the AD5M's (tools/make_defconfig.py): the R528's lines come
+# from platform/r528/platform.defconfig, every printer's from
+# board/common/common.defconfig.
+
+BR2_KILN_PRINTER_AD5M=y
+# Patches to the packages, patches/<folder>/<package>: the shared ones
+# (every printer), then its own (eudev without inotify)
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_AD5X_PATH)/patches/shared $(BR2_EXTERNAL_AD5X_PATH)/patches/ad5m"
+BR2_REPRODUCIBLE=y
+
+BR2_TARGET_GENERIC_HOSTNAME="ad5m"
+# The kernel's console, as Flashforge's: UART3 at 115200 (this printer has no
+# ttyS0)
+BR2_TARGET_GENERIC_GETTY_PORT="ttyS3"
+BR2_TARGET_GENERIC_GETTY_BAUDRATE_KEEP=y
+BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_AD5X_PATH)/board/common/rootfs-overlay $(BR2_EXTERNAL_AD5X_PATH)/board/ad5m/rootfs-overlay"
+BR2_ROOTFS_POST_BUILD_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/common/post-build.sh $(BR2_EXTERNAL_AD5X_PATH)/board/ad5m/post-build.sh"
+BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_AD5X_PATH)/board/ad5m/post-image.sh"
+
+# No kiln-host, kiln-metadata or kiln-agent: Kiln's Rust programs aren't
+# built for armv7 yet (docs/devices.md, "Platforms"); klippy is the host
+# ([klipper] host in device.toml)
+# BR2_PACKAGE_KILN_HOST is not set
+# BR2_PACKAGE_KILN_METADATA is not set
+# BR2_PACKAGE_KILN_AGENT is not set
+
+BR2_PACKAGE_HELIXSCREEN=y
+BR2_PACKAGE_PYTHON3_ZLIB=y
+
+# Root: ext4 without a journal, mounted read-only (Flashforge's kernel has
+# no squashfs)
+# BR2_TARGET_ROOTFS_SQUASHFS is not set
+# BR2_TARGET_ROOTFS_SQUASHFS4_LZO is not set
+BR2_TARGET_ROOTFS_EXT2=y
+BR2_TARGET_ROOTFS_EXT2_4=y
+BR2_TARGET_ROOTFS_EXT2_LABEL="KILNROOT"
+BR2_TARGET_ROOTFS_EXT2_SIZE="512M"
+BR2_TARGET_ROOTFS_EXT2_MKFS_OPTIONS="-O ^has_journal"
+BR2_PACKAGE_HOST_E2FSPROGS=y
