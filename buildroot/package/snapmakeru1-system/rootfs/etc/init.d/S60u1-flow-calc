@@ -6,7 +6,7 @@
 # Snapmaker's system in the other slot into /data/kiln/vendor (u1-vendor.sh,
 # vendor-files.txt) and runs as klipper, the user of the FIFOs it makes
 # (/tmp/flow_calculator_req, _resp). Without it FLOW_CALIBRATE skips the
-# calibration and keeps the saved K (Klipper patch 0006).
+# calibration and keeps the saved K (Klipper patch 0106).
 # KILN_ROOT prefixes the paths (tests).
 umask 022
 # shellcheck disable=SC2034 # read by u1-vendor.sh's say
