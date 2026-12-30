@@ -1,0 +1,71 @@
+/*
+ * FIT for the U1's boot partition, the structure of Snapmaker's boot.img:
+ * images fdt / kernel / resource, configuration "conf", SHA-256 hashes.
+ * Load/entry 0xffffff00 / 0xffffff01 are Rockchip U-Boot's markers for
+ * "use fdt_addr_r / kernel_addr_r". The signature node has no value, as in
+ * Snapmaker's: this U-Boot checks the hashes only.
+ * Built with mkimage -E -p 0x800 -B 0x200, then kiln_bootimg.py finalize.
+ */
+/dts-v1/;
+
+/ {
+	description = "Kiln OS Snapmaker U1 boot image";
+	#address-cells = <1>;
+
+	images {
+		fdt {
+			data = /incbin/("@FDT@");
+			type = "flat_dt";
+			arch = "arm64";
+			compression = "none";
+			load = <0xffffff00>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		kernel {
+			data = /incbin/("@KERNEL@");
+			type = "kernel";
+			arch = "arm64";
+			os = "linux";
+			compression = "lz4";
+			entry = <0xffffff01>;
+			load = <0xffffff01>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		resource {
+			data = /incbin/("@RESOURCE@");
+			type = "multi";
+			arch = "arm64";
+			compression = "none";
+
+			hash {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "conf";
+
+		conf {
+			rollback-index = <0x00>;
+			fdt = "fdt";
+			kernel = "kernel";
+			multi = "resource";
+
+			signature {
+				algo = "sha256,rsa2048";
+				padding = "pss";
+				key-name-hint = "dev";
+				sign-images = "fdt", "kernel", "multi";
+			};
+		};
+	};
+};

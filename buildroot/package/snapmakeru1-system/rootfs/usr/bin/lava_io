@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# lava_io: the Snapmaker U1's board power, boot and reset pins, for Klipper
+# (klippy.py switches the heads' and the main board's supply with it) and for
+# the firmware tools. The names and the 0/1 meaning are the stock tool's; this
+# one writes the pins through the kernel's GPIO files, which S03u1-io exports
+# and gives to user klipper. No kernel module.
+#
+#   lava_io set NAME=0|1 [NAME=0|1 ...]    in the order given
+#   lava_io get NAME
+#   lava_io show
+#
+# *_BOOT: 1 = the board starts its firmware, 0 = it stays in the chip's ROM
+# loader at its next power-up (the pins are active low).
+SYS=${KILN_GPIO_SYS:-/sys/class/gpio}
+# a main board Kiln OS has no config for (u1-mcu): it isn't switched on
+MAIN_OFF=${KILN_U1_MAIN_OFF:-/run/kiln/main-board-off}
+
+pin() {		# NAME: sets n (GPIO number) and inv (1: active low)
+	inv=0
+	case $1 in
+	MAIN_USB_HUB_RESET) n=11 ;;
+	MAIN_MCU_POWER) n=16 ;;
+	MAIN_MCU_BOOT) n=20 inv=1 ;;
+	HEAD_MCU_POWER) n=21 ;;
+	HEAD_MCU0_BOOT) n=98 inv=1 ;;
+	HEAD_MCU1_BOOT) n=101 inv=1 ;;
+	HEAD_MCU2_BOOT) n=102 inv=1 ;;
+	USB_CAM_POWER) n=103 ;;
+	HEAD_MCU3_BOOT) n=105 inv=1 ;;
+	DYING_GASP) n=109 inv=1 ;;
+	*) echo "lava_io: no pin $1" >&2; return 1 ;;
+	esac
+}
+NAMES="MAIN_MCU_POWER MAIN_MCU_BOOT HEAD_MCU_POWER HEAD_MCU0_BOOT HEAD_MCU1_BOOT
+HEAD_MCU2_BOOT HEAD_MCU3_BOOT MAIN_USB_HUB_RESET USB_CAM_POWER DYING_GASP"
+
+get() {
+	pin "$1" || return 1
+	v=$(cat "$SYS/gpio$n/value" 2>/dev/null) || { echo "lava_io: $1: gpio$n is not exported" >&2; return 1; }
+	[ $inv = 0 ] || v=$((1 - v))
+	echo "$v"
+}
+
+case ${1:-} in
+set)
+	shift
+	[ $# -gt 0 ] || { echo "usage: lava_io set NAME=0|1 ..." >&2; exit 2; }
+	# all names and values checked before the first pin moves
+	for a; do
+		case $a in *=0|*=1) ;; *) echo "lava_io: $a: NAME=0 or NAME=1" >&2; exit 2 ;; esac
+		pin "${a%=*}" || exit 1
+		[ "${a%=*}" != DYING_GASP ] || { echo "lava_io: DYING_GASP is an input" >&2; exit 1; }
+	done
+	for a; do
+		if [ "$a" = MAIN_MCU_POWER=1 ] && [ -e "$MAIN_OFF" ]; then
+			echo "lava_io: the main board ($(cat "$MAIN_OFF")) isn't one Kiln OS knows: left off" >&2
+			continue
+		fi
+		pin "${a%=*}"
+		v=${a##*=}
+		[ $inv = 0 ] || v=$((1 - v))
+		echo "$v" > "$SYS/gpio$n/value" || { echo "lava_io: $a failed" >&2; exit 1; }
+	done
+	;;
+get) [ $# = 2 ] || { echo "usage: lava_io get NAME" >&2; exit 2; }
+	get "$2" || exit 1 ;;
+show) for p in $NAMES; do echo "$p=$(get "$p" 2>/dev/null || echo '?')"; done ;;
+*) echo "usage: lava_io set NAME=0|1 ... | get NAME | show"
+	echo "names:" $NAMES; [ "${1:-}" = help ] || exit 2 ;;
+esac

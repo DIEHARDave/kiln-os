@@ -1,0 +1,203 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 03:15:00 -0700
+Subject: [PATCH] kiln: a finished print says how to take it off
+
+Print Complete said nothing about a plate that is still hot, how the part
+comes off it, or that the plate goes back on. A line under it does, on the
+Print Status page and in the dialog, with the plate's temperature as it
+cools. No extra tap. Creator 5 only: on the AD5X it would cover the picture of
+the print every time.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_print_completion_modal.h             |  3 ++
+ src/ui/print/ui_print_completion_modal.cpp      | 50 +++++++++++++++++++++++++
+ tests/unit/test_print_completion.cpp            | 10 +++++
+ translations/en.yml                             |  2 +
+ translations/ru.yml                             |  2 +
+ ui_xml/components/print_status_preview_card.xml |  6 +++
+ ui_xml/print_completion_modal.xml               |  6 +++
+ 7 files changed, 79 insertions(+)
+
+diff --git a/include/ui_print_completion_modal.h b/include/ui_print_completion_modal.h
+index 0256518..3bae7e1 100644
+--- a/include/ui_print_completion_modal.h
++++ b/include/ui_print_completion_modal.h
+@@ -32,6 +32,9 @@ struct CompletionStats {
+     std::string filament;
+ };
+ 
++/// What to do with the part once the print has ended, for a bed at @p bed_c.
++std::string plate_advice(double bed_c);
++
+ /**
+  * @brief Build the completion modal's stat strings
+  *
+diff --git a/src/ui/print/ui_print_completion_modal.cpp b/src/ui/print/ui_print_completion_modal.cpp
+index 3a2fb8d..9208fe9 100644
+--- a/src/ui/print/ui_print_completion_modal.cpp
++++ b/src/ui/print/ui_print_completion_modal.cpp
+@@ -8,7 +8,9 @@
+ #include "ui_widget_ref.h"
+ 
+ #include "app_globals.h"
++#include "core/observer_factory.h"
+ #include "core/subject.h"
++#include "core/temperature_units.h"
+ #include "display_format.h"
+ #include "display_settings_manager.h"
+ #include "format_utils.h"
+@@ -16,8 +18,10 @@
+ #include "print_cost_service.h"
+ #include "printer_print_state.h"
+ #include "printer_state.h"
++#include "printer_temperature_state.h"
+ #include "widget_subjects.h"
+ 
++#include <spdlog/fmt/fmt.h>
+ #include <spdlog/spdlog.h>
+ 
+ #include <cstdio>
+@@ -47,6 +51,12 @@ static helix::Subject s_layers_subject;
+ static char s_filament_buf[64];
+ static helix::Subject s_filament_subject;
+ 
++// What to do with the finished part (Creator 5: a plate that lifts off)
++static char s_plate_buf[320];
++static helix::Subject s_plate_subject;
++static helix::Subject s_has_plate_subject;
++static ObserverGuard s_bed_observer;
++
+ static char s_cost_buf[48];
+ static helix::Subject s_cost_subject;
+ 
+@@ -67,6 +77,8 @@ void init_print_completion_subjects() {
+         s_has_filament_subject.init_int(1);
+         s_cost_subject.init_string(s_cost_buf, nullptr, sizeof(s_cost_buf), "");
+         s_has_cost_subject.init_int(0);
++        s_plate_subject.init_string(s_plate_buf, nullptr, sizeof(s_plate_buf), "");
++        s_has_plate_subject.init_int(0);
+ 
+         s_subjects.publish("print_completion_title", &s_title_subject);
+         s_subjects.publish("print_completion_filename", &s_filename_subject);
+@@ -78,9 +90,47 @@ void init_print_completion_subjects() {
+         s_subjects.publish("print_completion_has_filament", &s_has_filament_subject);
+         s_subjects.publish("print_completion_cost", &s_cost_subject);
+         s_subjects.publish("print_completion_has_cost", &s_has_cost_subject);
++        s_subjects.publish("print_completion_plate", &s_plate_subject);
++        s_subjects.publish("print_completion_has_plate", &s_has_plate_subject);
++#if defined(HELIX_KILN_CREATOR5)
++        // Not on the AD5X, where it covers the print's picture. The bed is
++        // followed all the time: the Print Status page shows this too
++        lv_subject_set_int(&s_has_plate_subject, 1);
++        auto& temps = get_printer_state().temperature_state();
++        static int s_owner = 0;
++        SubjectLifetime lifetime;
++        lv_subject_t* bed = temps.get_bed_temp_subject(lifetime);
++        s_bed_observer = helix::ui::observe<int>(
++            bed, &s_owner,
++            [](int*, int deci) {
++                // whole degrees: the text changes with those alone
++                static int s_shown = -1000;
++                const int whole = (deci + 5) / 10;
++                if (whole != s_shown && s_plate_subject.is_live()) {
++                    s_shown = whole;
++                    lv_subject_set_string(&s_plate_subject, plate_advice(whole).c_str());
++                }
++            },
++            lifetime);
++#endif
+     });
+ }
+ 
++// A part comes off a plate that has cooled about this far
++static constexpr double kPlateCoolC = 40.0;
++
++std::string plate_advice(double bed_c) {
++    if (bed_c <= kPlateCoolC) {
++        return lv_tr("Lift the build plate off and bend it a little: the print comes loose. Put "
++                     "the plate back before the next print.");
++    }
++    return fmt::format(
++        fmt::runtime(lv_tr("The build plate is still {}. Let it cool to about {}, then lift it "
++                           "off and bend it a little: the print comes loose. Put the plate back "
++                           "before the next print.")),
++        helix::units::format_display_temp(bed_c), helix::units::format_display_temp(kPlateCoolC));
++}
++
+ CompletionStats build_completion_stats(int duration_secs, int estimated_secs, int total_layers,
+                                        int filament_mm) {
+     CompletionStats out;
+diff --git a/tests/unit/test_print_completion.cpp b/tests/unit/test_print_completion.cpp
+index ca1aa8c..e9df105 100644
+--- a/tests/unit/test_print_completion.cpp
++++ b/tests/unit/test_print_completion.cpp
+@@ -666,3 +666,13 @@ TEST_CASE("began_new_job is the edge into a job, never a continuation",
+         CHECK_FALSE(began_new_job(PrintState::Cancelled, PrintState::Idle));
+     }
+ }
++
++TEST_CASE("plate_advice waits for the plate to cool", "[print_completion]") {
++    const std::string hot = helix::plate_advice(62.0);
++    CHECK(hot.find("62") != std::string::npos);
++    CHECK(hot.find("40") != std::string::npos);
++    CHECK(helix::plate_advice(31.0).find("cool") == std::string::npos);
++    // Either way the plate goes back on
++    CHECK(hot.find("back before the next print") != std::string::npos);
++    CHECK(helix::plate_advice(31.0).find("back before the next print") != std::string::npos);
++}
+diff --git a/translations/en.yml b/translations/en.yml
+index 013afdc..0457652 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7929,3 +7929,5 @@ translations:
+   '{} mm farther than at the start': '{} mm farther than at the start'
+   'The tower did not start: {}': 'The tower did not start: {}'
+   'Shutting down. Wait 30 seconds, then switch the printer off.': 'Shutting down. Wait 30 seconds, then switch the printer off.'
++  'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.'
++  'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 91f3845..acefa97 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -7977,3 +7977,5 @@ translations:
+   '{} mm farther than at the start': 'на {} мм дальше, чем в начале'
+   'The tower did not start: {}': 'Башня не запустилась: {}'
+   'Shutting down. Wait 30 seconds, then switch the printer off.': 'Выключение. Подождите 30 секунд, затем выключите принтер.'
++  'Lift the build plate off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Снимите печатную пластину и слегка согните её: деталь отделится. Верните пластину перед следующей печатью.'
++  'The build plate is still {}. Let it cool to about {}, then lift it off and bend it a little: the print comes loose. Put the plate back before the next print.': 'Печатная пластина ещё {}. Дайте ей остыть примерно до {}, затем снимите её и слегка согните: деталь отделится. Верните пластину перед следующей печатью.'
+diff --git a/ui_xml/components/print_status_preview_card.xml b/ui_xml/components/print_status_preview_card.xml
+index e1449d8..395e4ef 100644
+--- a/ui_xml/components/print_status_preview_card.xml
++++ b/ui_xml/components/print_status_preview_card.xml
+@@ -132,6 +132,12 @@
+                  width="content" height="content" variant="success" icon="check_circle" text="Print Complete!"
+                  clickable="false" focusable="false" style_radius="#space_lg" style_pad_left="#space_md"
+                  style_pad_right="#space_md" style_pad_top="#space_sm" style_pad_bottom="#space_sm"/>
++      <!-- Taking the part off; only on printers whose plate lifts off -->
++      <text_small name="complete_plate_label"
++                  width="100%" bind_text="print_completion_plate" long_mode="wrap" style_text_align="center"
++                  style_bg_color="#card_bg" style_bg_opa="180" style_radius="#space_sm" style_pad_all="#space_xs">
++        <bind_flag_if_eq subject="print_completion_has_plate" flag="hidden" ref_value="0"/>
++      </text_small>
+     </lv_obj>
+ 
+     <!-- PRINT CANCELLED OVERLAY: shown via show_cancelled_overlay (see COMPLETE above). -->
+diff --git a/ui_xml/print_completion_modal.xml b/ui_xml/print_completion_modal.xml
+index 1b70ca2..1da93c7 100644
+--- a/ui_xml/print_completion_modal.xml
++++ b/ui_xml/print_completion_modal.xml
+@@ -62,6 +62,12 @@
+         <text_small name="cost_label" bind_text="print_completion_cost"/>
+       </lv_obj>
+     </lv_obj>
++    <!-- Taking the part off; only on printers whose plate lifts off -->
++    <text_small name="plate_label"
++                width="100%" bind_text="print_completion_plate" long_mode="wrap" style_text_align="left"
++                style_text_color="#text_muted">
++      <bind_flag_if_eq subject="print_completion_has_plate" flag="hidden" ref_value="0"/>
++    </text_small>
+     <dialog_frame-footer>
+       <!-- Button row: OK always; "Start next: <name>" only while the queue has
+          jobs — job_queue_count drives the secondary's visibility, the

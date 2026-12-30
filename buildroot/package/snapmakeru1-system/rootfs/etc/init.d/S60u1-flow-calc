@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the flow calculator of Snapmaker's flow calibration
+# (FLOW_CALIBRATE, flow_calibrator.py), before Klipper. flow_calc_server is
+# Snapmaker's and closed, so it is not in Kiln OS: it is copied once from
+# Snapmaker's system in the other slot into /data/kiln/vendor (u1-vendor.sh,
+# vendor-files.txt) and runs as klipper, the user of the FIFOs it makes
+# (/tmp/flow_calculator_req, _resp). Without it FLOW_CALIBRATE skips the
+# calibration and keeps the saved K (Klipper patch 0106).
+# KILN_ROOT prefixes the paths (tests).
+umask 022
+# shellcheck disable=SC2034 # read by u1-vendor.sh's say
+TAG=u1-flow-calc
+. "${KILN_ROOT:-}/usr/lib/kiln/u1-vendor.sh"
+FILE=/usr/bin/flow_calc_server
+PID=$R/run/u1-flow-calc.pid
+LOGS=/home/klipper/printer_data/logs
+
+# Every flow_calc_server, also one started by hand: it catches SIGTERM but
+# stays blocked opening its FIFO until a client comes, so only SIGKILL ends
+# it at once; its PID file (/tmp/flow_calculator.pid) stops a second one
+strays() {
+	killall -TERM flow_calc_server 2>/dev/null || return 0
+	sleep 1
+	killall -KILL flow_calc_server 2>/dev/null
+	rm -f "$R/tmp/flow_calculator.pid"
+}
+
+start() {
+	vendor $FILE || { say "flow calibration is skipped: no flow calculator"; return 0; }
+	start-stop-daemon -K -t -p "$PID" >/dev/null 2>&1 && return 0
+	strays
+	# started again if it ends (a crash would leave the FIFOs without a reader)
+	start-stop-daemon -S -b -m -p "$PID" -c klipper -x /bin/sh -- -c \
+		"while :; do $V$FILE --log-dir $LOGS; sleep 5; done"
+	say "flow calculator started"
+}
+
+stop() {
+	[ ! -f "$PID" ] || start-stop-daemon -K -q -p "$PID"
+	rm -f "$PID"
+	strays
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+restart) stop; start ;;
+esac
+exit 0

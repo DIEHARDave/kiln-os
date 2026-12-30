@@ -1,0 +1,4 @@
+# Snapmaker's own board firmware that Kiln OS's Klipper for the U1 works with
+# (the build part of the boards' USB product strings): boards with one of
+# these are left as they are (u1-mcu)
+20261207143731-107748fea9	2.2.0.262

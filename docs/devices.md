@@ -471,8 +471,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   (`board/common/post-build.sh`) makes `/usr/lib/kiln/device/root-agent`,
   and the agent's gate (`lib/printer.sh` `kiln_root_agent`) runs the
   device mode where it finds it: one loop that answers only
-  `plugin-request`, `restart-moonraker`, `install` and `boot-recovery`,
-  with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
+  `plugin-request`, `restart-moonraker`, `install`, `boot-recovery` and
+  `return-stock`, with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
   recovery, IFS, screen, memory, web interface or kiln-host requests, and
   no Rust agent.
   Without the marker the agent does nothing on another printer, as before.
@@ -518,7 +518,13 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   line the reason; anything else failed). An image without the file
   answers `not_available`. The Neptune 4 Max's starts its recovery once.
 
-Today: the Neptune 4 Max (`docs/neptune4max/updates.md`) and the Creator 5 (plugins only: its
+- `return-stock` (Moonraker's `POST /machine/kiln_os/return_stock`,
+  offered where the device's feature `os.return_stock` is true): the same
+  with `/usr/lib/kiln/device/return-stock --no-reboot`. The Snapmaker U1's
+  starts Snapmaker's firmware in the other slot.
+
+Today: the Neptune 4 Max (`docs/neptune4max/updates.md`), the Snapmaker U1
+(`docs/snapmakeru1/updates.md`) and the Creator 5 (plugins only: its
 image has no installer, so an install is refused). The paths keep
 their `ad5x` names (`/data/ad5x/kiln-update`, `S68ad5x-update-agent`):
 renaming them would change every AD5X in the field.
@@ -674,7 +680,10 @@ A device that needs a file from its stock system lists it in
 `board/<device>/vendor-files.txt` (path on the stock system, sha256, why).
 Kiln's install copies those from the printer itself into
 `/data/kiln/vendor/` and checks the hash; nothing on the list is ever put
-in a repository, an image or a download. Both lists are empty today: the
+in a repository, an image or a download. A file may have several hashes,
+comma-separated, one per stock version. The Snapmaker U1's list has its
+camera's files, copied by `S63u1-camera`, and the flow calibration's
+calculator, copied by `S60u1-flow-calc` (both with `u1-vendor.sh`); the other lists are empty today: the
 AD5X's vendor files are still copied by `ad5x-vendor` into
 `/data/ad5x/vendor`, as before the list.
 

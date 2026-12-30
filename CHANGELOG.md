@@ -11,6 +11,32 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+## v1.3.1-rc9 (2026-12-30)
+
+- **Skip works on the setup's touch calibration page** (AD5X). A tap on it started the calibration or counted as a touch on the target. Cancel in the touch calibration under Settings had the same fault.
+
+- **OrcaSlicer shows the right filament again after AFC or Happy Hare is turned off** (AD5X; reported by goldfinv on Discord, thanks!). Their old slot entries stayed in the printer's database, and OrcaSlicer's filament sync read those instead of Kiln's, so a slot changed from PLA to PETG on the touch screen was still PLA in OrcaSlicer. Kiln OS now removes such leftovers when Klipper starts.
+
+- **A clean nozzle for every Z offset test patch** (AD5X; suggested by goldfinv on Discord, thanks!). In the setup's Z offset step the nozzle stays hot while you look at a patch, so PETG oozed and spoiled the next one. Before every patch after the first the nozzle now goes to the purge box, pushes out 12 mm, drops the cooled strand and is wiped and brushed; that takes about 15 seconds, and the screen says it is cleaning the nozzle. What you set with Closer and Away stays. To turn it off, put `patch_clean_gcode:` with nothing after it under `[ad5x_setup]` in `local.cfg`.
+
+- **The Z offset estimate on an evenly warm bed** (AD5X; suggested by goldfinv on Discord, thanks!). `BED_SOAK_CALIBRATE BED=60 ESTIMATE=1` measures the Z offset with the bed's load cells once the bed has settled, before the heaters go off. It only tells you the value, the one saved now and the command to use it; it changes nothing by itself. Without `ESTIMATE=1` the calibration is as before.
+
+- **Clearer screens and tutorials for a first printer** (PR #125 by jolting, thanks!). The entries below come from it.
+
+- **Tutorials, for those who want them**: the setup asks once how much the screen should explain. On a first 3D printer each page explains itself the first time it opens, Home leads through the first print, and a print asks first whether the build plate is empty. Someone who only doesn't know this printer gets just what is special about it (the Creator 5's toolheads, docks and alignment bowl, the AD5X's four spools on one nozzle). "No tutorials" shows nothing, the Welcome Tour included. Settings, Help & About changes it and has every explanation to read again. A printer that is already set up isn't asked and shows none.
+
+- **The screen shows Celsius unless you choose Fahrenheit.** With a US time zone it started in Fahrenheit, while filament labels and slicers use Celsius. The setup and Settings still offer both. A printer that is already set up keeps the unit it has: change it in Settings.
+
+- The emergency stop button on the screen says STOP instead of showing a "!", and no longer covers the Back button of the calibration pages.
+
+- **A material on the Filament page heats only the nozzle**, not the bed or the chamber as well: loading and purging don't need them. Preheat on the Home page and the temperature pages still heat the bed.
+
+- **Pressure advance tuning no longer asks whether the printer is direct drive or Bowden**: Kiln's printers are known. Keep now means the value from before the test, a tower that can't start says why, and the paper test says how much closer the nozzle is than at the start. After Shut down the screen says when to switch the printer off.
+
+- **The screen offers the HelixPrint plugin only where it can be installed.** On the Creator 5 it offered the install, which then failed with "Plugin helix_print is made for the AD5X". Nothing changes on the AD5X.
+
+- **The Creator 5 is still experimental and has no official release yet.** jolting's work on it goes on (PR #125, thanks!): guided calibrations, an easier first setup and step-by-step filament changes. The full list is in `docs/creator5/changes.md`. There are no Creator 5 files to download.
+
 ## v1.3.1-rc8 (2026-12-29)
 
 - **Touches on the browser screen work with touch screens that don't say "touch" in their name** (PR #145 by DIEHARDave, thanks!). The browser screen looked for a touch screen only by name, so with some drivers every touch from the browser failed. Now a device that reports touches with absolute X and Y counts as well. Printers whose touch screen was found before keep the same one.

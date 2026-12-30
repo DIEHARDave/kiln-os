@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] region: Celsius is the default everywhere
+
+A US time zone made the screen start in Fahrenheit, while filament labels,
+slicers and G-code are in Celsius: 220 typed for PLA was 104 C. Fahrenheit
+stays a choice in the setup and in Settings.
+
+Upstream-Status: Inappropriate [Kiln's choice]
+---
+ src/settings/region_defaults.cpp      | 3 ++-
+ tests/unit/test_temperature_units.cpp | 8 ++++----
+ 2 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/src/settings/region_defaults.cpp b/src/settings/region_defaults.cpp
+index 912520c..69c3e34 100644
+--- a/src/settings/region_defaults.cpp
++++ b/src/settings/region_defaults.cpp
+@@ -89,7 +89,8 @@ bool is_us_timezone(const std::string& timezone_iana) {
+ 
+ RegionDefaults region_defaults(const std::string& language, const std::string& timezone_iana) {
+     if (is_us_timezone(timezone_iana)) {
+-        return {units::TempUnit::Fahrenheit, DateFormat::MDY};
++        // Celsius here too: filament, slicers and G-code are in Celsius
++        return {units::TempUnit::Celsius, DateFormat::MDY};
+     }
+     DateFormat date = default_date_format_for_language(language);
+     if (date == DateFormat::MDY && !timezone_iana.empty()) {
+diff --git a/tests/unit/test_temperature_units.cpp b/tests/unit/test_temperature_units.cpp
+index 97e60c5..abdfd41 100644
+--- a/tests/unit/test_temperature_units.cpp
++++ b/tests/unit/test_temperature_units.cpp
+@@ -216,10 +216,10 @@ TEST_CASE("temperature units: the keypad takes °F and hands back whole Celsius"
+ 
+ TEST_CASE("temperature units: region defaults follow the zone, then the language", "[temp_units]") {
+     using helix::region_defaults;
+-    CHECK(region_defaults("en", "America/Chicago").temp_unit == kF);
++    CHECK(region_defaults("en", "America/Chicago").temp_unit == kC);
+     CHECK(region_defaults("en", "America/Chicago").date_format == DateFormat::MDY);
+-    CHECK(region_defaults("zh", "Pacific/Honolulu").temp_unit == kF);
+-    CHECK(region_defaults("en", "US/Eastern").temp_unit == kF);
++    CHECK(region_defaults("zh", "Pacific/Honolulu").temp_unit == kC);
++    CHECK(region_defaults("en", "US/Eastern").temp_unit == kC);
+     CHECK(region_defaults("en", "Europe/London").temp_unit == kC);
+     CHECK(region_defaults("en", "Europe/London").date_format == DateFormat::DMY);
+     CHECK(region_defaults("en", "America/Mexico_City").temp_unit == kC);
+@@ -336,7 +336,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     auto* step = helix::wizard::get_wizard_appearance_step();
+     step->register_callbacks();
+     REQUIRE(step->create(test_screen()) != nullptr);
+-    CHECK(display.get_temp_unit() == kF);
++    CHECK(display.get_temp_unit() == kC);
+     CHECK(display.get_date_format() == DateFormat::MDY);
+ 
+     // Another zone moves both rows while nobody has picked them.

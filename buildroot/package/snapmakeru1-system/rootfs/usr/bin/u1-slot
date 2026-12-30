@@ -1,0 +1,203 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""u1-slot: the Snapmaker U1's A/B slot state.
+
+  u1-slot show       RUNNING=, TRY= (the running slot isn't confirmed yet)
+                     and a line per slot
+  u1-slot confirm    the running slot works: successful, no tries left to
+                     count, the slot of the last good boot (what Snapmaker's
+                     "updateEngine --misc=now" writes at every start)
+  u1-slot failed     the running slot doesn't work: U-Boot takes the other
+                     one, if that one ever worked (else nothing changes)
+  u1-slot other [N]  start the other slot next, tried N times (default 3)
+  u1-slot other --keep-changes  the same, and the system there keeps what was
+                     changed in it (its overlay on /oem). Snapmaker's updater,
+                     which installed Kiln OS, made it forget that at its next
+                     start: files and settings as new. For a system that kept
+                     its changes before (/oem/.debug, as other firmware can); useful
+                     until that system has started once
+  u1-slot clear-other  the other slot is about to be written: never start it
+  u1-slot written [N]  it is written and read back: start it next (default 3)
+  u1-slot trial [N]  the running slot's kernel is about to be written: N tries
+                     (default 3), then the other slot
+
+The state is Android's AvbABData, 32 bytes at 2048 in the misc partition,
+which the printer's SPL and U-Boot read: a slot starts if its priority isn't
+0 and it is marked successful or has tries left; the higher priority first.
+It is written only when it was valid before, or by "confirm".
+KILN_MISC and KILN_CMDLINE replace the partition and /proc/cmdline (tests),
+KILN_OEM_DIR the mounted /oem.
+"""
+import glob
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+OFFSET = 2048
+MAGIC = b'\0AB0'
+FMT = '>4sBB2s4s4sB11s'
+NAMES = 'ab'
+
+
+def die(msg):
+    sys.exit('u1-slot: ' + msg)
+
+
+def partition(name):
+    """on the eMMC: an SD card or a USB disk may have partitions of the same
+    names"""
+    for u in sorted(glob.glob('/sys/class/block/mmcblk*/uevent')):
+        with open(u) as f:
+            v = dict(l.strip().split('=', 1) for l in f if '=' in l)
+        try:
+            with open(os.path.join(os.path.dirname(u), '..', 'device', 'type')) as f:
+                emmc = f.read().strip() == 'MMC'
+        except OSError:
+            emmc = False
+        if emmc and v.get('PARTNAME') == name:
+            return '/dev/' + v['DEVNAME']
+    die('no %s partition' % name)
+
+
+def misc():
+    return os.environ.get('KILN_MISC') or partition('misc')
+
+
+def keep_changes():
+    """the two files whose absence tells Snapmaker's system (and one built on it) to
+    start as new: .debug its overlay, .printer_data its settings"""
+    def mark(d):
+        if not os.path.isdir(d + '/overlay/upper'):
+            die('no changes of the other system on /oem')
+        for n in ('.debug', '.printer_data'):
+            with open(os.path.join(d, n), 'a') as f:
+                os.fsync(f.fileno())
+        fd = os.open(d, os.O_RDONLY)
+        os.fsync(fd)
+        os.close(fd)
+
+    if os.environ.get('KILN_OEM_DIR'):
+        return mark(os.environ['KILN_OEM_DIR'])
+    # Kiln OS has it read-only, its journal left alone (S04kiln-data): it can't
+    # be made writable, only mounted again
+    dev, d = partition('oem'), '/run/oem-rw'
+    ro = ['mount', '-t', 'ext4', '-o', 'ro,noload,nosuid,nodev', dev, '/oem']
+    was = os.path.ismount('/oem')
+    if was and subprocess.run(['umount', '/oem']).returncode:
+        die('/oem is in use')
+    try:
+        os.makedirs(d, exist_ok=True)
+        if subprocess.run(['mount', '-t', 'ext4', '-o', 'nosuid,nodev', dev, d]).returncode:
+            die("/oem can't be written")
+        try:
+            mark(d)
+        finally:
+            subprocess.run(['umount', d])
+    finally:
+        if was:
+            subprocess.run(ro)
+
+
+def running():
+    with open(os.environ.get('KILN_CMDLINE', '/proc/cmdline')) as f:
+        for w in f.read().split():
+            if w in ('android_slotsufix=_a', 'android_slotsufix=_b'):
+                return NAMES.index(w[-1])
+    die('no android_slotsufix= on the kernel command line')
+
+
+class State:
+    def __init__(self, dev):
+        self.dev = dev
+        with open(dev, 'rb') as f:
+            f.seek(OFFSET)
+            raw = f.read(32)
+        magic, major, _, _, a, b, self.last, _ = struct.unpack(FMT, raw[:28])
+        self.valid = (magic == MAGIC and major <= 1 and
+                      struct.unpack('>I', raw[28:])[0] == zlib.crc32(raw[:28]))
+        # priority, tries left, successful
+        self.slots = [list(a[:3]), list(b[:3])] if self.valid else \
+            [[15, 7, 0], [14, 7, 0]]
+        if not self.valid:
+            self.last = 0
+
+    def write(self):
+        raw = struct.pack(FMT, MAGIC, 1, 0, b'\0\0',
+                          bytes(self.slots[0] + [0]), bytes(self.slots[1] + [0]),
+                          self.last, bytes(11))
+        raw += struct.pack('>I', zlib.crc32(raw))
+        # the whole 4 KiB block around it, as it is
+        with open(self.dev, 'r+b', buffering=0) as f:
+            block = bytearray(f.read(4096))
+            if bytes(block[OFFSET:OFFSET + 32]) == raw:
+                return
+            block[OFFSET:OFFSET + 32] = raw
+            f.seek(0)
+            f.write(block)
+            os.fsync(f.fileno())
+            f.seek(0)
+            if f.read(4096) != block:
+                die('the slot state did not read back as written')
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    keep = cmd == 'other' and '--keep-changes' in sys.argv
+    if keep:
+        sys.argv.remove('--keep-changes')
+    if cmd not in ('show', 'confirm', 'failed', 'other', 'clear-other', 'written', 'trial'):
+        print(__doc__.strip())
+        sys.exit(2)
+    st, me = State(misc()), running()
+    other = 1 - me
+    if cmd == 'show':
+        print('RUNNING=' + NAMES[me])
+        if not st.slots[me][2]:
+            print('TRY=' + NAMES[me])
+        print('VALID=%d' % st.valid)
+        for i, (p, t, s) in enumerate(st.slots):
+            print('SLOT_%s=priority %d tries %d successful %d' % (NAMES[i].upper(), p, t, s))
+        return
+    if cmd == 'confirm':
+        st.slots[me][1:] = [0, 1]
+        if not st.slots[me][0]:
+            st.slots[me][0] = 15
+        st.last = me
+    elif cmd == 'failed':
+        if not st.valid or not st.slots[other][2] or not st.slots[other][0]:
+            print('u1-slot: slot %s never worked: staying with %s' % (NAMES[other], NAMES[me]))
+            return
+        st.slots[me] = [0, 0, 0]
+        st.last = other
+    else:
+        if not st.valid:
+            die('the slot state is not valid: confirm the running slot first')
+        if not st.slots[me][2]:
+            die('the running slot is not confirmed yet')
+        if cmd == 'clear-other':
+            st.slots[other] = [0, 0, 0]
+            st.last = me
+            st.write()
+            print('u1-slot: slot %s is empty' % NAMES[other])
+            return
+        if cmd == 'trial':
+            if not st.slots[other][0] or not st.slots[other][2]:
+                die('slot %s never worked: nothing to fall back on' % NAMES[other])
+        elif cmd == 'other' and not st.slots[other][0]:
+            die('slot %s holds no system that starts: install one' % NAMES[other])
+        tries = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+        if not 1 <= tries <= 7:
+            die('1 to 7 tries')
+        if keep:
+            keep_changes()
+        new, old = (me, other) if cmd == 'trial' else (other, me)
+        st.slots[new] = [15, tries, 0]
+        st.slots[old][0] = 14
+    st.write()
+    print('u1-slot: ' + ', '.join('%s: priority %d tries %d successful %d' % (NAMES[i], *s)
+                                  for i, s in enumerate(st.slots)))
+
+
+main()

@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the pins that power and reset the boards (lava_io), exported
+# for user klipper, and a clean power-up of the main board and the four heads:
+# whatever ran before this start (another slot's Klipper, a flash), their
+# firmware starts from reset, out of the ROM loader.
+SYS=/sys/class/gpio
+case "$1" in
+start)
+	export_pin() {	# NUMBER DIRECTION (high, low: an output from that level; in)
+		[ -d $SYS/gpio$1 ] || echo "$1" > $SYS/export 2>/dev/null
+		if [ ! -d $SYS/gpio$1 ]; then
+			echo "u1-io: gpio$1 is not there"
+			return 1
+		fi
+		echo "$2" > $SYS/gpio$1/direction
+		chgrp klipper $SYS/gpio$1/value && chmod 0664 $SYS/gpio$1/value
+	}
+	# the boot pins first (low: run the firmware), then the supplies off
+	for n in 20 98 101 102 105; do export_pin $n low; done
+	export_pin 16 low
+	export_pin 21 low
+	export_pin 103 low
+	export_pin 109 in
+	export_pin 11 low
+	# off for 2 s: on early heads a quick off and on of their 5 V supply
+	# raised it to 24 V (Snapmaker's systemUpgrade.sh)
+	sleep 2
+	lava_io set MAIN_USB_HUB_RESET=1 MAIN_MCU_POWER=1 HEAD_MCU_POWER=1 USB_CAM_POWER=1 &&
+		echo "u1-io: boards powered"
+	;;
+stop)
+	# heaters and motors off with the system
+	lava_io set HEAD_MCU_POWER=0 MAIN_MCU_POWER=0
+	;;
+esac
+exit 0

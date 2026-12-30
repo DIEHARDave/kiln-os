@@ -56,6 +56,7 @@ ExtraBold, the tagline in Noto Sans Regular, on Ground. Only the tagline changes
 | Start-up logo, AD5X | 800x480 | `buildroot/board/ad5x/rootfs-overlay/usr/share/ad5x/logo.jpg` + `logo-16.raw.gz`, `logo-32.raw.gz` |
 | Start-up logo, Creator 5 / 5 Pro | 800x480, turned for its 480x800 panel | `board/creator5/.../logo.jpg` + `logo-32-1920.raw.gz` |
 | Start-up logo, Adventurer 5M | 800x480 | `board/ad5m/.../logo.jpg` + `logo-32.raw.gz` |
+| Start-up logo, Snapmaker U1 | 480x320 | `board/snapmakeru1/.../logo.jpg` + `logo-16-960.raw.gz`, `logo-32-1920.raw.gz`; the same lockup as `board/snapmakeru1/boot-image/logo.bmp` (U-Boot and kernel) |
 | Recovery logo (shared) | 800x480 | `board/common/recovery/.../recovery-logo.jpg` (+ the Creator 5's turned frame) |
 | Start-up and recovery logo, a new printer | its panel, e.g. 480x272 or 1024x600 | `board/<id>/` and `board/<id>-recovery/` (below) |
 | README hero | 480x140 SVG, 960x280 PNG | `logo/kiln-lockup-dark.*` |

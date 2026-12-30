@@ -26,6 +26,7 @@ test_stock_firmware.py      ad5x
 test_ad5x_identity.py       ad5x
 test_ad5x_config_merge.py   ad5x
 test_ad5x_nozzle_prepare.py ad5x
+test_patch_clean.py         ad5x
 # The IFS's loaded-slot map by colour (test_ifs.py is the builder's)
 test_ifs_matching.py        ad5x
 # Start-up scripts per printer
@@ -120,6 +121,14 @@ test_check_c5_mainboard_image.py creator5
 test_flash_gd32.py          creator5
 test_creator5_stepglue.sh   creator5
 test_creator5_stagec.sh     creator5
+
+# The Snapmaker U1's own: the boards' firmware, the case camera, flow
+# calibration, a firmware file into the other slot, the slot tool
+test_u1_camera.py           snapmakeru1
+test_u1_flow_calc.py        snapmakeru1
+test_u1_mcu.py              snapmakeru1
+test_u1_update.py           snapmakeru1
+test_u1bin.py               snapmakeru1
 
 # Not run by tools/test_printer.sh ("-"): the builder runs these
 # (tools/autobuild.sh), or they need a built image, hardware, the network

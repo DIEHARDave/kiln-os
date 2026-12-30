@@ -8,11 +8,11 @@ with any system update ("Public and internal names" below).
 
 ## Version
 
-Current: **1.30**.
+Current: **1.31**.
 
 - In Klipper: `printer.ad5x_plugins.api_version` (also printed by
   `LIST_PLUGINS`).
-- On the system: `AD5X_PLUGIN_API="1.30"` in `/usr/lib/os-release`
+- On the system: `AD5X_PLUGIN_API="1.31"` in `/usr/lib/os-release`
   (`/etc/os-release`), for scripts.
 - In the code: `PLUGIN_API_VERSION` in `klipper/common/extras/ad5x_plugins.py`
   (the build copies it to os-release). `tools/test_plugin_api_doc.py`
@@ -82,6 +82,7 @@ they are loaded".
 | 1.28 | 2026-12-20 | v1.3.0 | A Moonraker component can take sliced `.3mf` uploads over from Kiln's unpack (Moonraker patch 0016, "Moonraker"): `file_manager.kiln_3mf_hand_over("<component>", outputs=None)`, `kiln_3mf_hand_over(None)` gives them back; with `outputs`, a print started by the `.3mf`'s name starts the G-code the component wrote for it (several: refused with the list, 400 `bad_3mf`). Detect it with `hasattr(file_manager, "kiln_3mf_hand_over")`. HelixPrint 1.5.4+kiln.2 uses it. Nothing changes without a component that calls it |
 | 1.29 | 2026-12-21 | next | Several tools on one printer (the Creator 5; "Several tools" below): `KILN_TOOL_TEMP`, `KILN_REQUIRE_TOOL`, kiln-tools.cfg's `M104`, `M109`, `SET_HEATER_TEMPERATURE` and `M900`, `SET_PRESSURE_ADVANCE` `T=`, `ACTIVATE_EXTRUDER` and `TURN_OFF_HEATERS` wrapped, `printer.kiln_tools`; each tool's material (`KILN_SET_MATERIAL`, `KILN_MATERIALS`, `printer.kiln_materials`, "A plugin that manages the filament"); the nozzle wiper (`KILN_NOZZLE_WIPE`, `KILN_NOZZLE_WIPER`, `NOZZLE_WIPER_SETUP`, `printer.kiln_nozzle_wipe`); `printer.kiln_tool_offsets` and `printer.kiln_print_start` `cancel`; `plugin.json` `provides` `"lanes"`; a plugin's `parts` checked as its `plugin.cfg` is (Klipper's parser, names reserved by Kiln); the `motion.drivers` parameter `type` (`tmc`, `integrated`; docs/devices.md) for `hardware` `params`. A GPIO line's pull-up or pull-down, asked for when a plugin opens it through the GPIO character device, reaches the X2600 pin controller on both kernels ("GPIO pull-up and pull-down", issue #130). On 1.28 and older the pull flag is accepted and ignored: require 1.29 for a plugin that depends on the pull. Nothing else changes; on a printer with one hotend none of the new multi-tool modules is loaded. The IFS: `IFS_FILE_FIRST_TOOL` and `printer.ifs.file_first_tool` (the printing file's first tool change, for a start G-code without `TOOL=`; zmod-compat 1.7.0's `START_PRINT` uses it) |
 | 1.30 | 2026-12-28 | next | Setup steps: `SETUP_WIZARD_STEP ACTION=show` shows a step's open question again after its prompt was closed; `register_step(..., on_request=True)` adds a step that is only started by its name. The nozzle wiper: `KIND=pad` (a pad fixed beside the purge spot) for `KILN_NOZZLE_WIPER`, `TRACE=1` for `KILN_NOZZLE_WIPE`. `lane_data`: with `[ifs]` or `[kiln_materials]` `enable: False` Kiln writes no lanes and deletes the ones it wrote, also without `"provides": ["lanes"]` (before: four empty lanes; PR #143 by DIEHARDave). Nothing else changes; a plugin made for 1.29 runs as it is |
+| 1.31 | 2026-12-29 | next | Setup steps: `ask(..., until=)` takes an answer the printer sees by itself. `BED_SOAK_CALIBRATE ESTIMATE=1`. Nothing else changes; a plugin made for 1.30 runs as it is |
 
 **1.5\*** marks the few items that came with a later 1.5 release:
 `LOG_MODE` and `printer.ad5x_log` (v0.0.53), `printer.ad5x_soak.cancel`
@@ -708,7 +709,7 @@ Helpers for the handler (all on the same object):
 | `place_nozzle()` | Z can't home: motors off, the owner puts the nozzle `place_height` (20 mm) over the bed centre by hand (prompt `place_nozzle`), X and Y home, Z is set there. Returns that Z |
 | `paper_test(command)` | Run a command that opens Klipper's manual probe (`PROBE_CALIBRATE`, `PROBE_EDDY_CURRENT_CALIBRATE`), and wait for the paper test (prompt `paper_test`, `ACTION=adjust DELTA=` and `ACTION=accept`) |
 | `heat_and_wait(targets, progress=(0., 1.))` | Heaters `{name: temp}` on, wait within 1 C |
-| `ask(title, text, buttons, prompt=None)` | A question with buttons `[(label, key[, style])]`; returns the key pressed. The answer is `SETUP_WIZARD_STEP ACTION=answer ANSWER=<key>` (the buttons send it; a key `accept` also takes `ACTION=accept`); `printer.kiln_setup.prompt` is `prompt` (default: the step's name). A prompt closed without an answer leaves the step waiting: `ACTION=show`, or the same step started again with the same parameters, shows it again (1.30). No answer in `user_timeout`: a command error |
+| `ask(title, text, buttons, prompt=None, until=None)` | A question with buttons `[(label, key[, style])]`; returns the key pressed. The answer is `SETUP_WIZARD_STEP ACTION=answer ANSWER=<key>` (the buttons send it; a key `accept` also takes `ACTION=accept`); `printer.kiln_setup.prompt` is `prompt` (default: the step's name). A prompt closed without an answer leaves the step waiting: `ACTION=show`, or the same step started again with the same parameters, shows it again (1.30). No answer in `user_timeout`: a command error. `until` is called while it waits, about ten times a second; a value it returns is the answer, for what the printer sees by itself (a tool back in its dock; 1.31) |
 | `result(text)`, `needs_save()` | The step's line in the summary (`results.<step>`); something waits for Save (`pending_save`) |
 | `settings(section)`, `pending(section)` | A section as Klipper read it; its options set this session and not saved yet |
 | `step_done(message=None)`, `step_failed(message)` | End the step here (failed: a command error) |
@@ -1017,7 +1018,7 @@ stable plugin interface.
 | `PLAY_MIDI` | `FILE=` | A MIDI file from the config folder's `midi/` or the image's sounds | 1.4 |
 | `PLAY_SOUND`, `SOUND_STOP` | `EVENT=` startup\|start\|complete\|error\|cancelled\|paused\|refill | An event's sound / stop | 1.4 |
 | `SOUND_SETUP` | `[ENABLE=0\|1]` `[VOLUME=0-100]` `[<EVENT>=<file>\|0]` | Speaker settings | 1.4 |
-| `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=5\|1]` `[NOZZLE=140]` `[INTERVAL=]` `[STABLE=0.005]` `[WINDOW=120]` `[MAX=1500]` `[FORCE=1]` | Measure the bed's settling after heating (`docs/print-start.md`) | 1.4 |
+| `BED_SOAK_CALIBRATE` | `BED=` `[POINTS=5\|1]` `[NOZZLE=140]` `[INTERVAL=]` `[STABLE=0.02]` `[WINDOW=240]` `[MAX=1500]` `[FORCE=1]` `[ESTIMATE=1]` | Measure the bed's settling after heating (`docs/print-start.md`); 1.31: `ESTIMATE=1` then runs `Z_OFFSET_ESTIMATE` on the settled bed and says the result, never sets it | 1.4 |
 | `BED_SOAK_ENABLE` | `[ENABLE=0\|1]` | The soak on/off for every print, saved | 1.4 |
 | `BED_SOAK_START`, `BED_SOAK_WAIT` | `BED=` `FROM=` `[SECONDS=]` `[MODE=time\|probe]` `[POINTS=]` | `PRINT_START`'s soak | 1.4 |
 | `SET_NOZZLE_SIZE` | `SIZE=` 0.2\|0.25\|0.4\|0.6\|0.8\|1.0 `[RESTART=0]` | Saved in `nozzle.cfg`, Klipper restarts | 1.4 |
@@ -1088,6 +1089,9 @@ these; check `'kiln_tools' in printer` first.
 | `KILN_REQUIRE_TOOL` | `T=<n>` (-1: none) `[WHAT=<name>]` | Stops with an error unless tool n is in use and every other tool parked (`T=-1`: all parked); asks the tool changer when it runs | 1.29 |
 | `M104`, `M109` | `S=` `[T=]` | kiln-tools.cfg: `KILN_TOOL_TEMP` (`M109`: `WAIT=1`); without T the tool in use | 1.29 |
 | `SET_HEATER_TEMPERATURE` | Klipper's | kiln-tools.cfg: a hotend through `KILN_TOOL_TEMP HEATER=`, every other heater as Klipper's | 1.29 |
+| `KILN_PRINT_TOOL` | `T=<n>` | Creator 5 (print.cfg): answers `PRINT_START`'s question for a file without `TOOL=` when several tools have filament: the held print goes on with that tool. Refused when no print waits | 1.31 |
+| `KILN_CHANGE_FILAMENT` | `[T=<n>]` | Creator 5 (setup.cfg): the guided filament change of one tool, by hand and step by step on the screen; without `T` it asks which | 1.31 |
+| `KILN_Z_OFFSET` | `[T=<n>] SET=<mm>`; `[T=<n>] ADJUST=<mm>`; `ALL=1 ADJUST=<mm>`; `SAVE=1`; none: shows them | Creator 5 (creator5_nozzle_floor.py): a tool's height over the bed, `ALL=1` every tool's. `ADJUST` comes on top of a live babystep: to keep a babystep use `SAVE=1`, not both | 1.31 |
 | `SET_PRESSURE_ADVANCE` | Klipper's, 1.29: `[T=<n>]` | With tools sharing one extruder motor: kept per tool (`T=`, `EXTRUDER=` a hotend, default the tool in use, else the active extruder's) and put on the motor at each pick-up | 1.29 |
 | `M900` | `K=` | kiln-tools.cfg: the tool in use's pressure advance | 1.29 |
 | `ACTIVATE_EXTRUDER` | Klipper's | Klipper's, then the shared motor gets that tool's pressure advance | 1.29 |

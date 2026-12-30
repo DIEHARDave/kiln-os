@@ -1,0 +1,20 @@
+The heads stay off for 2 s when Klipper starts, as in Snapmaker's updater
+and Kiln OS's S03u1-io and u1-mcu: on early heads a quick off and on of
+their 5 V supply raised it to 24 V. Klipper switched them off for 0.2 s
+at every start.
+
+---
+
+--- a/klippy/klippy.py
++++ b/klippy/klippy.py
+@@ -56,7 +56,9 @@
+             if state == 'on':
+                 logging.info("Setting extruder power ON")
+                 os.system("lava_io set HEAD_MCU_POWER=0 HEAD_MCU0_BOOT=1 HEAD_MCU1_BOOT=1 HEAD_MCU2_BOOT=1 HEAD_MCU3_BOOT=1")
+-                time.sleep(0.2)
++                # Kiln OS: 2 s off, as Snapmaker's updater waits: a quick off
++                # and on raised early heads' 5 V supply to 24 V
++                time.sleep(2.)
+                 os.system("lava_io set HEAD_MCU_POWER=1")
+             elif state == 'off':
+                 logging.info("Setting extruder power OFF")

@@ -1,0 +1,41 @@
+# Creator 5: what changed
+
+Experimental: there is no official Kiln OS release for the Creator 5 yet, and
+no files to download. This is jolting's work (PR #125). Changes up to
+v1.3.1-rc8 are in `CHANGELOG.md`.
+
+## In v1.3.1-rc9's source
+
+- **an easier first setup, all in one run.** Where the alignment bowl and the tool change are switched on, the setup's calibration measures all four nozzles on the bowl instead of asking for the paper test, corrects the motors' ripple (can be skipped), then does the bed mesh and the input shaper. Elsewhere it does the mesh and the shaper and names the Z offset page for the nozzles. The Calibration page shows each of them as done, with its date, and Guided calibration there runs the same way. At the end it suggests pressure advance tuning for each kind of filament, and the result says where to enter it in OrcaSlicer.
+
+- **Change filament, step by step.** Change on the Filament page (or `KILN_CHANGE_FILAMENT T=`) takes you through it: the toolhead off its dock, the old filament cut and freed with the lever on its side and pulled out, the new one pushed in, the toolhead back, then loaded and purged until only the new color comes out. The first purge runs at the hotter of the two materials' temperatures. A nozzle that is still hot cools down below 50 °C first, before the page asks you to take the toolhead off. The pages watch the dock and filament sensors: they go on by themselves, and say so when something isn't right yet. Not during a paused print, where the load and unload buttons stay. Tried on the simulator, not yet on a printer.
+
+- **bed height or nozzle height: the screen says which one you change.** If every toolhead prints too high or too low, the bed height is off: the first-layer coach prints a few strips with any one toolhead, you pick the best, and Save moves all four together (`KILN_Z_OFFSET ALL=1 ADJUST=`). If only one toolhead is off, that is its nozzle height: the paper test changes that one alone, and the alignment bowl measures all of them again. Calibration, Z offset offers all three, and Print Tuning says whose offset it changes ("only T2"). Tried on the simulator, not yet on a printer.
+
+- **the bed height guide, the Z offset page and the filament tutorial are in Russian too.** No Russian speaker has checked the texts yet; corrections are welcome. The guided runs still ask their questions in English.
+
+- **the Z offset on the screen is your adjustment, not the toolhead's height.** It read about 2.9 mm during a print with nothing wrong. It now starts at 0.000 with every tool and shows only what was changed, and says that a tool change resets it.
+
+- **a file that doesn't say which toolhead to use now asks you.** It was printed with whichever toolhead was on the carriage, while the screen said T0. The question comes up on the screen, in Fluidd and in Mainsail before the start macro heats or moves anything, with each toolhead's material and color. With filament in only one toolhead it uses that one without asking. Files sliced with Kiln's OrcaSlicer profiles name their toolhead and are not asked about.
+
+- **a hot tool is wiped before it goes back to the print.** With a pad set up beside the purge spot, a tool preheated in its dock wipes there after the pick-up, without a purge, so what it oozed doesn't end up as specks in another color. `_KILN_TOOL_CHANGE`'s `wipe_hot` 0 turns it off. The OrcaSlicer profile now counts 20 s per tool change instead of 45: the estimate for a small four-color print was 16 minutes, and it took 10.
+
+- **a dip in the build plate no longer stops a print.** The check that keeps a nozzle off the plate used one height everywhere, so a first layer in a spot the bed mesh found lower could be refused as "below the floor". It now follows the mesh there.
+
+- **guided calibrations on the screen.** Calibration, Tool docks is for after the carriage was off: it finds how far the carriage moved, corrects the docks and tries every tool slowly. Z offset now offers cleaning the nozzles (each tool held in your hand), the paper test, or the alignment bowl under the build plate for all heights and, if you like, X/Y.
+
+- **more on the Calibration page.** Nozzle X/Y measures each tool's sideways offset on the alignment bowl, and Motor ripple measures the X and Y motors again; both guide you step by step. The cold pull asks which nozzle to clean and has a PETG setting. Not yet tried on a printer.
+
+- **cleaning the nozzles is easier to find**: Clean on the Filament page and Clean the nozzles under Advanced open the guided run that heats each nozzle to wipe it; it was only on the Z offset page.
+
+- **cleaning a nozzle notices the toolhead going back.** Put back in its dock while hot, its heater now goes off at once and the page asks whether the nozzle got clean; it used to stay hot until you answered. The page after it goes on by itself when the dock feels the toolhead.
+
+- cleaning T0's nozzle no longer dates the nozzle heights and the tool docks as calibrated.
+
+- pressure advance tuning prepares the toolhead you picked. The print start used to pick up and heat the one that was used last first.
+
+- **the tools are T0 to T3 on every page of the screen**, as in the slicer and in Kiln's messages; some pages called them 1 to 4. Settings, Appearance can still change it.
+
+- **a finished print says how to take it off**: under Print Complete the screen shows how warm the build plate still is and when to lift it, how the print comes loose, and to put the plate back. No extra tap.
+
+- **the power supply's fan has its own speed and test button** in Settings, Printing on the screen, beside the board fan's.

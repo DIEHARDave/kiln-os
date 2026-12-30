@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Sun, 27 Dec 2026 01:56:43 -0700
+Subject: [PATCH] cold pull: the Creator 5's own steps
+
+Its tools have a tube into the top and a lever that lets go of the filament
+pressed a little and cuts it pressed all the way: hold the tool, take the
+tube out, then at the pull temperature press the lever slightly and pull
+the filament out by hand. Shown instead of the direct drive and Bowden
+texts.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/cold_pull_runner.h           |  1 +
+ src/ui/filament/cold_pull_runner.cpp |  8 ++++++++
+ ui_xml/cold_pull_overlay.xml         | 27 +++++++++++++++++++++------
+ 3 files changed, 30 insertions(+), 6 deletions(-)
+
+diff --git a/include/cold_pull_runner.h b/include/cold_pull_runner.h
+index c88b1e9..ff2eca0 100644
+--- a/include/cold_pull_runner.h
++++ b/include/cold_pull_runner.h
+@@ -205,6 +205,7 @@ class ColdPullRunner {
+     helix::Subject hold_pressure_{};
+     helix::Subject refusal_{};
+     helix::Subject changing_tool_{};
++    helix::Subject lever_cuts_{};
+     helix::Subject progress_{};
+     helix::Subject soak_text_{};
+     char soak_text_buf_[16] = {};
+diff --git a/src/ui/filament/cold_pull_runner.cpp b/src/ui/filament/cold_pull_runner.cpp
+index 9e0dc88..402f7b5 100644
+--- a/src/ui/filament/cold_pull_runner.cpp
++++ b/src/ui/filament/cold_pull_runner.cpp
+@@ -174,6 +174,14 @@ void ColdPullRunner::init_subjects() {
+     UI_MANAGED_SUBJECT_INT(hold_pressure_, 0, "cold_pull_hold_pressure", subjects_);
+     UI_MANAGED_SUBJECT_INT(refusal_, 0, "cold_pull_refusal", subjects_);
+     UI_MANAGED_SUBJECT_INT(changing_tool_, 0, "cold_pull_changing_tool", subjects_);
++    // The Creator 5's tools: a lever on the tool lets go of the filament pressed a little
++    // and cuts it pressed all the way, and the tube goes into the tool's top.
++#if defined(HELIX_KILN_CREATOR5)
++    constexpr int kLeverCuts = 1;
++#else
++    constexpr int kLeverCuts = 0;
++#endif
++    UI_MANAGED_SUBJECT_INT(lever_cuts_, kLeverCuts, "cold_pull_lever_cuts", subjects_);
+     UI_MANAGED_SUBJECT_INT(progress_, 0, "cold_pull_progress", subjects_);
+     UI_MANAGED_SUBJECT_STRING(soak_text_, soak_text_buf_, "", "cold_pull_soak_text", subjects_);
+     UI_MANAGED_SUBJECT_STRING(pull_text_, pull_text_buf_, "", "cold_pull_pull_text", subjects_);
+diff --git a/ui_xml/cold_pull_overlay.xml b/ui_xml/cold_pull_overlay.xml
+index 3e2b09f..f9d1345 100644
+--- a/ui_xml/cold_pull_overlay.xml
++++ b/ui_xml/cold_pull_overlay.xml
+@@ -135,12 +135,17 @@
+           <text_body width="100%"
+                      long_mode="wrap"
+                      text="Unload the current filament, then continue. The extruder and the top of its filament path must be reachable by hand.">
+-            <bind_flag_if_eq subject="cold_pull_toolhead_loaded" flag="hidden" ref_value="1"/>
++            <bind_flag_if cond="cold_pull_toolhead_loaded eq 1 or cold_pull_lever_cuts eq 1" flag="hidden"/>
++          </text_body>
++          <text_body name="cold_pull_prepare_c5"
++                     width="100%" long_mode="wrap"
++                     text="Hold the tool and take the tube out of its top. Leave its lever alone. Then continue: the nozzle heats.">
++            <bind_flag_if_eq subject="cold_pull_lever_cuts" flag="hidden" ref_value="0"/>
+           </text_body>
+           <text_body name="cold_pull_prepare_loaded"
+                      width="100%" long_mode="wrap"
+                      text="This cold pull uses the filament loaded in this toolhead. The extruder and the top of its filament path must be reachable by hand.">
+-            <bind_flag_if_eq subject="cold_pull_toolhead_loaded" flag="hidden" ref_value="0"/>
++            <bind_flag_if cond="cold_pull_toolhead_loaded eq 0 or cold_pull_lever_cuts eq 1" flag="hidden"/>
+           </text_body>
+           <ui_button name="btn_cold_pull_home_park"
+                      width="100%" text="Home and park" moves_machine="true" variant="secondary">
+@@ -240,25 +245,35 @@
+             <text_heading name="cold_pull_pull_heading" width="100%" long_mode="wrap" text="Pull now">
+               <bind_flag_if_not_eq subject="cold_pull_stage" flag="hidden" ref_value="5"/>
+             </text_heading>
++            <text_body name="cold_pull_pull_c5_lever"
++                       width="100%" long_mode="wrap"
++                       text="Hold the tool with one hand. Press its lever only slightly: all the way down cuts the filament.">
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_lever_cuts eq 0" flag="hidden"/>
++            </text_body>
++            <text_body name="cold_pull_pull_c5"
++                       width="100%" long_mode="wrap"
++                       text="Pull the filament out of the top by hand, in one firm motion.">
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_lever_cuts eq 0" flag="hidden"/>
++            </text_body>
+             <text_body name="cold_pull_pull_direct"
+                        width="100%" long_mode="wrap"
+                        text="Direct drive: release the extruder tension and pull the filament out in one firm motion.">
+-              <bind_flag_if_not_eq subject="cold_pull_stage" flag="hidden" ref_value="5"/>
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_lever_cuts eq 1" flag="hidden"/>
+             </text_body>
+             <text_body name="cold_pull_pull_bowden"
+                        width="100%" long_mode="wrap"
+                        text="Bowden: pull the tube from the extruder end, then pull the filament.">
+-              <bind_flag_if_not_eq subject="cold_pull_stage" flag="hidden" ref_value="5"/>
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_lever_cuts eq 1" flag="hidden"/>
+             </text_body>
+             <text_small width="100%"
+                         long_mode="wrap" style_text_color="#text_muted"
+                         text="If the extruder has no tension lever, see your printer's manual.">
+-              <bind_flag_if_not_eq subject="cold_pull_stage" flag="hidden" ref_value="5"/>
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_lever_cuts eq 1" flag="hidden"/>
+             </text_small>
+             <text_small name="cold_pull_pull_tube"
+                         width="100%" long_mode="wrap" style_text_color="#warning"
+                         text="Detach the filament tube at the toolhead first so you can grip the filament.">
+-              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_toolhead_loaded eq 0" flag="hidden"/>
++              <bind_flag_if cond="cold_pull_stage ne 5 or cold_pull_toolhead_loaded eq 0 or cold_pull_lever_cuts eq 1" flag="hidden"/>
+             </text_small>
+           </lv_obj>
+         </lv_obj>

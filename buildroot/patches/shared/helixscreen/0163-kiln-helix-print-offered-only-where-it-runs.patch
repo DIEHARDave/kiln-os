@@ -1,0 +1,305 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 19:40:00 -0700
+Subject: [PATCH] kiln: the HelixPrint plugin is offered only where it runs
+
+On the Creator 5, Settings offered to install HelixPrint, and Kiln refused it:
+"Plugin helix_print is made for the AD5X". Kiln's plugin list already says
+which printers a plugin is for (`catalog.helix_print.reason`), so where it
+says no, the settings rows that need the plugin are hidden, a switch the app
+serves by itself loses its install hint, and the Advanced page, the file list
+and the filament mapping card offer nothing to install.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/kiln_helix_print.h                   | 10 ++++++++++
+ include/printer_plugin_status_state.h        | 12 ++++++++++++
+ src/printer/printer_plugin_status_state.cpp  | 17 ++++++++++++++++
+ src/printer/printer_state.cpp                |  1 +
+ src/ui/plugin/kiln_helix_print.cpp           | 29 ++++++++++++++++++++++++++++
+ src/ui/print/ui_panel_print_select.cpp       |  3 ++-
+ src/ui/print/ui_print_select_detail_view.cpp |  7 +++++--
+ tests/unit/test_kiln_helix_print.cpp         | 24 +++++++++++++++++++++++
+ tests/unit/test_plugin_feature_row.cpp       | 25 ++++++++++++++++++++++++
+ ui_xml/advanced_panel.xml                    |  2 +-
+ 10 files changed, 126 insertions(+), 4 deletions(-)
+
+diff --git a/include/kiln_helix_print.h b/include/kiln_helix_print.h
+index 08ed1bb..f2a1dc7 100644
+--- a/include/kiln_helix_print.h
++++ b/include/kiln_helix_print.h
+@@ -25,6 +25,7 @@
+ #include "hv/json.hpp"
+ 
+ #include <functional>
++#include <optional>
+ #include <string>
+ #include <string_view>
+ #include <vector>
+@@ -51,6 +52,15 @@ std::string install_gcode(const nlohmann::json& status);
+ /// @p mode unchanged. Pure.
+ PluginSwitchMode switch_mode(PluginSwitchMode mode, std::string_view feature, bool kiln_host);
+ 
++/// Whether Kiln's plugin manager would refuse helix_print on this printer, from
++/// a printer status @p status: its plugin object's list says which printers a
++/// plugin is made for. nullopt: the status doesn't carry the list. Pure.
++std::optional<bool> refused(const nlohmann::json& status);
++
++/// The settings row mode @p mode where the plugin can't be installed: nothing to
++/// install or update is offered. Pure.
++PluginSwitchMode without_offer(PluginSwitchMode mode);
++
+ /// Whether @p printer_objects lists Kiln's plugin object. Pure.
+ bool kiln_plugin_host(const std::vector<std::string>& printer_objects);
+ 
+diff --git a/include/printer_plugin_status_state.h b/include/printer_plugin_status_state.h
+index 61057dd..8cc72b4 100644
+--- a/include/printer_plugin_status_state.h
++++ b/include/printer_plugin_status_state.h
+@@ -122,6 +122,16 @@ class PrinterPluginStatusState {
+      */
+     void set_installed(bool installed);
+ 
++    /// Kiln's plugin list, when @p status carries it: whether the plugin can be
++    /// installed on this printer at all.
++    void update_from_status(const nlohmann::json& status);
++
++    /// The plugin can't be installed on this printer: offer it nowhere. Also the
++    /// XML subject `helix_plugin_refused`.
++    bool refused() const {
++        return refused_;
++    }
++
+     /// The plugin's link directory (its status' `symlink_dir`); empty when it
+     /// reported none. Also tells the filename helpers to recognise it.
+     void set_link_dir(const std::string& dir);
+@@ -327,9 +337,11 @@ class PrinterPluginStatusState {
+     std::string link_dir_;
+     std::string version_;
+     bool disabled_ = false;
++    bool refused_ = false;
+     PluginFeatureMap features_;
+ 
+     // Plugin status subjects (tri-state: -1=unknown, 0=no, 1=yes)
++    helix::Subject helix_plugin_refused_{};   // 1: not made for this printer
+     helix::Subject helix_plugin_installed_{}; // HelixPrint Klipper plugin
+ 
+     helix::Subject plr_feature_state_{};
+diff --git a/src/printer/printer_plugin_status_state.cpp b/src/printer/printer_plugin_status_state.cpp
+index f1a71f3..1dc2e8e 100644
+--- a/src/printer/printer_plugin_status_state.cpp
++++ b/src/printer/printer_plugin_status_state.cpp
+@@ -33,6 +33,7 @@ void PrinterPluginStatusState::clear_data() {
+     set_link_dir("");
+     version_.clear();
+     disabled_ = false;
++    refused_ = false;
+     features_.clear();
+     *stored_opt_ins_ = nlohmann::json::object();
+ }
+@@ -58,6 +59,7 @@ void PrinterPluginStatusState::init_subjects(bool register_xml) {
+     // Plugin status subjects use tri-state: -1=unknown, 0=no, 1=yes
+     // Unknown state allows UI to show "checking..." vs "not available"
+     INIT_SUBJECT_INT(helix_plugin_installed, -1, subjects_, register_xml);
++    INIT_SUBJECT_INT(helix_plugin_refused, refused_ ? 1 : 0, subjects_, register_xml);
+     INIT_SUBJECT_INT(helix_macros_status, static_cast<int>(HelixMacrosStatus::Unknown), subjects_,
+                      register_xml);
+     INIT_SUBJECT_INT(helix_macros_signal_names,
+@@ -110,6 +112,18 @@ void PrinterPluginStatusState::deinit_subjects() {
+     subjects_initialized_ = false;
+ }
+ 
++void PrinterPluginStatusState::update_from_status(const nlohmann::json& status) {
++    const std::optional<bool> refused = kiln_helix_print::refused(status);
++    if (!refused || *refused == refused_) {
++        return;
++    }
++    refused_ = *refused;
++    if (subjects_initialized_) {
++        lv_subject_set_int(&helix_plugin_refused_, refused_ ? 1 : 0);
++    }
++    publish_features();
++}
++
+ void PrinterPluginStatusState::set_installed(bool installed) {
+     lv_subject_set_int(&helix_plugin_installed_,
+                        installed ? kHelixPluginInstalled : kHelixPluginAbsent);
+@@ -132,6 +146,9 @@ void PrinterPluginStatusState::publish_features() {
+         // Kiln OS: Kiln's own resume covers a power cut, so no row asks for
+         // HelixPrint's (patch 0141)
+         mode = kiln_helix_print::switch_mode(mode, f.name, kiln_helix_print::managed());
++        if (refused_) {
++            mode = kiln_helix_print::without_offer(mode);
++        }
+         lv_subject_set_int(&switch_mode_[i], static_cast<int>(mode));
+         const auto it = features_.find(f.name);
+         if (mode == PluginSwitchMode::Hidden && it != features_.end()) {
+diff --git a/src/printer/printer_state.cpp b/src/printer/printer_state.cpp
+index 504f50b..a9df99e 100644
+--- a/src/printer/printer_state.cpp
++++ b/src/printer/printer_state.cpp
+@@ -532,6 +532,7 @@ void PrinterState::update_from_status(const json& state, double eventtime,
+     // Delegate calibration updates (manual probe, motor state, firmware retraction)
+     // to calibration_state_ component
+     calibration_state().update_from_status(state);
++    plugin_status_state().update_from_status(state);
+ 
+     // Re-arm the once-per-episode busy-queue toast when the COMPOSITE blocking
+     // condition has cleared — never on an individual signal's falling edge. A
+diff --git a/src/ui/plugin/kiln_helix_print.cpp b/src/ui/plugin/kiln_helix_print.cpp
+index 9beb253..7fa1a3b 100644
+--- a/src/ui/plugin/kiln_helix_print.cpp
++++ b/src/ui/plugin/kiln_helix_print.cpp
+@@ -43,6 +43,35 @@ PluginSwitchMode switch_mode(PluginSwitchMode mode, std::string_view feature, bo
+     return mode;
+ }
+ 
++std::optional<bool> refused(const nlohmann::json& status) {
++    for (const char* object : {"ad5x_plugins", "kiln_plugins"}) {
++        const nlohmann::json* plugins = json_util::find_member(status, object);
++        const nlohmann::json* catalog =
++            plugins ? json_util::find_member(*plugins, "catalog") : nullptr;
++        if (!catalog || !catalog->is_object()) {
++            continue;
++        }
++        const nlohmann::json* entry = json_util::find_member(*catalog, kPluginName);
++        // "device": made for another printer; "hardware": needs a part this one lacks
++        const std::string reason = entry ? json_util::safe_string(*entry, "reason") : "";
++        return reason == "device" || reason == "hardware";
++    }
++    return std::nullopt;
++}
++
++PluginSwitchMode without_offer(PluginSwitchMode mode) {
++    switch (mode) {
++    case PluginSwitchMode::NeedsPlugin:
++    case PluginSwitchMode::NeedsUpdate:
++        return PluginSwitchMode::Hidden;
++    case PluginSwitchMode::FallbackInstallHint:
++    case PluginSwitchMode::FallbackUpdateHint:
++        return PluginSwitchMode::Switch; // the app's own way keeps working
++    default:
++        return mode;
++    }
++}
++
+ bool kiln_plugin_host(const std::vector<std::string>& printer_objects) {
+     return !settings::ad5x_plugins_object(printer_objects).empty();
+ }
+diff --git a/src/ui/print/ui_panel_print_select.cpp b/src/ui/print/ui_panel_print_select.cpp
+index e5fb563..dcd4cc5 100644
+--- a/src/ui/print/ui_panel_print_select.cpp
++++ b/src/ui/print/ui_panel_print_select.cpp
+@@ -3528,7 +3528,8 @@ void PrintSelectPanel::maybe_prompt_plugin_install() {
+     // The startup check may yet find the plugin installed; wait for it like a modal.
+     screen.modal_up = screen.modal_up || plugin_self_heal_.checking();
+     const PluginTurnStep step = helix::decide_plugin_turn(
+-        printer_state_.plugin_status_state().helix_plugin_state() == helix::kHelixPluginAbsent,
++        printer_state_.plugin_status_state().helix_plugin_state() == helix::kHelixPluginAbsent &&
++            !printer_state_.plugin_status_state().refused(),
+         job_holds_machine(printer_state_.print_state().get_print_lifecycle()),
+         plugin_prompt_wait_ == PluginTurnStep::WaitForJob, screen);
+ 
+diff --git a/src/ui/print/ui_print_select_detail_view.cpp b/src/ui/print/ui_print_select_detail_view.cpp
+index 71cc502..46fca6e 100644
+--- a/src/ui/print/ui_print_select_detail_view.cpp
++++ b/src/ui/print/ui_print_select_detail_view.cpp
+@@ -1834,7 +1834,9 @@ void PrintSelectDetailView::publish_card_visibility() {
+     // chips are still worth showing and there is nothing for the user to do.
+     // A missing plugin is the one case where the answer is "not yet, and here
+     // is how", so it is the one that greys the card and offers the fix.
+-    const bool needs_setup = card_visible && block == helix::printer::RemapBlock::NeedsPlugin;
++    // Where it can't be installed there is no "how" either.
++    const bool needs_setup = card_visible && block == helix::printer::RemapBlock::NeedsPlugin &&
++                             !(printer_state_ && printer_state_->plugin_status_state().refused());
+     lv_subject_set_int(&color_card_remap_needs_setup_, needs_setup ? 1 : 0);
+ 
+     // Available but the finished job will be misfiled: say so here, where it is
+@@ -1940,7 +1942,8 @@ bool PrintSelectDetailView::remap_tap_allowed(const char* what) {
+     // non-remappable backend: the flag can only be as fresh as the last publish,
+     // and this is the cheap way to make a stale one harmless.
+     const auto block = current_remap_block();
+-    if (block == helix::printer::RemapBlock::NeedsPlugin) {
++    if (block == helix::printer::RemapBlock::NeedsPlugin &&
++        !(printer_state_ && printer_state_->plugin_status_state().refused())) {
+         // The tap is the help target here, not just the 24px cue: there is no
+         // remap to open, and a tap that explains beats a tap that silently does
+         // nothing. The Install button lives in that modal.
+diff --git a/tests/unit/test_kiln_helix_print.cpp b/tests/unit/test_kiln_helix_print.cpp
+index 7b53e54..221757b 100644
+--- a/tests/unit/test_kiln_helix_print.cpp
++++ b/tests/unit/test_kiln_helix_print.cpp
+@@ -75,3 +75,27 @@ TEST_CASE("Power-loss recovery shows on a Kiln host only as a working switch",
+     CHECK(switch_mode(PluginSwitchMode::NeedsUpdate, "plr", false) ==
+           PluginSwitchMode::NeedsUpdate);
+ }
++
++TEST_CASE("Kiln's list says when helix_print is not for this printer", "[kiln_helix_print]") {
++    const auto status = [](const char* reason) {
++        json entry = {{"title", "HelixPrint"}, {"reason", reason}};
++        return json{{"kiln_plugins", {{"catalog", {{"helix_print", entry}}}}}};
++    };
++    CHECK(refused(status("device")) == std::optional<bool>(true));
++    CHECK(refused(status("hardware")) == std::optional<bool>(true));
++    CHECK(refused(status("")) == std::optional<bool>(false));
++    CHECK(refused(json::parse(R"({"ad5x_plugins": {"catalog": {}}})")) ==
++          std::optional<bool>(false));
++    // An update without the list says nothing
++    CHECK_FALSE(refused(json::parse(R"({"kiln_plugins": {"job": null}})")).has_value());
++    CHECK_FALSE(refused(json::parse(R"({"toolhead": {}})")).has_value());
++}
++
++TEST_CASE("Where helix_print can't be installed nothing offers it", "[kiln_helix_print]") {
++    using helix::PluginSwitchMode;
++    CHECK(without_offer(PluginSwitchMode::NeedsPlugin) == PluginSwitchMode::Hidden);
++    CHECK(without_offer(PluginSwitchMode::NeedsUpdate) == PluginSwitchMode::Hidden);
++    CHECK(without_offer(PluginSwitchMode::FallbackInstallHint) == PluginSwitchMode::Switch);
++    CHECK(without_offer(PluginSwitchMode::Switch) == PluginSwitchMode::Switch);
++    CHECK(without_offer(PluginSwitchMode::Hidden) == PluginSwitchMode::Hidden);
++}
+diff --git a/tests/unit/test_plugin_feature_row.cpp b/tests/unit/test_plugin_feature_row.cpp
+index 1d7d1f4..ed7f061 100644
+--- a/tests/unit/test_plugin_feature_row.cpp
++++ b/tests/unit/test_plugin_feature_row.cpp
+@@ -359,3 +359,28 @@ TEST_CASE_METHOD(OverviewFixture,
+         CHECK(shown(label_named(row(), "chevron")));
+     }
+ }
++
++TEST_CASE_METHOD(PrintHooksRowFixture, "A plugin not made for this printer is offered nowhere",
++                 "[plugin_feature][settings]") {
++    auto& plugin = get_printer_state().plugin_status_state();
++    plugin.set_features({});
++    plugin.set_installed(false);
++    lv_subject_t* mode = lv_xml_get_subject(nullptr, "helix_plugin_refused");
++    REQUIRE(mode != nullptr);
++    const auto offers = [] {
++        int n = 0;
++        for (const auto& f : helix::kPluginSwitchFeatures) {
++            const int m = lv_subject_get_int(lv_xml_get_subject(nullptr, f.mode_subject));
++            n += m > static_cast<int>(helix::PluginSwitchMode::Switch) ? 1 : 0;
++        }
++        return n;
++    };
++    REQUIRE(offers() > 0);
++    plugin.update_from_status(nlohmann::json::parse(
++        R"({"kiln_plugins": {"catalog": {"helix_print": {"reason": "device"}}}})"));
++    CHECK(plugin.refused());
++    CHECK(lv_subject_get_int(mode) == 1);
++    CHECK(offers() == 0);
++    plugin.clear_data();
++    plugin.set_installed(false);
++}
+diff --git a/ui_xml/advanced_panel.xml b/ui_xml/advanced_panel.xml
+index edb8556..15b40fe 100644
+--- a/ui_xml/advanced_panel.xml
++++ b/ui_xml/advanced_panel.xml
+@@ -140,7 +140,7 @@
+         <lv_obj name="container_helix_plugin_install"
+                 width="100%" height="content" style_pad_top="0" style_pad_left="0" style_pad_bottom="0"
+                 scrollable="false">
+-          <bind_flag_if cond="helix_plugin_installed ne 0 or firmware_supervised eq 1" flag="hidden"/>
++          <bind_flag_if cond="helix_plugin_installed ne 0 or firmware_supervised eq 1 or helix_plugin_refused eq 1" flag="hidden"/>
+           <setting_action_row name="row_helix_plugin_install"
+                               label="Install HelixPrint Plugin" icon="puzzle_outline"
+                               description="Control optional print start features">
