@@ -38,7 +38,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  src/printer/ams_backend_toolchanger.cpp            |  14 ++
  src/printer/calibration_catalog.cpp                |   4 +
  src/printer/calibration_catalog_inputs.cpp         |   3 +
- src/printer/printer_discovery_parse.cpp            |   4 +
+ src/printer/printer_discovery_parse.cpp            |   9 ++
  src/printer/toolchanger_addon.cpp                  |   8 +-
  src/settings/runtime_config.cpp                    |   4 +-
  src/ui/calibration/ui_calibration_hub_overlay.cpp  |  47 +++++-
@@ -53,7 +53,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  tests/unit/test_calibration_catalog.cpp            |   7 +
  tests/unit/test_filament_panel_target_tool.cpp     |  23 +++
  tests/unit/test_job_holds_machine.cpp              |   3 +
- tests/unit/test_kiln_run_temperatures.cpp          |  32 +++++
+ tests/unit/test_kiln_run_temperatures.cpp          |  48 +++++++
  .../unit/test_runout_unload_toast_suppression.cpp  |   7 +
  ui_xml/advanced_panel.xml                          |   6 +
  ui_xml/calibration_run_overlay.xml                 |   6 +
@@ -61,7 +61,7 @@ Upstream-Status: Inappropriate [Kiln-specific]
  ui_xml/components/filament_operations_group.xml    |   9 ++
  ui_xml/kiln_run_overlay.xml                        |   2 +-
  ui_xml/pa_tuning_overlay.xml                       |  18 ++-
- 38 files changed, 534 insertions(+), 36 deletions(-)
+ 38 files changed, 555 insertions(+), 36 deletions(-)
 
 diff --git a/include/app_globals.h b/include/app_globals.h
 index 6b3ac7d..8d76817 100644
@@ -394,16 +394,21 @@ index 8008583..80137c4 100644
      if (IMoonrakerAPI* api = get_moonraker_api(); api && api->advanced().has_bed_mesh()) {
          in.mesh_points = mesh_points_of(api->advanced().get_active_bed_mesh());
 diff --git a/src/printer/printer_discovery_parse.cpp b/src/printer/printer_discovery_parse.cpp
-index bdb8631..af002e6 100644
+index bdb8631..8c8f43b 100644
 --- a/src/printer/printer_discovery_parse.cpp
 +++ b/src/printer/printer_discovery_parse.cpp
-@@ -1037,6 +1037,10 @@ void PrinterDiscovery::parse_kiln_features(const nlohmann::json& settings) {
+@@ -1037,6 +1037,15 @@ void PrinterDiscovery::parse_kiln_features(const nlohmann::json& settings) {
          const auto value = s->find(key);
          return value != s->end() && value->is_boolean() && value->get<bool>();
      };
 +    // The alignment bowl works only with its sensor and the tool change switched
-+    // on; its macro is there either way
-+    kiln_bowl_ready_ = on("creator5_tool_align", "enable") && on("creator5_toolchange", "enable") &&
++    // on; its macro is there either way. "auto": the guided run on the bowl is
++    // what switches the tool change on
++    bool changes = on("creator5_toolchange", "enable");
++    if (const auto s = settings.find("creator5_toolchange"); s != settings.end()) {
++        changes = changes || helix::json_util::safe_string(*s, "enable") == "auto";
++    }
++    kiln_bowl_ready_ = on("creator5_tool_align", "enable") && changes &&
 +                       !on("creator5_toolchange", "dry_run");
      kiln_sensor_in_nozzle_ = on("creator5_temp_guard", "sensor_in_nozzle");
  }
@@ -1204,15 +1209,17 @@ index 82aa375..00eb852 100644
  /// Control-bearing files that command nothing on the printer. A guard appearing
 diff --git a/tests/unit/test_kiln_run_temperatures.cpp b/tests/unit/test_kiln_run_temperatures.cpp
 new file mode 100644
-index 0000000..e5ec75e
+index 0000000..2b7c9fd
 --- /dev/null
 +++ b/tests/unit/test_kiln_run_temperatures.cpp
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,48 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +#include "ui_kiln_run_overlay.h"
 +
 +#include "core/temperature_units.h"
++#include "hv/json.hpp"
++#include "printer_discovery.h"
 +
 +#include "../catch_amalgamated.hpp"
 +
@@ -1239,6 +1246,20 @@ index 0000000..e5ec75e
 +    CHECK(kiln_run_measures("KILN_NOZZLE_XY"));
 +    CHECK_FALSE(kiln_run_measures("KILN_NOZZLE_CLEAN"));
 +    CHECK_FALSE(kiln_run_measures("KILN_CHANGE_FILAMENT T=2"));
++}
++
++TEST_CASE("the bowl is offered with the tool change on or on auto", "[kiln_run]") {
++    const auto ready = [](nlohmann::json change, bool bowl) {
++        helix::PrinterDiscovery hw;
++        hw.parse_kiln_features({{"creator5_toolchange", std::move(change)},
++                                {"creator5_tool_align", {{"enable", bowl}}}});
++        return hw.kiln_bowl_ready();
++    };
++    CHECK(ready({{"enable", true}, {"dry_run", false}}, true));
++    CHECK(ready({{"enable", "auto"}, {"dry_run", false}}, true));
++    CHECK_FALSE(ready({{"enable", "auto"}, {"dry_run", true}}, true));
++    CHECK_FALSE(ready({{"enable", false}, {"dry_run", false}}, true));
++    CHECK_FALSE(ready({{"enable", "auto"}, {"dry_run", false}}, false)); // no level board
 +}
 diff --git a/tests/unit/test_runout_unload_toast_suppression.cpp b/tests/unit/test_runout_unload_toast_suppression.cpp
 index bf9a43c..11dc3b9 100644
