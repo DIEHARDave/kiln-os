@@ -1,8 +1,9 @@
 # Kiln OS Settings page
 
-The touch screen's Settings in the browser: the same pages, rows, order and
-words as HelixScreen's Settings with Kiln's patches
-([helixscreen-integration.md](helixscreen-integration.md)). One HTML file with
+Kiln's own settings in the browser: the same pages, rows, order and words as
+the rows Kiln's patches add to HelixScreen's Settings
+([helixscreen-integration.md](helixscreen-integration.md)). HelixScreen's own
+settings (display, sound, language) stay on the screen. One HTML file with
 no build step, on every Kiln printer:
 
 ```
@@ -32,7 +33,7 @@ only that.
 | Plugins | Kiln OS and Community tabs; on, off, install, update, remove, the plugin list | `printer.ad5x_plugins`, else `kiln_plugins`, and the plugin commands |
 | Firmware Update | update channel, Moonraker's update manager, Install from a file | `channel`, `/machine/update/*`, `firmware_file` |
 | System | web interface, log detail, recovery, return to the maker's firmware, extended memory, Rust Klipper host, kernel, restart, shut down | `/machine/kiln_os/*`, `LOG_MODE`, `/machine/reboot`, `/machine/shutdown` |
-| Printer's Screen | the live screen, with taps, and the list of settings only it has so far | `/screen/` |
+| Printer's Screen | the live screen, with taps | `/screen/` |
 
 **Advanced settings** hides the same System rows as the screen's switch. It is
 kept in the browser and isn't tied to the screen's own.
@@ -74,13 +75,28 @@ The page reads the version out of the file's header before the upload
 
 ## Not yet
 
-- The settings under "On the printer's screen only". HelixScreen keeps them in
-  its own `settings.json`; the browser needs a way to read and write it.
 - The setup wizard's steps in the browser (`/printer/ad5x_setup/control` has
   them all).
-- Bed Heat Soak, Purge Box and Filament Auto-Refill.
+- The rows marked `todo` in `tools/settings-pages.txt`, among them Bed Heat
+  Soak, Purge Box and Filament Auto-Refill.
 - Russian.
 - A link from Fluidd's and Mainsail's side bar.
+
+## The same on both sides
+
+`tools/settings-pages.txt` lists every row Kiln adds to the screen and every
+row of this page, and where it belongs. `tools/check_settings_pages.py` (run
+by `tools/test_settings_pages.py`) fails when either side has a row that isn't
+listed, when a row on both has another name, or when the order differs. So a
+new setting needs both sides, or a line that says why not:
+
+```
+python3 tools/check_settings_pages.py -v     # also lists what is still missing
+python3 tools/check_settings_pages.py --tree buildroot/output/build/helixscreen-*
+```
+
+The second one also compares with the patched screen of a build. The check
+sees names and order, not a row's choices, and not rows made in C++.
 
 ## Development
 

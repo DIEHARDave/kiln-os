@@ -20,6 +20,8 @@ test_check_patch_order.py   all
 test_bootloader_epoch.py    all
 # The camera settings: the start script, the agent, Moonraker's checks
 test_camera_settings.py     all
+# The screen and the browser offer the same Kiln settings
+test_settings_pages.py      all
 # The stock-files manifests' tool (docs/stock-files.md)
 test_extract_stock_files.py all
 # The check of a new stock AD5X version and the watcher for one

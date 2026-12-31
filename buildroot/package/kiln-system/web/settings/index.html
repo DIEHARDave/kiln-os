@@ -268,7 +268,6 @@ document.addEventListener("change", (ev) => {
 // ---- Settings: the list ----------------------------------------------------
 
 // On the touch screen only so far. Listed, so nothing seems to be missing.
-const SCREEN_ONLY = ["Display", "Appearance", "Touch & Input", "Sound", "Printing", "Safety & Alerts", "Connection", "Language & Time", "Factory Reset"];
 const PAGES = {
   printer: ["Printer", "printer", () => "Name, version and status"],
   setup: ["Run Setup Wizard", "wizard", () => "Self-check, PID, bed mesh, vibration, Z offset", () => has("setup_wizard")],
@@ -319,11 +318,10 @@ ACT.wizard = async () => {
   location.hash = "screen"; msg("The wizard opens on the printer's screen.", "ok");
 };
 VIEW.screen = async () => {
-  if (DEV && DEV.mock) return group("", note("The simulated printer has no screen.")) + onlyThere();
+  if (DEV && DEV.mock) return group("", note("The simulated printer has no screen."));
   return group("", `<img id="live" alt="The printer's touch screen" src="${esc(PRINTER)}/screen/?action=stream" style="display:block;width:100%;cursor:pointer">` +
-    note("This is the real screen: a tap here is a tap there.")) + onlyThere();
+    note("This is the real screen: a tap here is a tap there."));
 };
-const onlyThere = () => group("On the printer's screen only", SCREEN_ONLY.map((t) => row("info", t, "Not in the browser yet", "", "off")).join(""));
 function wireScreen() {
   const im = $("live"); if (!im) return;
   im.onerror = () => { im.replaceWith(Object.assign(document.createElement("p"), { className: "note", textContent: "The screen's picture isn't available." })); };
@@ -607,17 +605,17 @@ VIEW.system = async () => {
   const p = printing(), adv = advanced, ask1 = async (f, path) => { if (!has(f)) return null; try { return await get("/machine/kiln_os/" + path); } catch (e) { return { error: e.message }; } };
   const [web, mem, host, ker] = await Promise.all([ask1("webui", "webui"), adv ? ask1("memory_mode", "memory") : null, adv ? ask1("kiln_host", "kiln_host") : null, adv ? ask1("kernel_retry", "kernel") : null]);
   let h = "";
-  if (web && !web.error) h += row("web", "Web interface", web.plugin ? `Managed by the ${web.plugin} plugin` : "What opens at the printer's address in a browser",
-    pick("webui", (web.available || []).map((n) => [n, n === "mainsail" ? "Mainsail" : "Fluidd"]), web.webui, !!web.plugin, "Web interface"), web.plugin ? "off" : "");
   if (adv && S.ad5x_log.mode) h += row("log", "Log detail", "Short: warnings and errors, and Klipper's statistics once a minute. Extended: everything, for troubleshooting; the logs fill faster.",
     pick("log", [["short", "Short"], ["extended", "Extended"]], S.ad5x_log.mode, false, "Log detail"));
   if (adv && has("boot_recovery")) h += act("info", "Boot into recovery", "Restart into the recovery system", "recovery", p);
   if (adv && has("return_stock")) h += act("return", `Return to ${maker()} firmware`, has("firmware_file") ? "Start the other system. Kiln OS stays installed" : `Restart to put ${maker()}'s own firmware back`, "stock", p);
   if (has("firmware_file")) h += `<button class="row chev" data-act="go:updates">${icon("file")}<span class="t"><b>Install from a file</b><small>${esc(maker())}'s .bin, as with Local Update</small></span></button>`;
   if (mem && !mem.error) h += row("chip", "Extended memory", `Use all ${mem.hw_mem_mib || 512} MiB. Not needed; off by default. ${mem.restart_needed ? "Changed: counts from the next start." : "Takes effect after a restart."}`, sw("memory:" + !mem.enabled, mem.enabled, false, "Extended memory"));
+  if (web && !web.error) h += row("web", "Web interface", web.plugin ? `Managed by the ${web.plugin} plugin` : "What opens at the printer's address in a browser",
+    pick("webui", (web.available || []).map((n) => [n, n === "mainsail" ? "Mainsail" : "Fluidd"]), web.webui, !!web.plugin, "Web interface"), web.plugin ? "off" : "");
   if (host && !host.error) h += row("chip", "Rust Klipper host (test)", "Klipper on kiln-host, written in Rust. Changing it restarts Klipper." + (host.reason ? ` Running Python Klipper: ${host.reason}` : ""), sw("host:" + !host.enabled, host.enabled, p, "Rust Klipper host"));
   if (ker && (ker.ours_failed || ker.mainline_failed)) h += act("chip", "Try Kiln's kernel again", `It didn't start last time (${ker.failed_why || ker.mainline_failed_why || "reason unknown"})`, "kernel", p);
-  return (h ? group("", h) : "") + group("Power", act("restart", "Restart Klipper", "The screen and this page stay", "klipper", p) + act("restart", "Restart the printer", "About a minute", "reboot", p) + act("power", "Shut down", "Then turn off its power switch", "off_power", p));
+  return (h ? group("", h) : "") + group("Power", act("restart", "Restart Klipper", "The screen and this page stay", "klipper", p) + act("power", "Shutdown", "Then turn off its power switch", "off_power", p) + act("restart", "Reboot", "About a minute", "reboot", p));
 };
 PICK.webui = async (n) => { working = "switching the web interface"; await post("/machine/kiln_os/webui", { name: n }, 45000); msg(`Web interface is now ${n === "mainsail" ? "Mainsail" : "Fluidd"}. Reload the printer's page in your browser.`, "ok"); };
 PICK.log = async (m) => { await post("/printer/gcode/script", { script: `LOG_MODE MODE=${m}` }); await readObjects(); msg(`Log detail: ${S.ad5x_log.mode === "extended" ? "Extended" : "Short"}`, "ok"); };

@@ -1,0 +1,103 @@
+# Kiln's own settings, on the printer's screen and in the browser. Both must
+# offer the same ones: tools/check_settings_pages.py fails when a HelixScreen
+# patch adds a row that isn't here, or the browser page has one that isn't.
+# HelixScreen's own settings stay on the screen and are not listed.
+#
+#   [SCREEN PAGE > BROWSER PAGE]  a page of ui_xml, and VIEW.<key> of
+#                                 web/settings/index.html ("list": its list)
+#   both ROW                 on both, under the same name, in this order
+#   todo ROW: why            on the screen, still missing in the browser
+#   screen ROW: why          on the screen only, on purpose
+#   helix ROW "Label"        the browser has HelixScreen's own row too
+#   web "Label": why         in the browser only, on purpose
+#   web-todo "Label": why    in the browser, still missing on the screen
+
+[settings_panel > list]
+both row_ad5x_setup
+both row_ad5x_nozzle
+todo row_ad5x_purge: Purge Box page
+todo row_ad5x_soak: Bed Heat Soak page
+todo row_ad5x_refill: Filament Auto-Refill page
+web-todo "Camera": the screen's Camera page
+both row_ad5x_plugins
+helix row_system "System"
+helix row_firmware_update "Firmware Update"
+helix row_printer "Printer"
+web "Printer's Screen": the screen itself, seen from the browser
+both row_advanced_settings
+
+[settings_ad5x_plugins_overlay > plugins]
+both ad5x_plugins_show_other
+web "Plugin list from *-*-*": the screen makes this row in C++
+
+[settings_system_overlay > system]
+both row_ad5x_log_mode
+screen row_kiln_rootpw: standing at the printer is what proves who asks
+screen row_kiln_rootpw_locked: the same row while it is locked
+both row_kiln_boot_recovery
+both row_kiln_return_stock
+both row_kiln_extended_memory
+both row_kiln_extended_memory_bootloader
+both row_kiln_webui
+both row_kiln_webui_plugin
+both row_kiln_host
+web "Install from a file": a link to Firmware Update, for the .bin upload
+web-todo "Try Kiln's kernel again": only after a kernel that didn't start
+web "Restart Klipper": the screen has it in its Klipper error dialog
+
+[advanced_panel > system]
+helix row_shutdown "Shutdown"
+both row_reboot
+
+[settings_updates_overlay > updates]
+web-todo "Update channel": Kiln OS's channel, stable or test
+web "Check for updates": Moonraker's update manager
+web "The other system now": the Snapmaker U1's .bin upload
+
+[- > camera]
+web-todo "Camera": the screen's Camera page
+web-todo "Start a camera when it's plugged in": the screen's Camera page
+web-todo "Restart camera": the screen's Camera page
+web-todo "Resolution": the screen's Camera page
+web-todo "Pictures a second": the screen's Camera page
+web "Plugins": a link, while a plugin sets the camera
+
+[- > nozzle]
+web "Nozzle Size": a dialog on the screen
+
+[- > setup]
+web "Run Setup Wizard": starts it on the screen
+
+[settings_ad5x_soak_overlay > -]
+todo row_ad5x_soak_*: Bed Heat Soak page
+
+[settings_ad5x_refill_overlay > -]
+todo row_ad5x_refill_*: Filament Auto-Refill page
+todo row_ad5x_map_mode: Filament Auto-Refill page
+
+[settings_hardware_overlay > -]
+todo row_ad5x_ifs_firmware: a page of its own
+
+[settings_sound_overlay > -]
+todo row_printer_sounds: Printer Sounds page
+todo ad5x_sound_row_*: Printer Sounds page
+
+[settings_safety_overlay > -]
+todo row_ad5x_nozzle_guard*: Nozzle-hit guard
+
+[settings_printing_overlay > -]
+todo row_purge_box: Creator 5 purge location
+todo row_kiln_*: Creator 5 speed and fans
+
+[purge_box_overlay > -]
+todo row_purge_box_*: Creator 5 purge location
+
+[advanced_panel > -]
+screen row_nozzle_clean_run: moves the printer, somebody must be there
+
+[about_settings_overlay > -]
+todo row_emmc: the Printer page
+todo row_processor: the Printer page
+
+[settings_help_overlay > -]
+screen row_guide_*: the screen's own tutorials
