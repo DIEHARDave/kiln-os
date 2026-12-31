@@ -1045,7 +1045,7 @@ class Creator5Carriage:
             "(%s)" % (why,)],
             [("Clean T%d" % (n,), "clean", "primary"),
              ("Measure T%d again" % (n,), "again"),
-             ("Keep the old values", "keep")])
+             ("Keep old values", "keep")])
         if key == "clean":
             self._clean_one(n)
         return key != "keep"
