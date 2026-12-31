@@ -202,10 +202,9 @@ of the backup:
 The same kernel and root hashes are in `buildroot/board/creator5/stock-files.txt`, which
 `tools/extract-stock-files.sh` checks a unit or a backup against ([../stock-files.md](../stock-files.md)).
 
-**Phase 2** follows the AD5X's Return to Flashforge firmware (`ad5x-return-stock`): stock's root
-and kernel from `/data/ad5x/stock` (or `usershare`'s copy) into slot B, the flag last. Its
-IFS and eboard steps are the AD5X's and don't apply; whether it can use Flashforge's own
-`Creator5Pro-*.tgz` as a source (the AD5X's `ad5x-ff-decrypt`) is open.
+**Phase 2** is the AD5X's Return to Flashforge firmware (`ad5x-return-stock`), shared by both
+printers: [recovery-os.md](recovery-os.md), "Return to Flashforge firmware". Whether it can use
+Flashforge's own `Creator5Pro-*.tgz` as a source (the AD5X's `ad5x-ff-decrypt`) is open.
 
 While stock runs from slot A with Kiln OS in slot B, a Flashforge update with a kernel part
 writes slot B and switches to it: that removes Kiln OS and leaves stock in both slots. Kiln OS

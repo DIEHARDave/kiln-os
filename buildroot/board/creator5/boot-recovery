@@ -1,0 +1,14 @@
+#!/bin/sh
+# Creator 5: into the recovery OS on request (the root agent's device mode,
+# S68ad5x-update-agent, docs/devices.md "Root agent"). Installed twice by
+# board/creator5/post-build.sh, and does what its name says:
+#   /usr/lib/kiln/device/boot-recovery  POST /machine/kiln_os/boot_recovery
+#   /usr/lib/kiln/device/return-stock   POST /machine/kiln_os/return_stock:
+#       the recovery OS opens Return to Flashforge firmware, which writes
+#       nothing before a tap there
+# ad5x-boot-recovery does the work, as on the AD5X, and refuses with a
+# reason. Exit: 0 set, 3 refused (the last line says why).
+case ${0##*/} in
+return-stock) set -- --return-stock "$@" ;;
+esac
+ad5x-boot-recovery "$@" 2>&1 || exit 3

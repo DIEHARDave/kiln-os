@@ -122,6 +122,7 @@ class Printer:
             os.chmod(j("bin", n), 0o755)
         with open(j("lib/printer.sh"), "w") as f:
             f.write("kiln_creator5() { true; }\n")
+        shutil.copy(os.path.join(REPO, "buildroot/package/flashforge-x2600/lib/stock-boards.sh"), j("lib"))
         for n, t in (("VERSION", WANT), ("MAINBOARD_VERSION", MAIN), ("mainboard-stageb.bin", "x"),
                      ("heaterboard.hex", "h"), ("eboard.hex", "e"), ("levelboard.hex", "l")):
             with open(j("fw", n), "w") as f:

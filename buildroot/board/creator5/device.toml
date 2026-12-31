@@ -351,10 +351,10 @@ notes = "310 x 260 x 270 mm. Four tools in docks, picked up by the carriage; one
 "power.relay" = false
 "net.ethernet" = false
 camera = true
-# Kiln screens: Return to Flashforge, Boot into recovery, Extended memory
-# (PR #118's HelixScreen gating): the AD5X's only so far
-"os.return_stock" = false
-"os.boot_recovery" = false
+# Kiln screens: Return to Flashforge, Boot into recovery (board/creator5/
+# boot-recovery); Extended memory is the AD5X's only
+"os.return_stock" = true
+"os.boot_recovery" = true
 "os.extended_memory" = false
 # Added with the feature registry (plugin API 1.22,
 # klipper/common/features.toml); values from device support spec

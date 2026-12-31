@@ -176,8 +176,8 @@ manager's `Kiln OS` entry (`version`) there.
 | `setup_wizard` | `printer.ad5x_setup`, `/printer/ad5x_setup/control`, `SETUP_WIZARD_STEP`. The AD5X's only (its Klipper config) |
 | `plugins` | Plugins: `printer.ad5x_plugins`, `ENABLE_PLUGIN` and friends |
 | `kernel_retry` | `GET /machine/kiln_os/kernel`, `POST /machine/kiln_os/kernel_retry`. The AD5X's only (the fallback to its stock kernel) |
-| `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. A printer with a recovery to boot into (`os.boot_recovery`): the AD5X (its recovery OS in slot A) and the Neptune 4 Max (its recovery on p2, once) |
-| `return_stock` | `POST /machine/kiln_os/return_stock`. The AD5X's only (Flashforge's AD5X firmware) |
+| `boot_recovery` | `POST /machine/kiln_os/boot_recovery`. A printer with a recovery to boot into (`os.boot_recovery`): the AD5X and the Creator 5 (their recovery OS in slot A) and the Neptune 4 Max (its recovery on p2, once) |
+| `return_stock` | `POST /machine/kiln_os/return_stock`. A printer with a way back to the maker's firmware (`os.return_stock`): the AD5X, the Creator 5 and the Snapmaker U1 |
 | `3mf_upload` | Uploads of sliced `.gcode.3mf` are unpacked to G-code; form field `plate` |
 | `print_error` | Upload replies carry `print_error` when a requested print didn't start |
 | `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`), and `POST /machine/kiln_os/channel`. The AD5X's only (releases are made for it and installed into its slots) |

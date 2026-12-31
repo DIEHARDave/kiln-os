@@ -484,7 +484,7 @@ wakes the boards and before Klipper.
 **The way back is armed first.** Before the first write it creates `Update` in the newest folder
 of Flashforge's `PROGRAM/control/` on `usershare`. Kiln OS never runs it. Flashforge's
 `app_startup.sh` looks for it and runs its `run.sh`, which writes all four boards, so its system
-puts its firmware back when it starts again. Read from the unit's files; not run yet.
+puts its firmware back when it starts again (run on a Creator 5 Pro on 2026-12-30).
 
 A normal start asks only the main board and takes about a second (1.3 s on the 5 Pro).
 `/data/ad5x/mcu.disable` turns it off; `creator5-mcu status` and `/data/ad5x/mcu/log` say what it
@@ -509,10 +509,14 @@ there, and `creator5-mcu` finds nothing to do. With older Kiln firmware put back
 level board it armed Flashforge's update and updated both without a power-off; the level board's
 boot stage read back the same. Then an image with it was installed: at its first start it found
 all four boards up to date and Klipper connected; a two-color print with ten tool changes ran on
-this firmware without a fault. Not yet on a printer: the heater and
-toolhead boards' update without a power-off by `creator5-mcu` itself (the request was tried by
-hand), the "switch off and on" screen, a start from Flashforge's firmware, Flashforge's own
-update putting its firmware back, a plain Creator 5.
+this firmware without a fault. From Flashforge's
+firmware (2026-12-30): after a return to stock, an install from a USB stick started Kiln OS with
+Flashforge's firmware on all four boards. It wrote all four in one start, without a power-off: with the
+stick stock hadn't woken the small boards, so they still waited in their boot stage. The three boot
+stages read back byte for byte as before. Flashforge's own update putting its firmware back works too
+([recovery-os.md](recovery-os.md)). Not yet on a printer: the heater and toolhead boards' update without
+a power-off from an older Kiln version (the request was tried by hand), the "switch off and on" screen, a
+plain Creator 5.
 
 ## 6. Level board (N32G430)
 

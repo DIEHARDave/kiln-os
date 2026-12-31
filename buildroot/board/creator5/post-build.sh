@@ -54,6 +54,16 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-mo
 	"$1/etc/init.d/S05kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/probe-features/probe-features" \
 	"$1/usr/lib/kiln/device/probe-features"
+for f in boot-recovery return-stock; do
+	install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boot-recovery" \
+		"$1/usr/lib/kiln/device/$f"
+done
+# A second copy of the saved stock system on usershare, as on the AD5X: Return
+# to Flashforge firmware finds it when /data was wiped
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/bin/ad5x-stock-copy" \
+	"$1/usr/bin/ad5x-stock-copy"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/init.d/S99ad5x-stock-copy" \
+	"$1/etc/init.d/S99ad5x-stock-copy"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/data-setup/S05kiln-data" \
 	"$1/etc/init.d/S05kiln-data"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/kiln-mainboard-reset" \

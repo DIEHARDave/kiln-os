@@ -8,10 +8,10 @@
 # docs/layers.md), on top of kiln-recovery: the shell helpers for the
 # X2600's partitions, slots and boot flag (lib/recovery.sh, which
 # kiln-recovery's tools use too), the slot B install script, booting the
-# main OS, the eMMC restore, Kiln's boot loader's installer, the pins held
-# in recovery, and Flashforge's update format. What is the printer's own
-# is in its board/PRINTER-recovery folder (the AD5X's S07ad5x-board and
-# Return to Flashforge firmware; the Creator 5's kernel chainload).
+# main OS, the eMMC restore, Return to Flashforge firmware, Kiln's boot
+# loader's installer, the pins held in recovery, and Flashforge's update
+# format. What is the printer's own is in its board/PRINTER-recovery
+# folder (the AD5X's S07ad5x-board; the Creator 5's kernel chainload).
 FLASHFORGE_X2600_RECOVERY_VERSION = 1
 FLASHFORGE_X2600_RECOVERY_SITE = $(BR2_EXTERNAL_AD5X_PATH)/package/flashforge-x2600-recovery
 FLASHFORGE_X2600_RECOVERY_SITE_METHOD = local
@@ -50,8 +50,10 @@ define FLASHFORGE_X2600_RECOVERY_INSTALL_TARGET_CMDS
 		$(TARGET_DIR)/usr/bin/ad5x-stock-copy
 	$(INSTALL) -D -m 0644 $(FLASHFORGE_X2600_RECOVERY_FF)/lib/slot.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/slot.sh
-	# Stock's IFS step off when its board update is armed (issue #124);
-	# the AD5X's ad5x-return-stock and ad5x-restore-stock read it
+	# Stock's own board update armed at a return (ad5x-return-stock,
+	# ad5x-restore-stock), on the AD5X without its IFS step (issue #124)
+	$(INSTALL) -D -m 0644 $(FLASHFORGE_X2600_RECOVERY_FF)/lib/stock-boards.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/stock-boards.sh
 	$(INSTALL) -D -m 0644 $(FLASHFORGE_X2600_RECOVERY_FF)/lib/stock-ifs.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
 	$(INSTALL) -D -m 0644 $(FLASHFORGE_X2600_RECOVERY_FF)/lib/kernel.sh \
