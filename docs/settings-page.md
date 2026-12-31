@@ -17,6 +17,21 @@ and `/printer/`, `/api/`, `/access/`, `/machine/`, `/server/`. A browser
 that has opened Fluidd once would get Fluidd at `/kiln/`. Typing `/kiln`
 in such a browser still shows Fluidd: use the full address, or the link.
 
+## The button in Fluidd and Mainsail
+
+Both interfaces have a Kiln OS button in their side bar (Fluidd above
+Settings, Mainsail at the end) that opens the page in a new tab. Their files
+stay as released, so their own updates keep it: nginx adds `kiln-nav.js` to
+`index.html` as it sends it (`sub_filter`), and the script copies one of the
+interface's buttons. An interface that changes its side bar's class names
+(`.nav-items`; `.nav-scrollbar`, `.small-list-item`) loses the button until the
+script is changed; nothing else depends on it.
+
+A browser that already has the interface keeps its page in the service worker.
+nginx therefore also changes the revision of `index.html` in `/sw.js`: Mainsail
+fetches the page again by itself, Fluidd shows its "New content available"
+message, and the button is there after Reload.
+
 ## What it shows
 
 On a wide window the list stays on the left. On a phone it is the screen's own
@@ -80,7 +95,6 @@ The page reads the version out of the file's header before the upload
 - The rows marked `todo` in `tools/settings-pages.txt`, among them Bed Heat
   Soak, Purge Box and Filament Auto-Refill.
 - Russian.
-- A link from Fluidd's and Mainsail's side bar.
 
 ## The same on both sides
 
@@ -115,4 +129,5 @@ set `window.KILN_DEV` before the script to answer in Moonraker's place.
 | File | In the image |
 | --- | --- |
 | `buildroot/package/kiln-system/web/settings/index.html` | `/usr/share/kiln/settings/index.html` |
-| nginx `location /machine/kiln_os/settings/` | `/etc/nginx/nginx.conf` |
+| `buildroot/package/kiln-system/web/settings/kiln-nav.js` | `/usr/share/kiln/settings/kiln-nav.js` |
+| nginx `location /machine/kiln_os/settings/`, `/index.html` and `/sw.js` (the button) | `/etc/nginx/nginx.conf` |

@@ -13,7 +13,8 @@ and forth loses nothing.
 
 Kiln's own settings (this switch, the Klipper host, memory, updates,
 recovery) are also on the Kiln OS Settings page, which works with
-either: `http://<printer-ip>/machine/kiln_os/settings/`
+either: the Kiln OS button in the side bar, or
+`http://<printer-ip>/machine/kiln_os/settings/`
 ([settings-page.md](settings-page.md)).
 
 Both start with the same macro list: the groups Filament, IFS,

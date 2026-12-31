@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **A Kiln OS button in Fluidd's and Mainsail's side bar.** It opens the Kiln OS Settings page in a new tab. If Fluidd says "New content available" after the update, click Reload and the button is there.
+
 ## v1.3.1-rc9 (2026-12-30)
 
 - **Skip works on the setup's touch calibration page** (AD5X). A tap on it started the calibration or counted as a touch on the target. Cancel in the touch calibration under Settings had the same fault.

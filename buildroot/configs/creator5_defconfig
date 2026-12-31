@@ -145,6 +145,8 @@ BR2_PACKAGE_MAINSAIL=y
 # Web files gzipped only in the image (board/common/web-trim.py): unpacked
 # for a client without gzip (nginx.conf, /assets/)
 BR2_PACKAGE_NGINX_HTTP_GUNZIP_MODULE=y
+# The Kiln OS button in the web interface's side bar (nginx.conf, sub_filter)
+BR2_PACKAGE_NGINX_HTTP_SUB_MODULE=y
 # Only static files and the proxy: no PCRE, FastCGI, uWSGI, SCGI
 # BR2_PACKAGE_NGINX_HTTP_REWRITE_MODULE is not set
 # BR2_PACKAGE_NGINX_HTTP_FASTCGI_MODULE is not set

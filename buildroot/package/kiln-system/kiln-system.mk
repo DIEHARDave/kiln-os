@@ -88,6 +88,8 @@ define KILN_SYSTEM_INSTALL_TARGET_CMDS
 	# docs/settings-page.md); main image only
 	$(INSTALL) -D -m 0644 $(@D)/web/settings/index.html \
 		$(TARGET_DIR)/usr/share/kiln/settings/index.html
+	$(INSTALL) -D -m 0644 $(@D)/web/settings/kiln-nav.js \
+		$(TARGET_DIR)/usr/share/kiln/settings/kiln-nav.js
 	$(KILN_SYSTEM_INSTALL_CLOCK)
 	$(KILN_SYSTEM_INSTALL_ROOT_PASSWORD)
 	for f in $(@D)/init.d/S*; do \
