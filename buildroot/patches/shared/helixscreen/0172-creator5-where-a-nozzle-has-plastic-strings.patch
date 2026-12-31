@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Thu, 31 Dec 2026 01:10:00 -0700
+Subject: [PATCH] creator5: a picture of where a nozzle has plastic on it (strings)
+
+English and Russian for creator5/0172-creator5-where-a-nozzle-has-plastic.patch.
+The Russian was translated with AI; a Russian speaker hasn't read it yet.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml |   4 ++++
+ translations/ru.yml |   4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -8020,3 +8020,7 @@
+   "only {}": "only {}"
+   "no toolhead on the carriage": "no toolhead on the carriage"
+   "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it."
++  # Kiln OS: where a nozzle has plastic on it, the Creator 5 (patch 0172)
++  "door side": "door side"
++  "carriage side": "carriage side"
++  "seen from below": "seen from below"
+diff --git a/translations/ru.yml b/translations/ru.yml
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -8068,3 +8068,7 @@
+   "only {}": "только {}"
+   "no toolhead on the carriage": "на каретке нет головки"
+   "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "На этом принтере филамент меняют вручную, у печатающей головки. Рычаг сбоку, нажатый наполовину, освобождает филамент, а нажатый до упора — обрезает. Нажмите «Изменить»: экран проведёт вас по шагам."
++  # Kiln OS: where a nozzle has plastic on it, the Creator 5 (patch 0172)
++  "door side": "сторона дверцы"
++  "carriage side": "сторона каретки"
++  "seen from below": "вид снизу"
+-- 
+2.43.0

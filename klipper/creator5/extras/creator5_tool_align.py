@@ -139,6 +139,7 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import logging
+import math
 
 from . import kiln_multihead_align
 from .kiln_multihead_align import (  # noqa: F401 (the tests use them)
@@ -146,6 +147,20 @@ from .kiln_multihead_align import (  # noqa: F401 (the tests use them)
 
 # mm the floor touches of one TOOL_ALIGN_HEIGHT may differ by
 MAX_FLOOR_SPREAD = 0.04
+# Plastic on a nozzle (plastic()): a side that met the rim this much (mm)
+# earlier than the pin did there, or the whole rim met this much farther out.
+# On our unit (2026-12-31, 17 circles) clean nozzles stayed within 0.044 and
+# 0.045, dirty ones read 0.079 to 0.106 on a side, and 0.092 and 0.102 all
+# around with a film on the tip
+EARLY_SIDE = 0.06
+EARLY_ALL = 0.07
+
+
+def off_circle(points):
+    """How far each contact lies outside the circle through them all, and
+    the circle's radius"""
+    cx, cy, r, _ = fit_circle(points)
+    return [math.hypot(x - cx, y - cy) - r for x, y in points], r
 
 
 def _make_rise(config):
@@ -453,6 +468,27 @@ class Creator5ToolAlign(kiln_multihead_align.MultiheadAlign):
         kiln_multihead_align.MultiheadAlign.clear(self)
         self.plate_off = False
         self.heights = {}
+
+    def plastic(self, target):
+        """Where something sticks out on a nozzle, from its last touches on
+        the rim against the pin's on the same rim (which isn't quite round):
+        {'sides': mm per touch, the first toward +X, on around by +Y, 0 for a
+        side that is fine; 'around': the rim met too far out everywhere}, or
+        None where nothing stands out. A lump on one side also moves the
+        circle's center, so the side across may read early too"""
+        mine, pin = (self.touched.get(t) for t in (target, "PROBE"))
+        if not mine or not pin or len(mine) != len(pin):
+            return None
+        try:
+            (mine, r), (pin, r_pin) = off_circle(mine), off_circle(pin)
+        except FitError:
+            return None
+        early = [p - m for m, p in zip(mine, pin)]
+        sides = [round(e, 3) if e >= EARLY_SIDE else 0. for e in early]
+        around = r - r_pin >= EARLY_ALL
+        if not around and not any(sides):
+            return None
+        return {'sides': sides, 'around': around}
 
     def get_status(self, eventtime):
         status = kiln_multihead_align.MultiheadAlign.get_status(

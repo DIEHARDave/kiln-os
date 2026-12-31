@@ -47,7 +47,8 @@ class World:
     def __init__(self, center=(28.6, 213.8), answers=None, fail=None,
                  mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
                  stuck=False, homed="", xy=None, back_in=(), hands=None,
-                 material=None, auto=False, checked=True, impossible=None):
+                 material=None, auto=False, checked=True, impossible=None,
+                 plastic=None):
         # fail: what fails, or (what, how often)
         self.log, self.answers = [], answers or {}
         self.fail, self.fails = fail if isinstance(fail, tuple) else (
@@ -90,7 +91,7 @@ class World:
                 'enabled': True, 'centers': dict(
                     XY, PROBE=list(center) + [-1.9], **(xy or {}))
                 if center else {}, 'heights': dict(heights or HEIGHTS)},
-                shift_heads=lambda dx, dy: w.moved.append((dx, dy))),
+                plastic=lambda t: plastic, shift_heads=lambda dx, dy: w.moved.append((dx, dy))),
             'creator5_nozzle_floor': Obj(get_status=lambda e: {
                 'offsets': [[.05 * n, 0., z] for n, z in enumerate(
                     (3.05, 3.1, 3.2, None))],
@@ -222,6 +223,7 @@ def go(reference=(28.27, 213.9), step="carriage", params=None, **kw):
     w = World(**kw)
     m = cc.load_config(Config(w, reference=reference))
     w.connect()
+    w.m = m
     err = None
     w.tail = []
     try:
@@ -450,6 +452,27 @@ w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "abort"},
 check("... stopped there: nothing saved, Z not homed",
       err == "Aborted" and w.cleared == "z"
       and not any("SAVE" in x for x in w.log))
+LEFT = {'sides': [0., 0., 0., 0., .103, 0., 0., 0.], 'around': False}
+seen = []
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "keep"},
+               fail="HEIGHT TARGET=T1", plastic=LEFT, hands={
+                   "couldn't be": lambda w: seen.append(
+                       (w.text, w.m.get_status(0.)['plastic']))}, **H)
+check("... where the plastic is: said (%s), and given to the screen while it"
+      " asks" % (seen[0][0][:60],), "side the carriage holds" in seen[0][0]
+      and seen[0][1] == dict(LEFT, tool=1)
+      and m.get_status(0.)['plastic'] is None)
+say = cc.where
+check("... in words: %s; %s" % (
+    say({'sides': [0, .08, 0, 0, 0, 0, 0, 0], 'around': False}),
+    say({'sides': [0.] * 8, 'around': True})),
+    say({'sides': [0, .08, 0, 0, 0, 0, 0, 0], 'around': False})
+    == "on the side toward its dock and on the side away from the door"
+    and say({'sides': [0, 0, 0, 0, 0, 0, .1, 0], 'around': False})
+    == "on the side toward the door"
+    and say({'sides': [.08, 0, 0, 0, .08, 0, 0, 0], 'around': False})
+    == "on the side toward its dock or on the side the carriage holds"
+    and say({'sides': [0.] * 8, 'around': True}) == "all around the tip")
 w, m, err = go(answers={"nozzles clean": "ok"}, fail="SELECT_TOOL T=2", **H)
 check("a tool that isn't picked up is no matter of cleaning", err
       and not any("couldn't be" in x for x in w.log))

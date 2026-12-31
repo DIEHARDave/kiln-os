@@ -112,6 +112,29 @@ PLATE_ON = (
     "Z homes on it next: the probe pin touches it once.")
 
 
+# A nozzle's sides as its toolhead hangs in the dock, from +X around by +Y:
+# the door is at -Y, the carriage takes hold of a toolhead from -X
+SIDES = ("on the side toward its dock", "on the side away from the door",
+         "on the side the carriage holds", "on the side toward the door")
+
+
+def where(found):
+    """plastic()'s finding in words; between two sides, both named. Of two
+    across from each other it may be only one (plastic()): one "or" the
+    other"""
+    if found['around']:
+        return "all around the tip"
+    n, names = len(found['sides']), []
+    for i, mm in enumerate(found['sides']):
+        turn = 4. * i / n
+        for side in ({int(turn), int(turn + .75) % 4} if mm else ()):
+            if side not in names:
+                names.append(side)
+    across = any((i + 2) % 4 in names for i in names)
+    return (" or " if across else " and ").join(
+        SIDES[i] for i in sorted(names))
+
+
 class Creator5Carriage:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -148,6 +171,9 @@ class Creator5Carriage:
         self.last_xy = ''
         # What the screen shows of each tool: '', now, done or skip
         self.marks = []
+        # ... and, while it asks about a tool it couldn't measure, where on
+        # its nozzle something sticks out (creator5_tool_align's plastic())
+        self.plastic = None
         self.printer.register_event_handler('klippy:connect',
                                             self._handle_connect)
 
@@ -1035,17 +1061,31 @@ class Creator5Carriage:
     def _not_measured(self, n, why):
         """Tool n couldn't be measured: cleaned first or not, True to measure
         it again; False: the old values stay"""
-        logging.info("creator5_carriage: T%d not measured: %s", n, why)
-        key = self.setup.ask("T%d couldn't be measured" % (n,), [
-            "Its nozzle didn't touch the bowl evenly. Mostly that is a bit of"
-            " plastic on the tip or its sides, sometimes too small to see."
-            " The tools measured before it stay measured.",
-            "Clean T%d: you take it in your hand, it heats, you wipe it all"
-            " around. Then the printer goes on with it." % (n,),
-            "(%s)" % (why,)],
-            [("Clean T%d" % (n,), "clean", "primary"),
-             ("Measure T%d again" % (n,), "again"),
-             ("Keep old values", "keep")])
+        found = self.printer.lookup_object(
+            'creator5_tool_align').plastic("T%d" % (n,))
+        logging.info("creator5_carriage: T%d not measured: %s; plastic: %s",
+                     n, why, found)
+        if found is None:
+            text = ["Its nozzle didn't touch the bowl evenly. Mostly that is"
+                    " a bit of plastic on the tip or its sides, sometimes too"
+                    " small to see. Wipe it all around.",
+                    "The tools measured before it stay measured.",
+                    "(%s)" % (why,)]
+        else:
+            text = [("Something sticks out %s. Mostly it is a bit of plastic,"
+                     " sometimes too small to see. Wipe the nozzle all"
+                     " around%s." % (
+                         where(found), "" if found['around']
+                         else ", there most")),
+                    "The tools measured before it stay measured."]
+        self.plastic = found and dict(found, tool=n)
+        try:
+            key = self.setup.ask("T%d couldn't be measured" % (n,), text,
+                [("Clean T%d" % (n,), "clean", "primary"),
+                 ("Measure T%d again" % (n,), "again"),
+                 ("Keep old values", "keep")])
+        finally:
+            self.plastic = None
         if key == "clean":
             self._clean_one(n)
         return key != "keep"
@@ -1183,7 +1223,8 @@ class Creator5Carriage:
     def get_status(self, eventtime):
         return {'available': self._available(), 'last': self.last,
                 'last_heights': self.last_heights,
-                'last_xy': self.last_xy, 'tools': list(self.marks)}
+                'last_xy': self.last_xy, 'tools': list(self.marks),
+                'plastic': self.plastic}
 
 
 def load_config(config):

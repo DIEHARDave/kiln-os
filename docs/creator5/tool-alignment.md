@@ -196,6 +196,14 @@ cleaning the axes home again and the pin measures the bowl again; the tools meas
 moved by what the pin moved (`shift_heads`). Four homings on our printer that evening read the
 pin within 0.015 mm.
 
+**Where the plastic is** (`plastic()` in `creator5_tool_align.py`). The rim isn't quite round, so a
+nozzle's touches are compared with the pin's in the same run. On that evening's circles, clean
+nozzles stayed within 0.044 mm of the pin's pattern on every side. T0 read 0.103 and 0.106 early on
+the side the carriage holds; T3 0.079 there and across from it. T2, with a film on the tip, met the
+rim 0.092 and 0.102 mm too far out all around, clean nozzles at most 0.045. From 0.06 a side is
+named and drawn on the screen, from 0.07 the whole tip. A lump on one side also moves the circle's
+center, so the side across from it can read early too: of two opposite sides it may be only one.
+
 ## Open
 
 - The `TARGET`s the app sends, and the nozzles' start points.
