@@ -11,6 +11,10 @@
 #        c5-install.sh --stock [--yes] ...
 #   (none)       the checks, then steps 1-4; step 5 (the test boot) is
 #                printed, step 6 (the boot flag) is not done
+#                (stock in slot B with Kiln's recovery OS in slot A, as
+#                Return to Flashforge firmware leaves a printer: instead
+#                DIR/main.swu is given to the recovery OS and the flag put
+#                on slot A; it installs Kiln OS at the next start)
 #   --check      the checks only, and what each step would do; writes nothing
 #   --set-flag   step 6: the boot flag to slot B ("ota:kernel2"), after the
 #                slots are checked again. Refused without --accept-risk:
@@ -77,14 +81,14 @@
 # Test overrides: C5_SYS (sysfs; default /sys when DISK is a block device,
 # else none: no sysfs check, --check only) C5_DEV (the partition devices:
 # C5_DEV/<DISK's name>pN) C5_MOUNTS C5_CMDLINE C5_DT C5_PROC
-# C5_USERDATA C5_ROOT C5_APP_STARTUP C5_TMP C5_TEST_STOP
+# C5_USERDATA C5_ROOT C5_APP_STARTUP C5_TMP C5_TEST_STOP C5_DISK
 # (tools/test_c5_install.py).
 : "${C5_SYS:=}" "${C5_DEV:=/dev}" "${C5_MOUNTS:=/proc/mounts}"
 : "${C5_CMDLINE:=/proc/cmdline}" "${C5_DT:=/proc/device-tree}" "${C5_PROC:=/proc}"
 : "${C5_USERDATA:=/usr/data}" "${C5_ROOT:=}" "${C5_TMP:=/tmp/c5-install}"
 : "${C5_APP_STARTUP:=/usr/prog/app_startup.sh}"
 
-usage() { sed -n '2,80p' "$0"; }
+usage() { sed -n '2,/^# (tools\/test_c5_install.py)/p' "$0"; }
 mode=install check= yes= retry= accept= purge= DIR= IMG= SUMS= DISK= XLOG=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -122,7 +126,7 @@ for _lib in "$HERE/install-lib.sh" "$HERE/../install-lib.sh" ''; do
 done
 [ -n "$_lib" ] || { echo "c5-install: install-lib.sh is missing (copy the whole folder)" >&2; exit 1; }
 [ -f "$INSPECT" ] || { echo "c5-install: $INSPECT is missing (copy the whole folder)" >&2; exit 1; }
-DISK=${DISK:-/dev/mmcblk0}
+DISK=${DISK:-${C5_DISK:-/dev/mmcblk0}}
 DNAME=${DISK##*/}
 [ -n "$C5_SYS" ] || { [ -b "$DISK" ] && C5_SYS=/sys; }
 # shellcheck disable=SC2034 # read by install-lib.sh
@@ -433,8 +437,68 @@ if [ $mode = stock ]; then
 	exit 0
 fi
 
+# Stock in slot B with Kiln's recovery OS in slot A: how Return to Flashforge
+# firmware leaves a printer. The recovery OS installs Kiln OS again, from the
+# update file put where it looks (/data/ad5x/update), so nothing is written
+# to a slot here: the file, then the flag
+recovery_why_not() {	# why slot A doesn't hold the Creator 5's recovery OS, or nothing
+	mkdir -p "$T/p2"
+	mount -t squashfs -o ro "$C5_DEV/${DNAME}p2" "$T/p2" 2>/dev/null || { echo "p2 doesn't mount as squashfs"; return; }
+	_w=
+	if [ ! -f "$T/p2/etc/ad5x-recovery" ]; then _w="slot A holds no Kiln recovery OS"
+	else
+		_cn=$(sed -n 's/^VERSION_CODENAME=//p' "$T/p2/usr/lib/os-release" 2>/dev/null | head -n 1 | tr -d '"')
+		[ "$_cn" = Creator5 ] || _w="slot A's recovery OS is for '${_cn:-another printer}'"
+	fi
+	umount "$T/p2" 2>/dev/null
+	echo "$_w"
+}
+via_recovery() {
+	[ "$(k flag_agrees)" = yes ] ||
+		refuse "the flag ('$(k flag)') names slot $(k boots), stock runs from slot B: a switch is pending; restart first"
+	mounted "$PDEV5" && refuse "$PDEV5 is mounted"
+	swu=$DIR/main.swu
+	[ -f "$swu" ] || refuse "no $swu (the Creator 5 update for the recovery OS)"
+	case "$(head -c 6 "$swu")" in 070701|070702) ;; *) refuse "$swu is not an update file" ;; esac
+	[ -f "$SUMS" ] || refuse "no $SUMS: the update is checked against it (--sums)"
+	w=$(sed -n 's/^\([0-9a-f]*\) [ *]main\.swu$/\1/p' "$SUMS" | head -n 1)
+	[ -n "$w" ] && [ "$(sha "$swu")" = "$w" ] || refuse "main.swu is damaged or not listed in $SUMS"
+	need=$(( $(fsize "$swu") / 1024 + 16384 )) have=$(free_kb "$U")
+	[ -n "$have" ] && [ "$have" -ge "$need" ] || refuse "$U has $((${have:-0} / 1024)) MiB free, needs $((need / 1024)) MiB"
+	log "layout: stock in slot B, Kiln's recovery OS in slot A: it installs Kiln OS again"
+	if [ -n "$check" ]; then
+		log "would copy main.swu to $U/ad5x/update and point the flag at slot A"
+		log "CHECK OK"
+		exit 0
+	fi
+	ask "Install Kiln OS again through the recovery OS? It replaces stock in slot B."
+	upd=$U/ad5x/update
+	mkdir -p "$upd" || fail "making $upd"
+	# an older file there would be installed first
+	for f in "$upd"/*.swu "$upd"/*.zip; do
+		[ ! -f "$f" ] || mv "$f" "$f.stale"
+	done
+	st_set state=prepared
+	cp "$swu" "$upd/kiln-install.swu.part" || fail "copying main.swu to $upd"
+	drop_caches
+	[ "$(sha "$upd/kiln-install.swu.part")" = "$w" ] || fail "main.swu reads back wrong from $upd"
+	mv "$upd/kiln-install.swu.part" "$upd/kiln-install.swu" && sync || fail "renaming the update in $upd"
+	stop_point via-copied
+	flag_write ota:kernel
+	inspect
+	[ "$(k boots)" = A ] || fail "the inspector reads the flag as slot $(k boots)"
+	st_set state=via-recovery
+	log "DONE: flag 'ota:kernel' read back: the next start is the recovery OS, which installs Kiln OS and restarts into it"
+	exit 0
+}
+
 check_printer
 check_disk
+if [ $mode = install ] && [ "$(k running)" = B ]; then
+	why=$(recovery_why_not)
+	[ -n "$why" ] || via_recovery
+	log "stock runs from slot B, and $why"
+fi
 if [ $mode = undo ]; then check_running pending-ok; else check_running; fi
 
 # ================================================================ --set-flag
@@ -556,6 +620,7 @@ fi
 
 # room on userdata for step 1 (and a margin for the log and state)
 need=4096
+[ ! -f "$DIR/recovery.squashfs" ] || need=$(( need + $(fsize "$DIR/recovery.squashfs") / 1024 ))
 [ $src = 0 ] || need=$(( need + (RUSED + 2 * KBYTES + extra) / 1024 ))
 have=$(free_kb "$U")
 [ -n "$have" ] || refuse "can't read the free space of $U"
@@ -667,6 +732,22 @@ p4_umount "$T/p4"
 [ -z "$why" ] || fail "p4 after writing: $why (the flag is on stock; --undo writes stock's root back)"
 st_set state=root-written root_size="$ISIZE" root_sha="$ISHA" root_image="${IMG##*/}"
 log "p4: $ISIZE bytes, read back, mounts: $rel"
+
+# The recovery OS, when the bundle has one: left where Kiln OS looks at its
+# first complete start (S99ad5x-install-recovery), which then puts it into
+# slot A in place of stock. Before the flag: a Kiln OS without it would have
+# nothing to update itself with
+if [ -f "$DIR/recovery.squashfs" ]; then
+	w=$(sed -n 's/^\([0-9a-f]*\) [ *]recovery\.squashfs$/\1/p' "$SUMS" | head -n 1)
+	[ -n "$w" ] || fail "recovery.squashfs isn't listed in $SUMS"
+	rm -f "$I/recovery.squashfs" "$I/recovery.sha256" "$I/recovery.tries"
+	cp "$DIR/recovery.squashfs" "$I/recovery.new" || fail "copying recovery.squashfs to $I"
+	drop_caches
+	[ "$(sha "$I/recovery.new")" = "$w" ] || fail "recovery.squashfs reads back wrong from $I"
+	mv "$I/recovery.new" "$I/recovery.squashfs" && echo "$w  recovery.squashfs" > "$I/recovery.sha256" && sync ||
+		fail "saving recovery.squashfs in $I"
+	log "recovery OS: saved in $I; Kiln OS puts it into slot A at its first complete start"
+fi
 
 # ---------------------------------------------------------------- 5. test boot
 log "== step 5/6: the test boot (by hand, writes nothing)"

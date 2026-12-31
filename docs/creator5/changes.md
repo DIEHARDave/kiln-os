@@ -8,6 +8,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 - **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again; that part hasn't been tried yet. The update was tried on one Creator 5 Pro that ran older Kiln firmware, not yet right after an install from Flashforge's system.
 
+- **an install stick.** `tools/make_install_stick.sh --printer creator5` makes it. It also installs Kiln OS again on a printer that went back to Flashforge's firmware, which the installer refused before. That case was tried on one Creator 5 Pro; a first install with it on a printer that never had Kiln OS wasn't yet.
+
 - **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
 
 ## In v1.3.1-rc9's source
