@@ -127,7 +127,8 @@ KEEP = 0.8            # a new term kept at this share of the level or less
 SIGNAL = 3.           # times the noise: a harmonic worth correcting
 PROBE_SEEN = 2.       # times the noise: a probe that moves it
 # A try that isn't kept: the next push for that harmonic, speed and direction
-# is PUSH_LESS of the size, down to PUSH_MIN. The solve takes twice the push
+# is PUSH_LESS of the size, down to PUSH_MIN (one that then moves nothing
+# grows again by as much). The solve takes twice the push
 # for twice the answer. On a Creator 5 Pro's Y (2026-12-31), 4x forward at
 # 30 mm/s, 40 mrad was about 9 um of vibration at 148 Hz, three times what it
 # was to correct; six passes with it all answered wrong, 2900 nm stayed. (That
@@ -1049,6 +1050,9 @@ class RippleCalibrate:
                         if moved < PROBE_SEEN * nz(g):
                             notes.append("%s %.0f: the probe doesn't move"
                                          " it" % (label(g), lvl(b0, g)))
+                            if (v, g) in push:      # it had got too small
+                                push[(v, g)] = min(
+                                    1., push[(v, g)] / PUSH_LESS)
                             continue
                         if len(g) == 1:
                             step = solve(p0, vec(bs[0], g), vec(bs[1], g),

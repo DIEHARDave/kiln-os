@@ -61,6 +61,7 @@ class Plant:
     def __init__(self, answer, right=lambda k, v, d: RIGHT):
         self.answer, self.right = answer, right
         self.n, self.pushes = 0, []
+        self.noise, self.at30, self.bumps = 20., 0, ()
 
     def capture(self, chip, dq, m, v, path, orders, passes=3, reuse=False,
                 settle=None):
@@ -79,7 +80,11 @@ class Plant:
                 else:
                     amp = 0j            # nothing to correct
                 cap.p[(dn, k)] = [amp, .4j * amp, 0j]
-                cap.noise[(dn, k)] = 20. * w2
+                cap.noise[(dn, k)] = self.noise * w2
+        self.at30 += v == 30.
+        if v == 30. and self.at30 in self.bumps:
+            cap.p[('fwd', 4)] = [9000. * (2. * math.pi * 4 * cap.fe) ** 2
+                                 * 1e-6, 0j, 0j]
         return cap
 
 
@@ -95,8 +100,9 @@ def old_at_stuck(k, v, d):
     return 0j if k != 4 else OLD if (k, v, d) == STUCK else RIGHT
 
 
-def run(answer, start=old_at_stuck, passes=3, **plant):
+def run(answer, start=old_at_stuck, passes=3, noise=20., bumps=(), **plant):
     m, g, p = Motor(start), Gcmd(), Plant(answer, **plant)
+    p.noise, p.bumps = noise, bumps
     r = rc.RippleCalibrate.__new__(rc.RippleCalibrate)
     r._capture = p.capture
     before, after = r._calibrate(g, None, None, m, {
@@ -144,6 +150,15 @@ check("... the other corrections stay", all(
     abs(rc.term_at(m, 4, v, d) - RIGHT) < .5 for v in SPEEDS for d in (0, 1)))
 m, g, p, before, after, r = run(nonsense, passes=1)
 check("... with one pass too (%.0f nm left)" % left(m), left(m) < 200.)
+
+# On a noisy spot, two checks (the 4th capture of a pass) spoiled by a bump:
+# the push gets too small to see, then grows again and finds it (djvalic)
+m, g, p, before, after, r = run(
+    lambda off: off, start=lambda k, v, d: 0j if k != 4 else OLD, passes=4,
+    right=lambda k, v, d: RIGHT if (k, v, d) == STUCK else OLD, noise=900.,
+    bumps=(4, 8))
+check("a push too small to see grows again (%.0f nm left)" % left(m),
+      left(m) < 60. and any("doesn't move" in t for t in g.said))
 
 # Nothing helps: the old value stays and the end names the spot
 
