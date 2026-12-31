@@ -190,7 +190,7 @@ sync_webcams() {
 		esac
 		enabled=false
 		# Moonraker and the streamer take a few seconds to come up
-		for try in 1 2 3 4 5 6 7 8; do
+		for try in $(seq 45); do
 			if wget -q -O /dev/null -T 5 "http://127.0.0.1:$port/?action=snapshot"; then
 				enabled=true
 				break
@@ -294,21 +294,87 @@ start() {
 		source="--format=MJPEG --encoder=HW"
 		[ "$(cat /sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] ||
 			source="--format=UYVY --encoder=CPU --workers=2 --quality=80 --slowdown"
-		start-stop-daemon -S -b -m -p $RUN/$n.pid -x $USTREAMER -- \
+		# shellcheck disable=SC2086 # $source and $buffers are lists
+		start-stop-daemon -S -b -m -p $RUN/$n.pid -x /bin/sh -- \
+			"$0" supervise $n $USTREAMER \
 			--device=$dev --host=127.0.0.1 --port=$port \
 			$source --resolution=$res \
 			--desired-fps=$fps --persistent \
-			--drop-same-frames=30 --log-level=0 $buffers
-		# The OOM killer's first choice: a camera is the least needed
-		# (docs/memory.md)
-		p=$(cat $RUN/$n.pid 2>/dev/null) && [ -n "$p" ] &&
-			echo 500 > /proc/$p/oom_score_adj 2>/dev/null
+			--drop-same-frames=30 --log-level=0 \
+			--exit-on-parent-death $buffers
 		echo "camera $n: $dev ${res}@${fps}${buffers:+ ($buffers)} on /webcam$([ $n -gt 1 ] && echo $n)/"
 	done
 	[ $n -gt 0 ] || echo "camera: none found"
 	# Background: the streams take seconds, and boot must not wait for them.
 	# Also with no camera, to hide the entries of an earlier boot.
 	sync_webcams $n &
+}
+
+# TERM: end the ustreamer (or the wait) started last. One TERM can be lost
+# while it is being started, so it is sent again, and KILL after 5 s.
+end_supervise() {
+	trap '' TERM INT
+	i=0
+	while [ $i -lt 5 ] && kill $! 2>/dev/null; do
+		sleep 1
+		i=$((i + 1))
+	done
+	kill -9 $! 2>/dev/null
+	exit 0
+}
+
+# supervise N PROGRAM ARGS...: camera N's ustreamer, started again when it
+# ends. At boot it can end at once: while the network link is up with only an
+# IPv6 link-local address and no IPv4 address yet (DHCP, Wi-Fi), the lookup
+# of 127.0.0.1 (getaddrinfo with AI_ADDRCONFIG, in libevent) finds nothing
+# and the HTTP bind fails ("Invalid argument"). Each end is logged with its
+# status and its last lines (kept in $RUN/N.log), so a stream that ends is in
+# the system log, not only a dead tile. It starts again after 2 s, 4 s, ...
+# 10 s. After 5 ends in a row, each within a minute of its start, that is
+# logged once and it is tried every 30 s without a log line, until a run
+# lasts a minute (a printer without a network starts the camera when one
+# comes). The pid file is this loop's: TERM (stop) ends ustreamer and then
+# the loop.
+supervise() {
+	n=$1
+	shift
+	child=
+	trap end_supervise TERM INT
+	fails=0
+	rm -f $RUN/$n.out
+	mkfifo $RUN/$n.out || exit 1
+	while :; do
+		t0=$(cut -d. -f1 /proc/uptime)
+		# through a pipe, so that only the last lines are kept: $RUN is RAM
+		tail -n 3 < $RUN/$n.out > $RUN/$n.log &
+		tail=$!
+		"$@" > $RUN/$n.out 2>&1 &
+		child=$!
+		# The OOM killer's first choice: a camera is the least needed
+		# (docs/memory.md)
+		echo 500 > /proc/$child/oom_score_adj 2>/dev/null
+		wait $child
+		rc=$?
+		child=
+		wait $tail
+		[ $(($(cut -d. -f1 /proc/uptime) - t0)) -lt 60 ] || fails=0
+		fails=$((fails + 1))
+		if [ $fails -le 5 ]; then
+			# its last lines, without ustreamer's "-- INFO  [time  thread] --"
+			last=$(tail -n 3 $RUN/$n.log 2>/dev/null |
+				sed 's/^-- [A-Z]* *\[[^]]*\] -- //' | tr '\n' ' ')
+			logger -t ad5x-camera "camera $n: ustreamer ended (status $rc): $last"
+			d=$((fails * 2))
+		else
+			d=30
+		fi
+		[ $fails -ne 5 ] || logger -t ad5x-camera \
+			"camera $n: ended 5 times in a row; tried every 30 s from now, not logged"
+		# in the background: TERM ends a wait at once, a sleep only when
+		# it is over
+		sleep $d &
+		wait $!
+	done
 }
 
 stop() {
@@ -321,6 +387,7 @@ stop() {
 
 case "$1" in
 start) start ;;
+supervise) shift; supervise "$@" ;;
 stop) stop ;;
 restart) stop; sleep 1; start ;;
 esac
