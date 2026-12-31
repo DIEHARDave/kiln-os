@@ -207,9 +207,9 @@ chainload_cmdline = "fbcon=rotate:3"
 notes = "Bring-up kernel: MCU and RS-485 ports off unless built with MCU=1 (creator5-mcu.dts); no 7.3 mainline kernel for this printer yet"
 
 # The boards: docs/creator5/hardware.md sections 1-2, 7-10;
-# docs/creator5/stock-klipper.md "MCU firmware". All four run Flashforge's
-# Klipper builds today; the plan is open Klipper firmware on every board
-# (docs/creator5/README.md, "The plan").
+# docs/creator5/stock-klipper.md "MCU firmware". They come with
+# Flashforge's Klipper builds; Kiln OS writes its own to all four at its
+# start (creator5-mcu, docs/creator5/board-firmware.md).
 [[mcus]]
 name = "mainboard"
 klipper_name = "mcu"
@@ -222,9 +222,9 @@ baud = 230400
 firmware = "vendor"
 firmware_options = ["vendor", "klipper"]
 flash_method = "rom-bootloader"
-flash_tool = "TODO(port): not written (stock resets it into its ROM bootloader and writes from 0x08000000)"
+flash_tool = "kiln-flash-gd32 (tools/flash_gd32.py), run by creator5-mcu"
 required = true
-notes = "600 MHz. Drives the X, Y and Z motors itself (field-oriented control, Flashforge's mclib); bed and chamber heaters, chamber fans and light, front door switch. No mainline target: Kiln builds on OpenCreator's Kalico GD32H7 port (docs/borrowed.md)"
+notes = "600 MHz. Drives the X, Y and Z motors itself (field-oriented control, Flashforge's mclib); bed and chamber heaters, chamber fans and light, front door switch. No mainline target: Kiln's own patches (klipper/mcu-patches/creator5) and motor control on SimpleFOC (klipper/creator5/motor)"
 
 [[mcus]]
 name = "eboard"
@@ -238,7 +238,7 @@ baud = 460800
 firmware = "vendor"
 firmware_options = ["vendor", "klipper"]
 flash_method = "vendor-bootloader"
-flash_tool = "TODO(port): not written (Flashforge's serial boot stage, as the AD5X's eboard)"
+flash_tool = "kiln-boards-flash (ad5x-flash-iap, Flashforge's serial boot stage as the AD5X's eboard's), run by creator5-mcu"
 required = true
 notes = "Toolhead, 144 MHz: extruder motor (one for all four tools), tool grip motor, part fan, LIS2DW accelerometer, eddy probe, Y endstop"
 
@@ -254,7 +254,7 @@ baud = 230400
 firmware = "vendor"
 firmware_options = ["vendor", "klipper"]
 flash_method = "vendor-bootloader"
-flash_tool = "TODO(port): not written"
+flash_tool = "kiln-boards-flash, run by creator5-mcu"
 required = true
 notes = "Heater board, 144 MHz: the four hotends' heaters, thermistors and fans, tool docks, filament present and motion sensors, top door switch, hotend 24 V switch"
 
@@ -262,7 +262,7 @@ notes = "Heater board, 144 MHz: the four hotends' heaters, thermistors and fans,
 name = "levelboard"
 klipper_name = "mcu levelboard"
 chip = "Nations N32G430"
-klipper_mcu = "TODO(port): not recorded (128 MHz)"
+klipper_mcu = "n32g430"
 connection = "serial"
 bus = "uart"
 path = "/dev/ttyS7"
@@ -270,9 +270,9 @@ baud = 230400
 firmware = "vendor"
 firmware_options = ["vendor", "klipper"]
 flash_method = "vendor-bootloader"
-flash_tool = "TODO(port): not written"
+flash_tool = "kiln-boards-flash, run by creator5-mcu"
 required = true
-notes = "Bed eddy-current probe and the switch stock's e_stop checks X, Y and Z against. No mainline N32G430 target (OpenCreator's Kalico has one)"
+notes = "128 MHz: the tool alignment bowl's sensor (docs/creator5/tool-alignment.md). No mainline N32G430 target: Kiln's own patches (klipper/mcu-patches/creator5)"
 
 [[mcus]]
 name = "rs485"
@@ -309,7 +309,7 @@ stock_config = "/usr/data/config/printer.cfg"
 stock_config_dir = "/usr/data/config"
 stock_host = "Flashforge Klipper fork under Python 3.8.2 (/usr/prog/klipper)"
 config_dir = "/home/klipper/printer_data/config"
-kiln_config = "TODO(port): klipper/creator5.cfg, not written (bring-up configs only: kernel-ingenic66/creator5/c5-*.cfg)"
+kiln_config = "klipper/creator5/printer.cfg"
 kinematics = "corexy"
 # The Klipper host started by default (docs/devices.md, "Klipper host"):
 # Python klippy until the maintainer has tested kiln-host here
@@ -365,7 +365,7 @@ camera = true
 # probe-features doesn't answer them yet), air.quality,
 # print.power_loss_resume
 "filament.runout" = true
-# on the contact pin after X and Y: planned, not verified
+# on the contact pin after X and Y
 "home.z" = true
 "bed.mesh" = true
 "z.multi" = false
@@ -391,7 +391,7 @@ camera = true
 "probe.tare" = "stock REMOVE_PEEL_*"
 "motion.drivers" = "integrated (FOC) on the main MCU"
 "motion.current_control" = "MCLIB_SET_CURRENT on stock's main-board firmware, MOTOR_SET_CURRENT on Kiln's (creator5_motor)"
-"motion.stall_detect" = "none: stock's stall flags refused, Kiln's main-board firmware has none yet"
+"motion.stall_detect" = "not offered as a feature: stock's stall flags are refused; Kiln's main-board firmware shuts Klipper down on a stall of X or Y in hybrid mode ('Motor stall')"
 camera = "USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer)"
 "chamber.heater" = "optional (Pro), found at run time: main board PE13 heater, PC1 chamber thermistor; its PTC thermistor input PC0 reads open when no heater is fitted (so on the tested Pro). Careful: the stock main-board firmware hangs on Klipper's ADC range check for an open input, so PC0 must not be configured as a Klipper thermistor there (docs/creator5/bring-up.md)"
 "chamber.door" = "optional (Pro), found at run time: front door switch PE0 (main board), top door switch PC2 (heater board); TODO(port): how a missing enclosure reads"
@@ -416,8 +416,8 @@ power_key = "X2600 PB11 (KEY_POWER2)"
 notes = "The model and the Pro extras are found at every start from files (kiln-model, docs/creator5/model-detection.md): the owner's /data/ad5x/model.conf, stock's machine name, stock's Klipper config; nothing found means no extras"
 
 [updates]
-# The stock layout is the AD5X's (docs/creator5/emmc-layout.md), so the
-# AD5X's A/B scheme is the plan. Nothing installs on a Creator 5 yet.
+# The stock layout is the AD5X's (docs/creator5/emmc-layout.md), and so is
+# the A/B scheme (docs/creator5/recovery-os.md).
 # Its update packages' SWUpdate board section and its recovery OS's
 # /etc/hwrevision: an AD5X package is refused here and the other way round
 # (docs/devices.md, "Updates")
@@ -434,7 +434,7 @@ rootfs_max = "100MiB"
 # (/usr/lib/kiln/device/os-update), so an install is refused. The Rust
 # kiln-agent stays the AD5X's.
 update_agent = ["S68ad5x-update-agent (device mode)"]
-update_format = "none yet: the Creator 5 build makes no update or install files (buildroot/board/creator5/post-image.sh), tools/make_swu.sh refuses its root"
+update_format = "swu, made by tools/make_swu.sh from the build's rootfs.squashfs"
 notes = "Stock installs Creator5Pro-*.tgz from a USB stick (runFirmwareExe.sh, machine Creator5Pro, product ID 0029): the AD5X's first-install route is open here too"
 
 [release]
@@ -466,10 +466,9 @@ notes = "HelixScreen built with HELIX_KILN_CREATOR5 (BR2_KILN_PRINTER); the AD5X
 [kiln.status]
 # Documented and backed up; some hardware still open (hardware.md section 11)
 survey = "in-progress"
-# 6.6 boots from RAM (chainload), every device checked; not installed
+# 6.6, chainloaded from the stock 5.10 of the installed slot
 kernel = "in-progress"
-# Sensors-only mainline Klipper read the boards; no motion before the
-# GD32H7 firmware
+# Kiln's firmware on all four boards; prints with all four tools
 klipper = "in-progress"
 # HelixScreen upright, touch right (bring-up runs 7-9)
 screen = "in-progress"

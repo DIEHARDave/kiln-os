@@ -87,8 +87,9 @@ features, not build needs; the simulation uses their interfaces, so it builds on
 The shim (`klipper/creator5/motor/shim/`, about 300 lines): `Arduino.h` (declarations,
 written from the Arduino API's documented behavior, not from its code), `arduino_shim.cpp`
 (implementation) and `simplefoc_platform.h` (the C backend interface: micros, delay, text out,
-four-PWM configure/write, enable pins). The host simulation provides the backend today; on the
-MCU, Klipper's C code will (`timer_read_time()`, the power stage driver of layer 1).
+four-PWM configure/write, enable pins). The host simulation provides a backend of its own; on
+the MCU, `klipper/creator5/motor/stepglue/stepglue_foc.cpp` does, on the step glue's hardware
+interface ([stepglue.md](stepglue.md), section 7).
 
 ## 4. Building it inside Klipper's firmware
 
@@ -102,9 +103,9 @@ linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
 - **Compile** SimpleFOC and the shim with `arm-none-eabi-g++ -std=c++17 -fno-exceptions
   -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16
   -O2 -ffunction-sections -fdata-sections -DSIMPLEFOC_DISABLE_DEBUG` into `libsimplefoc.a` in
-  `$(OUT)`. A small `src/motor/Makefile` fragment (in our Klipper patch) adds the rule and
-  appends the archive to the link; `CONFIG_WANT_SIMPLEFOC` (selected by the Creator 5 board
-  option) keeps every other build unchanged.
+  `$(OUT)`. MCU patch 0012 does this in `src/stm32/Makefile`, through
+  `klipper/creator5/motor/firmware.mk`, and adds the archive to the link;
+  `CONFIG_GD32H7_CREATOR5_MOTORS` (off by default) keeps every other build unchanged.
 - **Float ABI: Klipper builds an M7 soft-float.** Its M7 flags are `-mcpu=cortex-m7` and
   `-mthumb` only (`src/stm32/Makefile` lines 28, 31, 33): no `-mfpu`, so GCC's default
   `-mfloat-abi=soft`, and newlib's soft-float library. A hard-float `libsimplefoc.a` does not
@@ -157,8 +158,8 @@ linked with `-nostdlib -lgcc -lc_nano`, `--gc-sections` and its own script
   reads and the divisions for `dt` (about 350 of 1150 instructions per period, section 7) and
   makes the loop deterministic.
 - **Placement**: the current loop runs in the ADC end-of-conversion interrupt (layer 1), its code
-  and data in ITCM/DTCM (`__attribute__((section(...)))` on the glue; SimpleFOC's objects via
-  the archive's `.text` mapped to ITCM in our linker script fragment).
+  in the ITCM (`STEPGLUE_RAM` on the glue; SimpleFOC's objects via the archive's `.text`, mapped
+  there in the link script, MCU patch 0021), its data in the AXI SRAM with Klipper's.
 - `-Wl,--gc-sections` keeps only what is used: the monitor and debug printing go with
   `SIMPLEFOC_DISABLE_DEBUG`.
 
@@ -372,9 +373,10 @@ Single-precision float throughout, except two `double` literals in the observer 
 one `vcvt` each way on the GD32H7's double-precision FPU.
 
 The earlier static estimate (2,500-3,500 cycles) was pessimistic; the emulated count puts three
-motors at 9-20 % of the period with everything at 20 kHz, under 15 % with fixed `Ts`. The
-first thing to measure on the chip (DWT cycle counter) in stage B, with interrupt entry, flash
-wait states (if the code is not in ITCM) and the ADC reads added.
+motors at 9-20 % of the period with everything at 20 kHz, under 15 % with fixed `Ts`. On
+the chip, the whole control interrupt, the wait for the current sense's DMA included, took
+21.3-22.4 µs of the 50 µs period on 2026-12-12 ([foc-tuning-guide.md](foc-tuning-guide.md),
+section 5).
 
 ## 8. Recommendation
 
@@ -384,15 +386,14 @@ Written at the feasibility stage; the plan below is the one that was followed.
   two-phase `StepperMotor` + `foc_current` path works on a 50-pole-pair stepper model (1 kHz
   current loop, about 7 mA rms tracking), it builds and links for the M7 the way Klipper links
   (13 KiB for three motors), and the emulated cost fits three motors on the GD32H7 (section 7).
-- Pin v2.4.0 with Kiln's eight MIT patches (six, plus stage C's two to the observer) and the workarounds above; re-pin to the next release
+- Pin v2.4.0 with Kiln's nine MIT patches (six, plus stage C's three) and the workarounds above; re-pin to the next release
   (dev already has three fixes we hit). Send the patches upstream (section 6).
 - Build: a GD32H7 target with hard float and CPACR set at start-up, `-lm`, no static
   constructors, `__visible` backend functions (section 4).
 - Stage B: SimpleFOC's open-loop angle mode with `foc_current` (cross-coupling off) and the
   circular voltage limit, the glue rebuilding Klipper's path from its steps and starting the
-  motors with `initStep()`/`initFOCStep()`: done in simulation (section 9). Then measure the loop
-  time on the chip.
-- Stage C ([stagec.md](stagec.md), done in simulation): a hybrid with stage B's open loop, the
+  motors with `initStep()`/`initFOCStep()`: done (section 9), and on the printer since 2026-12-09.
+- Stage C ([stagec.md](stagec.md), on the printer's X and Y motors too): a hybrid with stage B's open loop, the
   observer with two more MIT patches, our PLL, identification and online estimation; it follows
   to 850 mm/s on 24 V in the model. What follows here was the starting point.
 - Stage C's starting point: with the applied voltage and dead-time compensation the MXLEMMING

@@ -23,7 +23,7 @@ run motor-control firmware on your own hardware at your own risk.
 | Motors | Two-phase hybrid steppers, 50 pole pairs, R about 1.7–1.8 Ω, L 2.6–3.0 mH, ke 0.1729 V·s/rad |
 | Mechanics | CoreXY, 40 mm per motor turn, 16 microsteps |
 | Supply | 24 V; the drive makes at most 21.6 V across a winding (two 2.5 µs windows a period, [stepglue.md](stepglue.md) section 11) |
-| Run current | 1.2 A on the bench, 1.8 A on stock's firmware |
+| Run current | X and Y 1.8 A, as stock's firmware (the first bench runs: 1.2 A); Z 1.0 A |
 | Library | SimpleFOC (MIT) with Kiln's patches, built without Arduino ([simplefoc.md](simplefoc.md)) |
 
 ## 1. Before any motor moves
@@ -189,7 +189,7 @@ terms.
 
 - **Ripple compensation.** Hybrid steppers have detent and phase mismatch at 2× and 4× the
   electrical frequency (1× and 3× come from sensing errors). We add Σ c_k cos(kθ) + s_k sin(kθ),
-  k = 1 to 4, to the commanded angle, per motor. `MOTOR_RIPPLE_CALIBRATE` solves the terms from
+  k = 1 to 8, to the commanded angle, per motor. `MOTOR_RIPPLE_CALIBRATE` solves the terms from
   coherent accelerometer captures, with a schedule by speed and direction
   ([stepglue.md](stepglue.md) section 12). The 1× error changes with speed, so a single
   constant overshoots at other speeds.
@@ -253,7 +253,7 @@ changed the drive to two pulses at every voltage (MCU patch 0022): the identific
 read 1.60–1.79 Ω over the turn, and the closed loop held. Open-loop vibration dropped too (the
 1× band at 60 mm/s from about 1,150 to 500 mm/s²), so a polarity-dependent drive error is
 worth suspecting when 1× ripple won't go away. With the drive fixed, online R learning still
-drifted (1.72 to 1.38 Ω in one sweep), so it stays off; R comes from identification.
+drifted (1.72 to 1.38 Ω in one sweep), so it stays off; R comes from the config (section 3).
 
 **ke.** The back-EMF estimate always settled near 0.22 V·s/rad, 27 % above the datasheet's
 0.1729, on both motors. Starting from the datasheet value, both-motor sweeps at 200 mm/s fell

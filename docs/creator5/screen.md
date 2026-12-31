@@ -1,9 +1,10 @@
 # The Creator 5's screen (HelixScreen)
 
 What HelixScreen 1.2 (Kiln's build, `HELIX_KILN_CREATOR5`) shows on a Creator 5 or 5 Pro that
-runs Kiln's draft Klipper config (`klipper/creator5/`), what Kiln changes for it, how it shows
+runs Kiln's Klipper config (`klipper/creator5/`), what Kiln changes for it, how it shows
 Kiln's tool change, and what is still open. Patches: `buildroot/patches/creator5/helixscreen/` (Creator 5
-only; the AD5X build never applies them). None of this is tested on a printer yet.
+only; the AD5X build never applies them). They are in use on one Creator 5 Pro, though not
+everything on this page was tried there. A plain Creator 5 has not been tried.
 
 ## Upstream's Creator 5 support
 
@@ -54,7 +55,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | `0122-creator5-type-follows-kiln-model` | While the saved type is one of the two Creator 5 names, it follows the board identity (os-release, from `kiln-model`), and the preset with it: a Pro shows its name and picture and gets `creator5_pro` |
 | `0123-creator5-home-layout-nozzle-temps` | Home layout for the 800 x 480 panel (`panel_widgets/creator5*/home.json`), below |
 | `0124-creator5-kiln-toolchange-provider` | Kiln's tool change as a tool changer of its own ([below](#the-tool-change)): a provider row in `toolchanger_addon.cpp` and a read-only row in `tool_offsets.cpp`, both detected by the `creator5_toolchange` object, under `HELIX_KILN_CREATOR5` |
-| `0127-creator5-presets-kiln-objects` | Both presets name Kiln's objects: part fan `fan`, hotend fan `heater_fan hotend_fan`, no LED strip (discovery finds the Pro's light), runout switches `filament_t0..3`, Cool Down `TURN_OFF_HEATERS` (whatever heaters the config has), no stock macro entries. The Pro's chamber names stay: they are Kiln's, and a missing one falls back to what discovery finds |
+| `0127-creator5-presets-kiln-objects` | Both presets name Kiln's objects: part fan `fan`, hotend fan `heater_fan hotend_fan`, no LED strip on the Creator 5 (it has no light; the Pro's preset keeps `led chamber_led`), runout switches `filament_t0..3`, Cool Down `TURN_OFF_HEATERS` (whatever heaters the config has), no stock macro entries. The Pro's chamber names stay: they are Kiln's, and a missing one falls back to what discovery finds |
 | `0128-creator5-purge-location` | Settings > Printing > Purge Location, on a printer with Kiln's `purge_box` ([klipper.md](klipper.md#purge-location)): the spot, the X and Y offsets, 1 mm steps, Move There (X and Y homed) and Factory, all through `TRASH_OFFSET`; the status parse and the command line in `purge_box.cpp`, with a unit test |
 | `0130-creator5-printer-manager-exact-size-image` | The Printer Manager shows the printer picture through upstream's `ExactSizeImage`, as the home panel does: a copy cut for its box, made once and cached, instead of the full PNG (718 x 800 for the Pro), which with the image cache at 0 was decoded and scaled down on every repaint, so its scroll was slow |
 | `0132-creator5-z-offset-kiln-paper-test` | Calibration > Z offset runs Kiln's per-tool paper test where `creator5_nozzle_floor` is present: a head chooser on the start page (arrows, "Tool 4 (T3)", the mounted head first) with its saved offset read from Kiln, Start sends `KILN_Z_OFFSET_CALIBRATE T=<n>` (no approach move, no probe preparation), the steps `TESTZ`, Accept `ACCEPT` with no `SAVE_CONFIG` (Kiln saves it). The test starts at the saved offset, so the first feel checks it; the readout and the result show the head's offset, not the raw Z; Next beside Done calibrates the next head. Upstream's gcode-offset run would lower the empty carriage's pin and set the offset to the jog |
@@ -115,32 +116,33 @@ and the per-tool offset editor (`SET_TOOL_PARAMETER`). Patch 0124 adds:
   the `creator5_toolchange` object; it owns the swap (`SELECT_TOOL T=<n>`, `UNSELECT_TOOL`);
   its `toolchanger` is a view (no `INITIALIZE_TOOLCHANGER`); filament feeds through the
   mounted tool (one extruder motor on the carriage), so a load mounts the tool first;
-- a read-only row in `tool_offsets.cpp` ahead of klipper-toolchanger's: Kiln has no per-tool
-  offsets yet, so none is offered for editing.
+- a read-only row in `tool_offsets.cpp` ahead of klipper-toolchanger's: Kiln keeps each tool's
+  offset itself (`tool_offset_t<n>`), set on the Calibration page, so that editor offers none.
 
 A change from the screen is refused with the module's message until the owner enables it
 (`enable: True`), and is a dry run after that until `dry_run: False`.
 
 **Still open on the screen side:**
 
-- The `creator5` print start profile parses Z-Mod's console text; Kiln's `PRINT_START`
-  ([klipper.md](klipper.md) "Print start and end") sets the AD5X's `_PRINT_STATUS` lines
-  ("Homing", "Heating bed", "Picking up T<n>", "Heating to print temperature", "Purging at the
-  box"): give the profile those, or a profile of its own.
-- Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. Once
-  Kiln's calibration (eddy probe on each tool) exists, publish `gcode_x/y/z_offset` on the tool
-  objects (the row reads them) and give the row a setter.
+- The `creator5` print start profile parses Z-Mod's console text. Kiln's `PRINT_START`
+  ([klipper.md](klipper.md) "Print start and end") doesn't need it: it sends HelixScreen's own
+  step signal (`HELIX:PLAN`, `HELIX:PHASE`, through `_KILN_HELIX_PHASE`). Nothing to do here.
+- Per-tool offsets: Kiln's tool objects publish none and 0124's offset row is read-only. The
+  offsets are set under Calibration (Z offset, Nozzle X/Y: patches 0132, 0148, 0150). To show
+  them in the tool changer's editor too, publish `gcode_x/y/z_offset` on the tool objects (the
+  row reads them) and give the row a setter.
 - Printer database: its Creator 5 detection keys on Reforge's and Z-Mod's objects, not
   `creator5_toolchange`; not needed while 0122 sets the type from `kiln-model`.
 - Per-tool filament: the four runout switches already carry their lanes; the motion sensors
-  (`motion_t0..3`) all follow `extruder`, which is only right for the mounted tool. Map them to
-  tools when the tool change sets the active extruder.
+  (`motion_t0..3`) all follow `extruder`, which is only right for the mounted tool, so the tool
+  change enables only that tool's sensor. The screen doesn't map them to tools.
 - Bed Temperature: right since `heater_bed` is enabled (2026-12-12), with no screen change.
 - `enclosed`: the database marks the Creator 5 enclosed; Kiln treats the enclosure as a Pro
   extra. It only decides whether a chamber tile is offered (the tile still needs a sensor) and
   the bed drying wording. Change it in the database if it matters.
-- Macro buttons: once Kiln defines `CLEAN_NOZZLE`, `LOAD_FILAMENT`, `UNLOAD_FILAMENT` and a bed
-  mesh, the quick buttons find them by name; nothing to seed.
+- Macro buttons: `LOAD_FILAMENT` and `UNLOAD_FILAMENT` are in `print.cfg` now, and the quick
+  buttons find them by name; nothing to seed. There is no `CLEAN_NOZZLE` macro (Kiln's guided run
+  is `KILN_NOZZLE_CLEAN`).
 
 ## Test on the printer
 
@@ -159,7 +161,7 @@ removed so the seed is copied again):
    "unknown heater" error in the console.
 5. `kiln-model set model Creator5Pro` on a Creator 5 (and back with `auto`), restart
    HelixScreen: the type and picture follow.
-6. With the extras installed: the home screen shows the tool
-   switcher and the filament screen four tools; the mounted tool follows the dock and grip
-   switches. A tool tap answers "tool change is off" (`enable: False`); Reset and the offset
-   editor are not offered.
+6. The home screen shows the tool switcher and the filament screen four tools; the mounted tool
+   follows the dock and grip switches. Until the guided run (Calibration, Tool docks) has passed,
+   a tool tap is refused and says what is missing (`enable: auto`); after it, the tool changes.
+   Reset and the offset editor are not offered.

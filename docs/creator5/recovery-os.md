@@ -67,10 +67,10 @@ The recovery OS stays in slot A. To come back to Kiln OS, point the boot flag at
 Flashforge's system (`echo ota:kernel > /dev/mmcblk0p5; sync`) and restart: the recovery OS starts and
 installs an update file from a USB stick.
 
-Tested on one Creator 5 Pro (2026-12-30), from the recovery OS over SSH (`ad5x-return-stock --yes`):
-after switching off and on, Flashforge's update wrote all four boards in under a minute and removed its
-flag, and Flashforge's Klipper connected to all four. The way there from Kiln OS and the page on the
-screen were tried up to the button. Every stop in between is tested on a made-up eMMC only
+Tested twice on one Creator 5 Pro (2026-12-30), once from the recovery OS over SSH
+(`ad5x-return-stock --yes`), once with the button on its page. Flashforge's system wrote all four
+boards both times. The first time, after switching off and on, Flashforge's update wrote all four boards in under a minute and removed its
+flag, and Flashforge's Klipper connected to all four. Every stop in between is tested on a made-up eMMC only
 (`tools/test_return_stock.py`). Not tested: a plain Creator 5.
 
 ## Steps

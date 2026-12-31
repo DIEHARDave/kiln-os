@@ -230,7 +230,7 @@ without `addable` counts as not addable.
 | `fan.exhaust` | an exhaust fan | no | found at start | yes | 1.20 | chamber fan screens and macros |
 | `fan.circulation` | a chamber circulation fan | no | found at start | yes | 1.20 | chamber fan screens and macros |
 | `fan.board` | a fan cooling the electronics | yes | yes | no | 1.22 | |
-| `light.chamber` | a chamber light | yes | yes | yes | 1.22 | |
+| `light.chamber` | a chamber light | yes | found at start | yes | 1.22 | |
 | `chamber.sensor` | a chamber temperature sensor | no | no | yes | 1.22 | |
 | `chamber.heater` | a chamber heater | no | found at start | no | 1.20 | chamber screens and macros, door policy |
 | `chamber.filter` | a chamber air filter | no | no | no | 1.22 | |
@@ -296,7 +296,8 @@ A `"runtime"` feature is false until the device's
 start, and kiln_os takes from it only the features `device.json` marks
 `"runtime"`. The Creator 5's (`board/creator5/probe-features`, run by
 S05kiln-model) turns kiln-model's answer about the Pro's extras into
-`chamber.door`, `chamber.heater`, `fan.exhaust` and `fan.circulation`. The AD5X has no runtime features and
+`chamber.door`, `chamber.heater`, `fan.exhaust`, `fan.circulation` and
+`light.chamber`. The AD5X has no runtime features and
 no probe.
 
 A feature that is an add-on on one printer and built in on another is

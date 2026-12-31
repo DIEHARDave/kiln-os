@@ -5,13 +5,14 @@ Klipper with a GD32H7 chip layer and motor control written by us. It replaces Fl
 firmware and its closed motor library (`mclib`), which drives the X, Y and Z windings directly
 from the MCU. This is step 4 of the port ([README.md](README.md), "The plan").
 
-**State: stage A's chip layer is written and builds; stage B is wired into the firmware as a
-build option and builds; nothing has been flashed** ("Stage A status" and "Stage B status"
-below). The default main board build is stage A (no motor control). Written so far on the host
-only: the stage S reset watchdog, the SimpleFOC study ([simplefoc.md](simplefoc.md)), stage B's
-step glue in simulation ([stepglue.md](stepglue.md)) and its host module, and stage C's
-sensorless closed loop in simulation ([stagec.md](stagec.md)). Every fact below says where it
-comes from; most are not yet checked on our unit.
+**State (2026-12-31): Kiln's own firmware runs on the main board of one Creator 5 Pro, which
+prints with it.** It is stage A's chip layer with stage B's motor control; X and Y run stage C's
+closed loop above a crossover speed, Z stays open loop. The Creator 5 image carries this build
+(`mainboard-stageb.bin`) and writes it at start-up ([board-firmware.md](board-firmware.md), "The
+automatic update"). `tools/build_mcu.sh` makes it only with `--stage-b`; without that option the
+main board build is stage A (no motor control). The status sections below are dated logs, and not
+every exit criterion has been met: stage A's watchdog and fault tests have no result here. Every
+fact below says where it comes from; not all of them are checked on our unit.
 
 Clean-room note: this page describes hardware and behavior in our own words. Nothing here is
 taken from Flashforge's binaries or from code derived from them; facts other projects found in
@@ -79,7 +80,7 @@ Confidence levels used below:
 | Crystal | 25 MHz HXTAL, PLL0 to 600 MHz (5 MHz reference x 120) | OC code `gd32h7.c` | OC code |
 | Image | 45.5 KB at 0x08000000, no Flashforge boot stage; initial SP 0x2400B340 (AXI SRAM), reset vector 0x080003B9; the fault vectors point into ITCM (below 0x400), about 28 KB of code runs from ITCM | our read of the vector table in `mainBoardGD.bin`; MF | ours / binary-derived |
 | Host link | USART0, PA9/PA10, 230400 baud, to the X2600's UART2 (`ttyS2`) | stock dict; measured (identify) | measured |
-| Boot loader | The GD32's ROM boot loader, over USART0. The X2600 drives BOOT0 (GPIO 50, PB18) and NRST (GPIO 49, PB17), the same GPIO numbers as the AD5X's main board | OpenCreator docs; stock update logs ("Reboot board to isp", erase and write from 0x08000000) | update logs seen; pins not checked |
+| Boot loader | The GD32's ROM boot loader, over USART0. The X2600 drives BOOT0 (GPIO 50, PB18) and NRST (GPIO 49, PB17), the same GPIO numbers as the AD5X's main board | OpenCreator docs; stock update logs ("Reboot board to isp", erase and write from 0x08000000); our own resets and flashes over these pins | measured |
 | Watchdog | None in stock: `watchdog_init` is compiled in but never called | MF | binary-derived |
 | Faults | Stock's fault handlers loop forever; the PWM timers and GPIO keep their last state until NRST or power-off | MF | binary-derived (consequence inferred) |
 | Debug reads | Stock's dictionary has Klipper's `debug_read order=%c addr=%u` (and `debug_write`). In mainline it runs even in shutdown (`HF_IN_SHUTDOWN`) and reads one 8/16/32-bit word with interrupts off | stock dict; mainline `src/debugcmds.c` | stock dict |
@@ -102,9 +103,9 @@ out. (Checked in GigaDevice's documents: the boot addresses and protection level
 | Motors | X and Y: two-phase hybrid steppers, 200 full steps, 1.7 ohm, 2.6 mH, torque/back-EMF constant 0.1729 N·m/A (V·s/rad), run 1.8 A, hold 1.5 A. Z: run 1.3 A, hold 1.1 A, 2.4:1 gear. Bus 24 V | stock config `[mclib stepper_*]` | stock config |
 | Sensing | Sensorless: no encoder; position from a back-EMF observer | MF; OC code | binary-derived |
 | Loop | 20 kHz (50 µs), current PI in d/q with about 1 kHz bandwidth (Kp = L·2π·1000) | MF (from constants); OC code (`C5_PWM_TICKS` 15000 at a 300 MHz timer clock) | binary-derived / OC code |
-| PWM | Four PWM outputs per motor, i.e. one per half-bridge leg (two H-bridges per motor). OC: motor 0 on TIMER3 CH0-3 (PB6-PB9, AF2), motor 1 on TIMER7 CH0-3 (PC6-PC9, AF3), motor 2 on TIMER1 CH0-3 (PA0-PA3, AF1), edge-aligned, the complementary outputs of TIMER7 unused, no break input set. MF: four channels each on GPIOA/B/C, TIMER7 and TIMER3, main output enable on TIMER0 and TIMER7. TIMER1 vs TIMER0 is unresolved | OC code; MF | conflicting |
+| PWM | Four PWM outputs per motor, i.e. one per half-bridge leg (two H-bridges per motor). OC: motor 0 on TIMER3 CH0-3 (PB6-PB9, AF2), motor 1 on TIMER7 CH0-3 (PC6-PC9, AF3), motor 2 on TIMER1 CH0-3 (PA0-PA3, AF1), edge-aligned, the complementary outputs of TIMER7 unused, no break input set. MF: four channels each on GPIOA/B/C, TIMER7 and TIMER3, main output enable on TIMER0 and TIMER7. The register dump settles it: TIMER1 runs on PA0-PA3, TIMER0 is off ([mainboard-dump.md](mainboard-dump.md)) | OC code; MF; register dump | measured |
 | Current sense | Two ADC inputs per motor, one per phase. OC: PB1/PB0, PC5/PC4, PA7/PA6 on ADC0 and ADC1, sampled 120 timer ticks (0.4 µs) into each PWM period via TIMER2/TIMER4 and TRIGSEL, read by DMA (Y, Z) and the ADC interrupt (X). Zero offset taken from the first 2000 samples at start. Scale "4096 counts = 1.1 A, zero at 8192" (Kalico) | OC code; MF; SC | OC code / binary-derived |
-| Sign | OC's board code tracks a sign per phase with every PWM update (`c5_mclib_acq_polarity`). Together with "zero at 8192" this leaves open whether the sense signal is bipolar (amplified shunt per phase, biased at mid-scale) or unipolar (shunt in each bridge's return, sign from the bridge state) | OC code | open |
+| Sign | OC's board code tracks a sign per phase with every PWM update (`c5_mclib_acq_polarity`). The shunt sits in each bridge's return, so it reads only while the bridge drives, and the amplifier is biased at mid-scale (8192): positive when the current flows the way the bridge drives ([stepglue.md](stepglue.md), section 11) | OC code; `MOTOR_PROBE` on the board | measured |
 | Motor names | Firmware motor 0 = `stepper_x` (virtual pins PJ4-PJ7), 1 = `stepper_y` (PJ0-PJ3), 2 = `stepper_z` (PJ8-PJ11); PJ3/7/11 read the stall flag; PH2/PH3 writes inhibit steps. The X2600-side names and the board's own labels don't line up one to one | MF; OC code; stock config | binary-derived |
 | Enable | Current flows only while the enable pin is written 0; enabling snaps the field to a fixed electrical angle (45°) | MF | binary-derived |
 | Extruder | The firmware knows an `extruder` motor (4th), but no PWM timer is set up for it; the Creator 5's extruder is on the toolhead board | MF; stock config | binary-derived |
@@ -154,6 +155,10 @@ stepping.
    polarity; any thermal cutoff fitted; what PD2/PE13 do while the GD32 is in reset.
 9. **SWD**: is there a header, where, and does stock reconfigure PA13/PA14 (SWDIO/SWCLK) as GPIO?
 10. **Option bytes**: boot addresses, protection level, any write protection set by stock.
+
+Answered since: 2, 7 and 10 by the register dump ([mainboard-dump.md](mainboard-dump.md)); 3 and
+most of 4 by the bridges' part number (AT8236, [hardware.md](hardware.md) section 12) and
+`MOTOR_PROBE` ("Stage B status" below); the header in 9 is J9 (hardware.md section 12).
 
 ## 3. Finding the rest, safely
 
@@ -336,8 +341,8 @@ firmware, and our config can't be loaded on stock's.
 As built for stage B ([stepglue.md](stepglue.md)): each toggle is one step (the host must step on
 both edges, `step_pulse_duration: 0.0000001`), and the glue extrapolates past the newest step by
 default instead of interpolating behind it: in the simulation, on Klipper's own step streams,
-that follows as well as the exact path without making the motor late, so the `stepper.c` hook
-isn't needed.
+that follows as well as the exact path without making the motor late. The `motor0_stall` input isn't
+built yet ([stagec.md](stagec.md), section 8).
 
 **Commands (our design).** Units are SI-derived integers, ranges checked in the firmware, an out
 of range value is a config error (Klipper shutdown at config time), never clamped silently:
@@ -378,15 +383,15 @@ the printer before the next stage starts.
 
 ### Stage S: a host-side reset watchdog for the stock firmware (now, before any of the stages below)
 
-The printer runs Flashforge's main-board firmware until stage B is done, possibly for months, and
-that firmware has no watchdog: a hang keeps enabled motors energized and the bed and chamber
+This was written for the time the printer still ran Flashforge's main-board firmware. The guard and
+the reset at start stay on with Kiln's firmware too. Flashforge's has no watchdog: a hang keeps enabled motors energized and the bed and chamber
 heater outputs at their last level (section 2.3). The X2600 is wired to the GD32's reset and boot
 pins, so Kiln can bound that hang from the Linux side: reset the main board when it stops
 answering. Our own code throughout; no borrowed code.
 
 **The pins.** GPIO 50 is BOOT0 and GPIO 49 is NRST on the AD5X (Kiln's `tools/flash_n32.py` and
-`ad5x-mcu` already drive them through sysfs); OpenCreator reports the same numbers on the
-Creator 5 (docs/borrowed.md, not checked on our unit). BOOT0 stays low at all times, so a reset
+`ad5x-mcu` already drive them through sysfs); they are the same on the Creator 5 (reported by
+OpenCreator, and used for every reset and flash of our unit). BOOT0 stays low at all times, so a reset
 always starts the application, never the ROM boot loader.
 
 **Design.**
@@ -405,7 +410,9 @@ always starts the application, never the ROM boot loader.
 - **After the reset** Klipper is in shutdown, the board comes back unconfigured, and
   `FIRMWARE_RESTART` (by the owner, or Klipper's own restart when configured) brings it back.
 
-**Implemented, not yet verified on hardware.** What is in the tree:
+**Implemented; partly tried on hardware.** The pulse works on the 5 Pro (2026-12-09, "Stage A
+status" below) and runs at every start. The guard's own reset after a hang and the full checklist
+below have no result here yet. What is in the tree:
 
 | Part | Where |
 |---|---|
@@ -549,14 +556,16 @@ the gap and read the flags: good is the free watchdog flag (`FWDGTRSTF`) alone. 
 `mainboard-bench.bin`, `--status`, `--hang`, `--fault`, then stage A or stock back. What the motor
 and heater outputs do meanwhile still needs a scope.
 
-Still open: the 24-hour connection (`tools/klippy_soak_report.py` sums it up), the watchdog and fault tests (above), heaters, fans, and the motor pins
-measured.
+Still open: the 24-hour connection (`tools/klippy_soak_report.py` sums it up), the watchdog and
+fault tests (above), the chamber heater, and the motor pins measured. The bed heater has been in use
+since 2026-12-12; its checks, and what they left out, are in [klipper.md](klipper.md#bed-heater).
 
 Holding the motor pins low before the power stage is known rests on: stock's idle state in the
 register dump (every motor channel at 0 % with its output off), OpenCreator's firmware treating
 the pins as active high with 0 as idle (no part numbers published), and the pins floating for
-about 15 minutes in the ROM boot loader with no sign of current. The power stage's parts are
-still to be read off the board (M1).
+about 15 minutes in the ROM boot loader with no sign of current. The power stage's parts have been
+read off the board since: AT8236 bridges, which are off with both inputs low or floating
+([hardware.md](hardware.md), section 12).
 
 What is in the tree:
 
@@ -584,16 +593,16 @@ values from our state (a) dump ([mainboard-dump.md](mainboard-dump.md)).
 | Clock | Internal 64 MHz oscillator first (a boot loader may have left the PLL on), core voltage 0.9 V (LDOVS 2) if not already, crystal, one TCM wait state, bus prescalers, PLL0 (25 MHz / 5 × 120 = 600 MHz), switch. The written values are the dump's: PLL0 0x01001DC5, PLLALL 0x00020002, PLLADDCTL 0x03810101, CFG0 0x24001083 (the dump's 0x2400108F plus the switch status bits). The supply configuration (`PMU_CTL2`, LDO or SMPS) is not written: stock leaves it at 0x46, and the library's 600 MHz setup doesn't write it on 100 and 144 pin parts. No flash wait states: the GD32H7's flash controller has no such field | No; the order follows GigaDevice's 600 MHz example |
 | Caches | I- and D-cache on (CMSIS `SCB_Enable*Cache`), as mainline's STM32H7 | Core only (Cortex-M7) |
 | Timer | Mainline's `armcm_timer` (SysTick and the DWT cycle counter) at 600 MHz; the DWT software lock is cleared first in case this core has one | Core only |
-| GPIO | Mainline's `stm32h7_gpio.c` and `gpioperiph.c` unchanged: the GD32H7's port registers (CTL, OMODE, OSPD, PUD, ISTAT, OCTL, BOP, AFSEL0/1) have the STM32H7's offsets and codes. Ports A-G only (the LQFP144 part has PH0/PH1, the crystal, and stock's `PJ`/`PH2`/`PH3` names are virtual pins: a stock config doesn't load). Port clocks: AHB4EN bits 0-7, J and K at 8-9 though their addresses skip port I | Yes: GPIO layout (library header and the dump's decoding agree) |
+| GPIO | Mainline's `stm32h7_gpio.c` and `gpioperiph.c` unchanged: the GD32H7's port registers (CTL, OMODE, OSPD, PUD, ISTAT, OCTL, BOP, AFSEL0/1) have the STM32H7's offsets and codes. Ports A-E only (the LQFP100 part has no others but PH0/PH1, the crystal, and stock's `PJ`/`PH2`/`PH3` names are virtual pins: a stock config doesn't load). Port clocks: AHB4EN bits 0-7, J and K at 8-9 though their addresses skip port I | Yes: GPIO layout (library header and the dump's decoding agree) |
 | Serial | Mainline's `stm32f0_serial.c` unchanged, as `STM32_SERIAL_USART1`: GigaDevice's USART0 is at the STM32H7 USART1's address (0x40011000) with its interrupt number (37) and the same CTL0/CTL2/BAUD/STAT/RDATA/TDATA bits; PA9/PA10 on AF7 as read in the dump. Clock from APB2 (300 MHz, USART0SEL 0): divider 1302, 230,414 baud (+0.006 %) | Yes: USART layout |
 | Watchdog | Mainline's `watchdog.c` unchanged: the free watchdog (FWDGT, 0x58004800) is the STM32 IWDG with the same keys. Prescaler /4, reload 0xFFF on the 32 kHz IRC32K: 512 ms. IRC32K is switched on in the clock setup (the dump found it off under stock), so the watchdog doesn't depend on the start forcing it on. Kicked from Klipper's main loop task as on every Klipper board | Yes: watchdog layout |
-| ADC | Our own `gd32h7_adc.c` on ADC2 (12 bit): synchronous clock HCLK/16 (18.75 MHz), calibration at first use, one software-triggered conversion at a time, sample time 479 cycles. Pins and channels are stock's table (2.3): PC2 0, PC3 1, PF9 2, PF7 3, PF5 4, PF3 5, PF10 6, PF8 7, PF6 8, PF4 9, PC0 10, PC1 11, internal temperature 18 (`ADC_TEMPERATURE`); PA0 (channel 12 there) left out, it is a motor pin. PC2/PC3 analog switches left as the chip resets them (open; the dump read 0x0F000000). `ADC_MAX` 4095, so Klipper's range check works unchanged | No: GigaDevice's own ADC |
+| ADC | Our own `gd32h7_adc.c` on ADC2 (12 bit): synchronous clock HCLK/16 (18.75 MHz), calibration at first use, one software-triggered conversion at a time, sample time 479 cycles. Pins and channels are from stock's table (2.3): PC2 0, PC3 1, PC0 10, PC1 11, internal temperature 18 (`ADC_TEMPERATURE`); port F's are left out (the chip has no port F), and PA0 (channel 12 there), a motor pin. PC2/PC3 analog switches left as the chip resets them (open; the dump read 0x0F000000). `ADC_MAX` 4095, so Klipper's range check works unchanged | No: GigaDevice's own ADC |
 | Reset, boot loader request | `reset`: a system reset. Klipper's serial boot loader request: also a plain reset; BOOT0 then decides between the ROM boot loader and this firmware | No |
 | Float, libm, constructors | Hard float (`-mfpu=fpv5-d16 -mfloat-abi=hard`) for the whole GD32H7 build, with newlib's hard-float library; `ResetHandler` sets CPACR CP10/CP11 before any other code ([simplefoc.md](simplefoc.md) 4). `-lm` linked (before libc). The linker refuses `.init_array`/`.ctors`, which Klipper's start-up never runs. The stack is 1 KiB (FPU state in exception frames) | Core only |
 | RAM | 128 KiB at 0x24000000 (AXI SRAM), as stock's image (its stack at 0x2400B340); RT-Thread's GD32H759 board files give the AXI SRAM 512 KiB, and the option bytes read in the dump give 64 KiB to ITCM and 128 KiB to DTCM | No |
 
-Not in stage A's firmware: SPI, I2C, hardware PWM, USB, CAN, DMA and the MPU (DMA buffers
-are stage B's), ADC0/ADC1 (the motor current sense).
+Not in stage A's firmware: SPI, I2C, hardware PWM, USB, CAN, DMA, ADC0/ADC1 (the motor current
+sense). It uses the MPU only to block the unused external memory window (patch 0015).
 
 **Motor outputs held off** (section 6.1, the stage A form of `stage_off()`):
 
@@ -631,21 +640,15 @@ The Creator 5's small boards now build as `v0.13.0-810-gb9ab7bb9e`; built with
 the version string set to `v0.13.0-808-g8cbd6ce92`, their images are byte-identical to that
 build's ([board-firmware.md](board-firmware.md) section 2).
 
-**Not verified** (everything above is from documents and the dump, nothing has run):
+**Checked on the board since** (this list was written before anything had run): the chip starts with
+this clock and power setup, Klipper's clock runs at 600 MHz, the thermistors and the chip's
+temperature sensor read, and the free watchdog has reset the board when it hung ("Stage B status"
+below).
 
-- That the chip starts at all with this clock and power setup (the core voltage write, the
-  untouched supply configuration, no flash wait states at 600 MHz).
-- That the DWT cycle counter runs (Klipper's clock) and that SysTick's 24-bit reload is fine
-  at 600 MHz, as on the STM32H7.
-- The ADC: clock limit of ADC2, the calibration sequence, the sample time, software
-  triggering with the external trigger off, the temperature sensor's channel (18) and its
-  calibration (Klipper's `temperature_mcu` needs values for `gd32h757zg`).
-- That the free watchdog resets the chip after 512 ms and that the fault handlers run.
-- That low on the motor pins is the safe level of the power stage.
-
-Next: the read-only ROM boot loader session (M3) with `kiln-flash-gd32 --identify` and a backup
-of stock's firmware with `--read` (both read only, "The flasher" below), then the stage A exit
-criteria above with the user present, on the bench supply.
+**Not tested yet:** the watchdog's time and the fault handlers, with the bench build ("The watchdog
+and fault tests, prepared" above), and the level of the motor pins, which no one has measured. By
+the bridges' datasheet, low on both inputs leaves a bridge off ([hardware.md](hardware.md),
+section 12).
 
 ### The flasher
 
@@ -655,8 +658,8 @@ X2600 reaches as `/dev/ttyS2`. At start-up `creator5-mcu` runs its `--write` whe
 has another version than the image ([board-firmware.md](board-firmware.md), "The automatic
 update"); everything else is by hand.
 
-**State: tested against a fake boot loader (`tools/test_flash_gd32.py`); `--identify` run once
-on the 5 Pro (2026-12-08, below); `--write`, which reads back and compares, several times since,
+**State: tested against a fake boot loader (`tools/test_flash_gd32.py`); `--identify` run
+on the 5 Pro (2026-12-08 and 2026-12-09, below); `--write`, which reads back and compares, several times since,
 last on 2026-12-30.** The tool is provided as is; running it on a printer is at your own risk. This
 section describes what it does, not a promise about what it can't do to a particular board.
 
@@ -806,11 +809,11 @@ SIGINT, SIGTERM and SIGHUP. `tools/test_flash_n32.py` runs the AD5X's `ad5x-flas
 side with its copy from before the shared code moved out (30 cases: the same pin writes, sleeps,
 serial bytes, output and exit status).
 
-Open until the board answers: whether the GD32H7's boot loader reads the flash controller's
-registers with Read Memory (if not, writing stays refused until we decide what else proves the
-protection state); its chip ID; which erase command it lists and whether its page numbers are
-the 4 KiB sectors (the read-back catches a mismatch); the fastest reliable baud rate; whether it
-accepts 256-byte writes (GigaDevice's GD32F4 example sends 252).
+Open before the board answered, now settled: the boot loader reads only a few of the flash
+controller's registers ("The probe" above), so the rest are read from the running application; it
+gives no chip ID (0x0000); it lists Extended Erase (0x44), and its page numbers are the 4 KiB
+sectors; it accepts 256-byte writes (writes made this way read back the same); 460800 baud is the
+fastest rate that passed.
 
 ### Stage B: open-loop current-controlled stepping
 
@@ -835,8 +838,8 @@ the glue cuts the current above that instead of losing control, but stock's 600 
 stage C. Until then the config caps the speed (214.6 mm/s at 1.8 A with a 10 % margin on the
 21.6 V the board's drive makes; 238.9 on 24 V; checked
 at config time: [klipper.md](klipper.md#speed-cap-until-closed-loop)). Since then wired into
-the firmware as a build option, with the power stage driver and the host module ("Stage B
-status" below); nothing on hardware.
+the firmware as a build option, with the power stage driver and the host module, and run on the
+printer since 2026-12-09 ("Stage B status" below).
 
 Exit criteria:
 
@@ -1001,7 +1004,9 @@ the version string new). Still not flashed. The first session's config:
 **Built as an option, not the default.** `tools/build_mcu.sh --printer creator5
 --stage-b` builds `mainboard-stageb.bin` (and `.elf`, `.dict`) next to stage A's
 `mainboard.bin`; without `--stage-b` only stage A is built, and a stage B image left from an
-earlier run is removed. Stage B becomes the default only after its bench tests.
+earlier run is removed. The Creator 5 image carries the `--stage-b` build
+([board-firmware.md](board-firmware.md), "The automatic update"), which has stage C in it too (MCU
+patch 0016).
 
 | Build | What | Output |
 |---|---|---|
@@ -1035,9 +1040,10 @@ identical (`cmp`); the same holds for the heater, toolhead and level boards. Wit
 the Creator 5 boards are now `v0.13.0-811-gd32fb8aba` (one commit more), their dictionaries differing from
 the 810 build's in `version` only. The AD5X build (no `--printer`) is unchanged:
 `v0.13.0-807-gf3371004a`, `mainboard.bin`, `eboard.hex`, `ifs.hex`, the dictionaries and
-`SHA256SUMS` identical (`cmp`, GCC 10.3). The stage B image's version is the same as stage A's
-(the glue lives outside Klipper's tree): tell them apart by the dictionary (`STEPGLUE`, the
-`kconfig`), not the version.
+`SHA256SUMS` identical (`cmp`, GCC 10.3). Since 2026-12-30 the stage B image has a
+version of its own that follows the motor control's sources (`MAINBOARD_VERSION`); in builds before
+that it was the same as stage A's, and only the dictionary (`STEPGLUE`, the `kconfig`) tells them
+apart.
 
 **Safety, as stage A's plus:**
 
@@ -1053,12 +1059,11 @@ the 810 build's in `version` only. The AD5X build (no `--printer`) is unchanged:
   config naming one stops with "reserved for motor_sense" (batch mode checked), and the firmware
   refuses them.
 
-**Not verified yet:** the hang above; the sampling instants against the PWM edges and the
-amplifier's settling (for a scope); motion beyond a few millimetres, homing, speed and the exit
-criteria above; Z under power.
-
-Next: the hang with a debugger, then longer moves and homing on X and Y at reduced current and
-speed, watched on the camera.
+**Since then:** the hangs while configuring and while moving are fixed (2026-12-09 and 2026-12-10
+above), and X, Y and Z home and print under Kiln's Klipper ([klipper.md](klipper.md),
+[acceleration-30k.md](acceleration-30k.md)). Not measured with a scope: the sampling instants
+against the PWM edges and the amplifier's settling. `MOTOR_PROBE` gave the settling time in use
+([stepglue.md](stepglue.md), section 11).
 
 ### Stage C: closed-loop field-oriented control
 
@@ -1080,6 +1085,10 @@ Exit criteria:
   stock's on the same print.
 
 ### Stage C status (2026-12-08, simulation only)
+
+**Since then** stage C runs on the printer: X and Y use it (`mode: hybrid` in `creator5.cfg`) at up
+to 600 mm/s and 30,000 mm/s². The rest of this section is the state of 2026-12-08; some values have
+changed since, and the start from rest is off by default ([stagec.md](stagec.md), sections 2 and 10).
 
 [stagec.md](stagec.md): a hybrid on the step glue (mode 3, behind `STEPGLUE_STAGEC`), not yet the
 plan's own observer: SimpleFOC's MXLEMMING flux observer with two more MIT patches (fixed sample
@@ -1137,6 +1146,10 @@ identify at every start, flash through the ROM boot loader when the version diff
 update armed as the way back. Exit: an install from stock and a return to stock on our unit, each
 twice.
 
+**State (2026-12-31):** built, and run on the 5 Pro ([board-firmware.md](board-firmware.md), "The
+automatic update"). Two returns to Flashforge's firmware and two installs from a USB stick after them
+were done there. A first install on a printer that never had Kiln OS has not been done.
+
 ## 6. Safety design
 
 ### 6.1 The safe state
@@ -1180,8 +1193,9 @@ message, but is not relied on.
   creator5 --bench`, `mainboard-bench.*`) are told apart by their `debug_test_hang` and
   `debug_test_fault` commands, in the data dictionary and in the board's identify answer: the
   build check refuses them in a normal build, `tools/c5_mainboard_bench.py` refuses to run without
-  them, and `creator5-mcu` (stage E) is to refuse them on a printer. They share the normal build's
-  version string (Klipper's build has no version suffix without a Makefile change).
+  them, and `creator5-mcu` replaces one at the next start, as any main board firmware whose version isn't
+  the image's (`MAINBOARD_VERSION`). They share stage A's version string (Klipper's build has no
+  version suffix without a Makefile change).
 
 ### 6.4 Test rig
 
@@ -1240,6 +1254,10 @@ Main risks across stages:
 | A thermocouple or IR thermometer | Bridge and motor temperatures | Stage B |
 
 ## 9. Next physical steps
+
+Written before the work on the board. Steps 1 to 3 and stage A are done ([hardware.md](hardware.md)
+section 12, [mainboard-dump.md](mainboard-dump.md), "The flasher" in section 5); step 4 has no
+result here.
 
 1. Photograph the main board (M1) and read the GD32's marking. Nothing is powered.
 2. The `debug_read` dump (M2), state (a) only, from the bring-up system: our script
