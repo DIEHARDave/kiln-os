@@ -37,7 +37,7 @@
 #   noise, or one the probe doesn't move by twice it, is left as it is. One
 #   whose try isn't kept gets a quarter of the probe in the next pass, and,
 #   still at ROUGH_NM, the correction of the speeds next to it tried; what
-#   is that rough at the end is named.
+#   is at NAMED_NM or more at the end is named.
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
 #   carries the value from the slower speed. PASSES rounds of that (with
@@ -136,9 +136,12 @@ PROBE_SEEN = 2.       # times the noise: a probe that moves it
 PUSH_LESS = 0.25
 PUSH_MIN = PUSH_LESS ** 2
 # A harmonic left at this much (nm) or more after a pass that didn't move it
-# gets the correction of the speeds next to it tried (that Y: 3291 -> 99 nm);
-# one at this much at the end is named to the owner
+# gets the correction of the speeds next to it tried (that Y: 3291 -> 99 nm)
 ROUGH_NM = 500.
+# One at this much at the end is named to the owner. Not ROUGH_NM: 1x at 30 and
+# 60 mm/s stays at 550 to 880 nm in a good run (2026-12-31), 2 to 4 times its
+# noise, and another run doesn't bring it down
+NAMED_NM = 1000.
 NEAR_MRAD = 0.5       # a neighbors' correction this close is the same one
 PASSES = 3            # per direction and capture
 # COUPLED harmonics: more passes, the noise from their scatter (SE_MOVES or
@@ -363,7 +366,7 @@ def verdict(before, after):
 
 
 class RippleCalibrate:
-    # The last run's spots still at ROUGH_NM, by stepper
+    # The last run's spots still at NAMED_NM, by stepper
     rough = {}
 
     def __init__(self, config):
@@ -1163,7 +1166,7 @@ class RippleCalibrate:
                           " reverse): %s" % (name, m.ripple_text()))
         rough = ["%.0f mm/s %s (%dx, %.0f nm)" % (
             v, "both ways" if len(g) > 1 else WAYS[g[0][1]], g[0][0], nm)
-            for (v, g), nm in sorted(last.items()) if nm >= ROUGH_NM]
+            for (v, g), nm in sorted(last.items()) if nm >= NAMED_NM]
         self.rough = dict(self.rough, **{name: rough})
         if rough:
             gcmd.respond_info("%s: still rough at %s"

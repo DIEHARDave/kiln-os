@@ -177,6 +177,20 @@ check("... in the console too", any(
     "still rough" in t and "30 mm/s" in t for t in g.said))
 
 
+# A good run leaves 550 to 880 nm at some spots (a Creator 5 Pro, 2026-12-31):
+# worth a try with the neighbors' correction, not worth naming
+def little(off):
+    return 880. / NM_PER_MRAD * cmath.exp(1j * 7.3 * abs(off) ** 2)
+
+
+m, g, p, before, after, r = run(little, right=far)
+check("about 880 nm left (%.0f with noise): the neighbors' correction"
+      " tried" % (after,), after > rc.ROUGH_NM and any(
+          "neighbor" in t for t in g.said))
+check("... and the spot isn't named", r.rough.get('stepper_y') == []
+      and not any("still rough" in t for t in g.said))
+
+
 # The screen's run says it and offers to measure again
 class Setup:
     def __init__(self, r, runs, answers):
