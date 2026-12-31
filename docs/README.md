@@ -99,6 +99,13 @@ Each printer's hardware and stock behaviour has its own folder.
 - [creator5/tool-lock.md](creator5/tool-lock.md): the tool lock: half-seated tools no switch shows, the measurements, the second squeeze, when to calibrate again.
 - [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
 
+### Flashforge Adventurer 5M (`ad5m/`)
+
+**Experimental**; no install files are published.
+
+- [ad5m/device.md](ad5m/device.md): the printer at a glance (generated from its `device.toml`).
+- [ad5m/README.md](ad5m/README.md): what works, how the image is built, installed, updated and removed, and what differs on a printer with 128 MB.
+
 ## Internal notes
 
 Lab notes from bring-up and research. They record how things were found

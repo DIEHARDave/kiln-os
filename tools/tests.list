@@ -144,6 +144,11 @@ test_ad5x_emmc_repair.py       -
 test_ad5x_envelope.py          -
 test_ad5x_log.py               -
 test_ad5x_memory_cli.sh        -
+test_ad5m_boards.py            ad5m
+test_ad5m_mcu.py               ad5m
+test_ad5m_start.py             ad5m
+test_ad5m_update.py            ad5m
+test_ad5m_weight.py            -
 test_ad5x_memtest.sh           -
 test_ad5x_mlock.py             -
 test_ad5x_nozzle.py            -

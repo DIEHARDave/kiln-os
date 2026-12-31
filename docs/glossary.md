@@ -198,7 +198,7 @@ only when the stock kernel runs. Copied from your own printer into
 files. Every public build is vendor-free (`tools/check_vendor_free.sh`).
 
 **Weighing board** — The bed's load-cell board on `/dev/ttyS7`, used for
-probing and the soak calibration (`klipper/ad5x/extras/ad5x_weight.py`). See
+probing and the soak calibration (`klipper/common/extras/ad5x_weight.py`). See
 [bed-weighing-board.md](ad5x/bed-weighing-board.md).
 
 **zMod** — ghzserg's mod for the stock AD5X firmware. Kiln OS replaces the

@@ -31,6 +31,10 @@ config BR2_KILN_PRINTER_NEPTUNE4MAX
 	bool "Elegoo Neptune 4 Max"
 	depends on BR2_aarch64
 
+config BR2_KILN_PRINTER_AD5M
+	bool "Flashforge Adventurer 5M"
+	depends on BR2_arm
+
 endchoice
 
 config BR2_KILN_PRINTER
@@ -38,6 +42,7 @@ config BR2_KILN_PRINTER
 	default "ad5x" if BR2_KILN_PRINTER_AD5X
 	default "creator5" if BR2_KILN_PRINTER_CREATOR5
 	default "neptune4max" if BR2_KILN_PRINTER_NEPTUNE4MAX
+	default "ad5m" if BR2_KILN_PRINTER_AD5M
 
 endmenu
 

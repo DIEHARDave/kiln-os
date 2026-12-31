@@ -64,6 +64,11 @@
 #include <drm/drm_mode.h>
 #include <jpeglib.h>
 
+// Linux 5.4 headers (the Adventurer 5M) are older than this ioctl
+#ifndef DRM_IOCTL_MODE_GETFB2
+#define DRM_IOCTL_MODE_GETFB2 DRM_IOWR(0xCE, struct drm_mode_fb_cmd2)
+#endif
+
 static const char *fbdev = "/dev/fb0";
 static const char *drmdev = "/dev/dri/card0";
 static const char *touchdev;	// found by name when not given

@@ -1,0 +1,86 @@
+From: DIEHARDave <DIEHARDave@users.noreply.github.com>
+Subject: [PATCH] udevd, udevadm settle: run on a kernel without inotify
+
+The Adventurer 5M's kernel (5.4.61) is built without CONFIG_INOTIFY_USER.
+udevd then exits at start ("error initializing inotify"), and without it
+NetworkManager waits for devices that are never announced. On ENOSYS run
+on without the watches: rules files changed while udevd runs are not
+noticed (udevadm control --reload still works), and a device node written
+to gives no "change" event.
+udevadm settle returned at once for the same reason; it now looks at the
+queue every 0.1 s.
+---
+--- a/src/udev/udevadm-settle.c
++++ b/src/udev/udevadm-settle.c
+@@ -63,6 +63,7 @@
+         int c;
+         struct udev_queue *queue;
+         int rc = EXIT_FAILURE;
++        int wait_ms = MSEC_PER_SEC;
+ 
+         while ((c = getopt_long(argc, argv, "t:E:hs:e:q", options, NULL)) >= 0) {
+                 switch (c) {
+@@ -131,7 +132,12 @@
+ 
+         pfd[0].events = POLLIN;
+         pfd[0].fd = udev_queue_get_fd(queue);
+-        if (pfd[0].fd < 0) {
++        if (pfd[0].fd == -ENOSYS) {
++                /* kernel without CONFIG_INOTIFY_USER: look again every 0.1 s
++                 * (poll() skips a negative fd and only waits) */
++                pfd[0].fd = -1;
++                wait_ms = 100;
++        } else if (pfd[0].fd < 0) {
+                 log_debug("queue is empty, nothing to watch");
+                 rc = EXIT_SUCCESS;
+                 goto out;
+@@ -153,7 +159,7 @@
+                         break;
+ 
+                 /* wake up when queue is empty */
+-                if (poll(pfd, 1, MSEC_PER_SEC) > 0 && pfd[0].revents & POLLIN)
++                if (poll(pfd, 1, wait_ms) > 0 && pfd[0].revents & POLLIN)
+                         udev_queue_flush(queue);
+         }
+ 
+--- a/src/udev/udevd.c
++++ b/src/udev/udevd.c
+@@ -1314,7 +1314,11 @@
+         }
+ 
+         fd_inotify = udev_watch_init(udev);
+-        if (fd_inotify < 0) {
++        if (fd_inotify < 0 && errno == ENOSYS) {
++                /* kernel without CONFIG_INOTIFY_USER: run without watching
++                 * the rules and the device nodes for changes */
++                log_warning("no inotify in this kernel, files are not watched");
++        } else if (fd_inotify < 0) {
+                 r = log_error_errno(ENOMEM, "error initializing inotify");
+                 goto exit;
+         }
+@@ -1364,7 +1368,7 @@
+                 goto exit;
+         }
+         if (epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_ctrl, &ep_ctrl) < 0 ||
+-            epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_inotify, &ep_inotify) < 0 ||
++            (fd_inotify >= 0 && epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_inotify, &ep_inotify) < 0) ||
+             epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_signal, &ep_signal) < 0 ||
+             epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_netlink, &ep_netlink) < 0 ||
+             epoll_ctl(fd_ep, EPOLL_CTL_ADD, fd_worker, &ep_worker) < 0) {
+--- a/src/udev/udev-watch.c
++++ b/src/udev/udev-watch.c
+@@ -38,8 +38,12 @@
+  */
+ int udev_watch_init(struct udev *udev __attribute__((unused))) {
+         inotify_fd = inotify_init1(IN_CLOEXEC);
+-        if (inotify_fd < 0)
+-                log_error_errno(errno, "inotify_init failed: %m");
++        if (inotify_fd < 0) {
++                int err = errno;
++
++                log_error_errno(err, "inotify_init failed: %m");
++                errno = err;
++        }
+         return inotify_fd;
+ }
+ 

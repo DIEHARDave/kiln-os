@@ -336,7 +336,10 @@ of the AD5X and the Creator 5): MIPS32r5 with FP64 and NaN2008, glibc, 5.10
 headers, `ad5x-kernel66` and `ad5x-memtest`; and `rk3328` (the Rockchip
 RK3328 of the Elegoo Neptune 4 Max, experimental, `docs/neptune4max/`):
 aarch64 Cortex-A53, glibc, 6.18 headers, the device's own mainline kernel
-in its fragment. Another CPU family gets its own folder; nothing in
+in its fragment; and `r528` (the Allwinner R528 of the Flashforge
+Adventurer 5M, experimental, `docs/ad5m/`): armv7 Cortex-A7 with
+NEON-VFPv4, hard float, glibc, 5.4 headers, because the printer runs its
+own 5.4 kernel. Another CPU family gets its own folder; nothing in
 another platform's folder or in the common base changes for it.
 
 A device's defconfig is three parts, put together as plain text by
@@ -490,7 +493,9 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   and `ext4.xz` (the same as an xz-compressed ext4 image, for a printer
   whose boot loader or kernel can't read squashfs; make it with
   `-O ^has_journal`, so mounting the slot read-only never replays a
-  journal into it). The file's SHA256 is of the file as published,
+  journal into it), and `tar` (the system's files, packed, with a list of their
+  sha256, for a printer whose systems are folders: the AD5M,
+  `docs/ad5m/README.md`). The file's SHA256 is of the file as published,
   compressed or not. A system slot is an image: the installer writes it,
   the printer mounts it read-only, and nothing changes it afterwards.
   squashfs is that by its format, an ext4 slot by its `ro` mount.
