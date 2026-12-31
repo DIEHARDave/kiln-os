@@ -13,19 +13,34 @@
 #
 # /data/ad5x/camera.conf (optional, shell syntax):
 #   CAMERA=off            no cameras
-#   RESOLUTION=1280x720   all cameras (default 1280x720)
-#   FPS=15                all cameras (default 15)
-#   RESOLUTION_2=640x480  camera 2 only (same for FPS_2, ...)
+#   RESOLUTION=1280x720   all cameras (default 1280x720; 640x480 on a printer
+#                         with 128 MB, where a bigger picture costs memory a
+#                         print may need)
+#   FPS=15                all cameras (default 15; a camera that has no such
+#                         rate sends its nearest)
+#   HOTPLUG=on            a camera plugged in later starts by itself (default
+#                         off: it waits for the next start)
+#   RESOLUTION_2=640x480  camera 2 only (same for FPS_2, RESOLUTION_1, ...)
+# "S64ad5x-camera set KEY=VALUE..." changes these lines and restarts the
+# cameras (the root agent's "camera" request, POST /machine/kiln_os/camera).
+# $RUN/cameras.json says what runs and what each camera can do (Moonraker
+# reads it: user klipper can't open a camera).
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-USTREAMER=/usr/bin/ustreamer
-CONF=/data/ad5x/camera.conf
+# KILN_ROOT prefixes the paths (tests)
+R=${KILN_ROOT:-}
+USTREAMER=$R/usr/bin/ustreamer
+CONF=$R/data/ad5x/camera.conf
+# The KILN_Camera plugin's block in camera.conf: its hook writes the settings
+# there from its own macros, so "set" leaves the file to it
+PLUGIN_BLOCK='# KILN_Camera settings'
 # UVC devices that are not printer cameras, as vendor:product (space separated)
 CAMERA_IGNORE="0bda:d565"
-RUN=/run/ad5x-camera
+RUN=$R/run/ad5x-camera
+STATE=$RUN/cameras.json
 BASE_PORT=8090
 # Cameras 1 and 2 use 8090 and 8091; nginx.conf has a location for each
 MAX_CAMERAS=2
@@ -34,12 +49,12 @@ MAX_CAMERAS=2
 # interface (index 1 is the metadata node)
 cameras() {
 	{
-	for v in /sys/class/video4linux/video*; do
+	for v in $R/sys/class/video4linux/video*; do
 		[ "$(cat $v/name 2>/dev/null)" = rkisp_mainpath ] || continue
 		echo "! /dev/$(basename $v)"
 		break
 	done
-	for v in /sys/class/video4linux/video*; do
+	for v in $R/sys/class/video4linux/video*; do
 		[ -e "$v" ] || continue
 		[ "$(cat $v/index 2>/dev/null)" = 0 ] || continue
 		drv=$(basename "$(readlink -f $v/device/driver)" 2>/dev/null)
@@ -210,7 +225,7 @@ sync_webcams() {
 # camera.conf is read as data, never run. Only the keys below are taken, and
 # each value is checked; anything else is logged and skipped. The file must be
 # a plain file owned by the user running this (root at boot) and not writable
-# by group or others. Keys: CAMERA=on|off, RESOLUTION=WIDTHxHEIGHT, FPS=1..60,
+# by group or others. Keys: CAMERA=on|off, HOTPLUG=on|off, RESOLUTION=WIDTHxHEIGHT, FPS=1..60,
 # and the numbered forms RESOLUTION_2=, FPS_2=, ...
 load_conf() {
 	f=$1
@@ -239,7 +254,7 @@ load_conf() {
 		key=${line%%=*}
 		val=${line#*=}
 		case "$key" in
-		CAMERA|RESOLUTION|FPS) ;;
+		CAMERA|HOTPLUG|RESOLUTION|FPS) ;;
 		RESOLUTION_*|FPS_*)
 			# the number is all digits, so it is safe to build the name below
 			case "${key#*_}" in
@@ -250,7 +265,7 @@ load_conf() {
 		base=${key%%_*}
 		ok=0
 		case "$base" in
-		CAMERA)
+		CAMERA|HOTPLUG)
 			case "$val" in on|off) ok=1 ;; esac ;;
 		RESOLUTION)
 			echo "$val" | grep -qx '[0-9]\{3,4\}x[0-9]\{3,4\}' && ok=1 ;;
@@ -266,12 +281,184 @@ load_conf() {
 }
 # --- camera.conf reader end
 
+# default_resolution: 1280x720, or 640x480 on a 128 MB printer (the AD5M)
+default_resolution() {
+	kb=$(sed -n 's/^MEM_KB=\([0-9]\{1,9\}\)$/\1/p' $R/run/ad5x-memory.conf 2>/dev/null)
+	if [ -n "$kb" ] && [ "$kb" -lt 200000 ]; then
+		echo 640x480
+	else
+		echo 1280x720
+	fi
+}
+
+# write_state on|off [SLOT DEVICE WIDTHxHEIGHT FPS]...: $STATE, what runs and
+# the picture sizes and rates each camera offers. A USB camera's are its
+# MJPEG ones (what is streamed); the image processor's built-in camera scales
+# to any size, so it gets the usual ones. Reading them doesn't disturb a
+# running stream.
+write_state() {
+	mkdir -p $RUN
+	$PYTHON - "$STATE" "$(default_resolution)" "$@" <<'PY'
+import fcntl, json, os, struct, sys
+ENUM_FMT, ENUM_SIZES, ENUM_RATES = 0xC0405602, 0xC02C564A, 0xC034564B
+def entries(fd, request, fields, size):
+    """the driver's list: each entry's bytes until it says there are no more"""
+    for i in range(100):
+        buf = bytearray(struct.pack("I", i) + fields)
+        buf.extend(bytes(size - len(buf)))
+        try:
+            fcntl.ioctl(fd, request, buf)
+        except OSError:
+            return
+        yield buf
+def modes(dev):
+    out = {}
+    fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        if not any(bytes(f[44:48]) == b"MJPG" for f in
+                   entries(fd, ENUM_FMT, struct.pack("I", 1), 64)):
+            return out
+        for s in entries(fd, ENUM_SIZES, b"MJPG", 44):
+            kind, w, h = struct.unpack_from("III", s, 8)
+            if kind != 1:                   # only sizes named one by one
+                continue
+            rates = out.setdefault("%dx%d" % (w, h), set())
+            for r in entries(fd, ENUM_RATES,
+                             b"MJPG" + struct.pack("II", w, h), 52):
+                kind, num, den = struct.unpack_from("III", r, 16)
+                if kind == 1 and num:
+                    rates.add(round(den / num))
+    finally:
+        os.close(fd)
+    return out
+state, default, onoff, rest = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+root = os.environ.get("KILN_ROOT", "")
+cams = []
+for i in range(0, len(rest), 4):
+    slot, dev, res, fps = rest[i:i + 4]
+    try:
+        with open("%s/sys/class/video4linux/%s/name"
+                  % (root, os.path.basename(dev)), errors="replace") as f:
+            name = f.read().strip()
+    except OSError:
+        name = ""
+    builtin = name == "rkisp_mainpath"
+    if builtin:
+        found = {r: {5, 10, 15, 25, 30}
+                 for r in ("1920x1080", "1280x720", "640x480")}
+    else:
+        try:
+            found = modes(root + dev)
+        except OSError:
+            found = {}
+    order = sorted(found, key=lambda r: [-int(x) for x in r.split("x")])
+    cams.append({"slot": int(slot), "name": "Built-in camera" if builtin
+                 else name, "builtin": builtin, "resolution": res,
+                 "fps": int(fps),
+                 "modes": [{"resolution": r, "fps": sorted(found[r])}
+                           for r in order]})
+with open(state + ".new", "w") as f:
+    json.dump({"state": onoff, "default_resolution": default,
+               "default_fps": 15, "cameras": cams}, f)
+os.replace(state + ".new", state)
+PY
+}
+
+# set_conf KEY=VALUE...: those lines of camera.conf replaced (KEY= alone:
+# taken out, so the default counts again), every other line kept, then the
+# cameras restarted (HOTPLUG alone doesn't need that). The values are checked by the reader above before
+# anything is written. Exit 0 done, 2 a bad line, 3 refused; the last line
+# says why.
+set_conf() {
+	[ $# -gt 0 ] || { echo "nothing to set"; return 2; }
+	why=$(load_conf $CONF | sed -n 's/^camera: .* \(is .*\), not read$/\1/p')
+	if [ -n "$why" ]; then
+		echo "$CONF $why"
+		return 3
+	fi
+	if grep -qs "^$PLUGIN_BLOCK" $CONF; then
+		echo "the KILN_Camera plugin sets the cameras: turn it off to set them here"
+		return 3
+	fi
+	drop=
+	again=
+	for line; do
+		key=${line%%=*}
+		case "$key" in
+		HOTPLUG) ;;
+		CAMERA|RESOLUTION|FPS|RESOLUTION_[12]|FPS_[12]) again=1 ;;
+		*) echo "unknown setting"; return 2 ;;
+		esac
+		case "$line" in
+		"$key="*) ;;
+		*) echo "a setting without a value"; return 2 ;;
+		esac
+		drop="$drop -e /^$key=/d"
+	done
+	rm -f $CONF.set $CONF.new
+	for line; do
+		[ "${line#*=}" = "" ] || printf '%s\n' "$line"
+	done > $CONF.set || { echo "$CONF can't be written"; return 1; }
+	why=$(load_conf $CONF.set)
+	if [ -n "$why" ]; then
+		rm -f $CONF.set
+		echo "$why"
+		return 2
+	fi
+	# (awk 1: a last line without its newline gets one)
+	# shellcheck disable=SC2086 # $drop is a list of sed's arguments
+	{ [ ! -f $CONF ] || sed $drop $CONF | awk 1; cat $CONF.set; } > $CONF.new &&
+		sync $CONF.new 2>/dev/null
+	mv $CONF.new $CONF || { rm -f $CONF.new $CONF.set; echo "$CONF can't be written"; return 1; }
+	rm -f $CONF.set
+	if [ -n "$again" ]; then
+		stop
+		sleep 1
+		start
+	else
+		# a camera plugged in while this was off
+		plugged
+	fi
+}
+
+# plugged: udev's (64-kiln-camera.rules), a camera came or went. Only once
+# this start's cameras were started (udev names every device at boot, before
+# that). udev doesn't wait: "settle" runs on its own, one at a time.
+plugged() {
+	[ -f $STATE ] || return 0
+	HOTPLUG=off
+	load_conf $CONF > /dev/null
+	[ "$HOTPLUG" = on ] || return 0
+	start-stop-daemon -S -b -m -p $RUN/settle.lock -x /bin/sh -- "$0" settle \
+		> /dev/null 2>&1
+	return 0
+}
+
+# settle: the cameras started again when they are not the ones of the last
+# start any more, and once more if that changed meanwhile. A camera that is
+# back at the same place within 3 s needs nothing: ustreamer opens it again.
+settle() {
+	tries=0
+	while [ $tries -lt 10 ]; do
+		sleep 3
+		[ "$(cameras)" != "$(cat $RUN/devices 2>/dev/null)" ] || break
+		echo "camera: plugged in or out, starting the cameras again" |
+			logger -t ad5x-camera
+		"$0" restart 2>&1 < /dev/null | logger -t ad5x-camera
+		tries=$((tries + 1))
+	done
+	rm -f $RUN/settle.lock
+}
+
 start() {
 	[ -x $USTREAMER ] || exit 0
-	CAMERA=on RESOLUTION=1280x720 FPS=15
+	CAMERA=on RESOLUTION=$(default_resolution) FPS=15
 	load_conf $CONF
 	if [ "$CAMERA" = off ]; then
 		echo "camera: off ($CONF)"
+		mkdir -p $RUN
+		cameras > $RUN/devices
+		write_state off &
 		# Hide the tiles of cameras started on an earlier boot
 		sync_webcams 0 &
 		return 0
@@ -280,9 +467,11 @@ start() {
 	# 256 MiB board (S04ad5x-memory): two capture buffers per camera
 	# instead of ustreamer's default (one per CPU core, plus one)
 	buffers=
-	grep -qx 'LOW_MEM=1' /run/ad5x-memory.conf 2>/dev/null && buffers=--buffers=2
+	grep -qx 'LOW_MEM=1' $R/run/ad5x-memory.conf 2>/dev/null && buffers=--buffers=2
+	cameras > $RUN/devices
 	n=0
-	for dev in $(cameras); do
+	found=
+	for dev in $(cat $RUN/devices); do
 		if [ $n -ge $MAX_CAMERAS ]; then
 			echo "camera: $dev not started, at most $MAX_CAMERAS cameras (/webcam/, /webcam2/)"
 			continue
@@ -292,7 +481,7 @@ start() {
 		eval res=\${RESOLUTION_$n:-$RESOLUTION}
 		eval fps=\${FPS_$n:-$FPS}
 		source="--format=MJPEG --encoder=HW"
-		[ "$(cat /sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] ||
+		[ "$(cat $R/sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] ||
 			source="--format=UYVY --encoder=CPU --workers=2 --quality=80 --slowdown"
 		start-stop-daemon -S -b -m -p $RUN/$n.pid -x $USTREAMER -- \
 			--device=$dev --host=127.0.0.1 --port=$port \
@@ -303,12 +492,14 @@ start() {
 		# (docs/memory.md)
 		p=$(cat $RUN/$n.pid 2>/dev/null) && [ -n "$p" ] &&
 			echo 500 > /proc/$p/oom_score_adj 2>/dev/null
+		found="$found $n $dev $res $fps"
 		echo "camera $n: $dev ${res}@${fps}${buffers:+ ($buffers)} on /webcam$([ $n -gt 1 ] && echo $n)/"
 	done
 	[ $n -gt 0 ] || echo "camera: none found"
 	# Background: the streams take seconds, and boot must not wait for them.
 	# Also with no camera, to hide the entries of an earlier boot.
-	sync_webcams $n &
+	# shellcheck disable=SC2086 # $found is a list
+	{ write_state on $found; sync_webcams $n; } &
 }
 
 stop() {
@@ -317,11 +508,16 @@ stop() {
 		start-stop-daemon -K -p $p -q
 		rm -f $p
 	done
+	# not removed: that it is there tells Moonraker this script knows "set"
+	[ ! -f $STATE ] || echo '{"state": "stopped"}' > $STATE
 }
 
 case "$1" in
 start) start ;;
 stop) stop ;;
 restart) stop; sleep 1; start ;;
+set) shift; set_conf "$@"; exit $? ;;
+plugged) plugged ;;
+settle) settle ;;
 esac
 exit 0

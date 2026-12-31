@@ -28,6 +28,7 @@ only that.
 | Printer | name, address, versions, support status | `info` |
 | Run Setup Wizard | opens the wizard on the printer's screen (`setup_wizard`) | `/printer/ad5x_setup/control` `wizard` |
 | Nozzle Size | the size, Klipper restarts | `SET_NOZZLE_SIZE` |
+| Camera | on or off, start when plugged in, restart, picture size and rate, the live picture (`camera_settings`) | `camera` |
 | Plugins | Kiln OS and Community tabs; on, off, install, update, remove, the plugin list | `printer.ad5x_plugins`, else `kiln_plugins`, and the plugin commands |
 | Firmware Update | update channel, Moonraker's update manager, Install from a file | `channel`, `/machine/update/*`, `firmware_file` |
 | System | web interface, log detail, recovery, return to the maker's firmware, extended memory, Rust Klipper host, kernel, restart, shut down | `/machine/kiln_os/*`, `LOG_MODE`, `/machine/reboot`, `/machine/shutdown` |

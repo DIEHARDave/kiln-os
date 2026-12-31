@@ -131,6 +131,8 @@ dialog div { display: flex; gap: 10px; padding: 18px 20px; } dialog div .b { fle
   <symbol id="i-web" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 9h18M9 9v11"/></symbol>
   <symbol id="i-log" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM7 9l3 3-3 3M12 15h5"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v5h16v-5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="12.5" r="3.6"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M8 3v5M16 3v5M5 8h14v4a7 7 0 0 1-14 0zM12 19v3"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></symbol>
 </defs></svg>
 
@@ -260,13 +262,13 @@ document.addEventListener("click", (ev) => {
   run(() => ACT[n](a.join(":")), el);
 });
 document.addEventListener("change", (ev) => {
-  const el = ev.target.closest("[data-pick]"); if (el) run(() => PICK[el.dataset.pick](el.value), el);
+  const el = ev.target.closest("[data-pick]"); if (el) { const [n, a] = el.dataset.pick.split(":"); run(() => PICK[n](el.value, a), el); }
 });
 
 // ---- Settings: the list ----------------------------------------------------
 
 // On the touch screen only so far. Listed, so nothing seems to be missing.
-const SCREEN_ONLY = ["Display", "Appearance", "Touch & Input", "Sound", "Printing", "Devices", "Safety & Alerts", "Connection", "Language & Time", "Factory Reset"];
+const SCREEN_ONLY = ["Display", "Appearance", "Touch & Input", "Sound", "Printing", "Safety & Alerts", "Connection", "Language & Time", "Factory Reset"];
 const PAGES = {
   printer: ["Printer", "printer", () => "Name, version and status"],
   setup: ["Run Setup Wizard", "wizard", () => "Self-check, PID, bed mesh, vibration, Z offset", () => has("setup_wizard")],
@@ -274,6 +276,7 @@ const PAGES = {
   plugins: ["Plugins", "puzzle", () => {
     const p = plugins(), n = Object.values(p.available || {}).filter((x) => x.update).length;
     return n ? `${n} to update` : "Printer add-ons: switch on or off, install, update"; }, () => has("plugins")],
+  camera: ["Camera", "camera", () => "On or off, picture size", () => has("camera_settings")],
   updates: ["Firmware Update", "update", () => "Update printer software and firmware"],
   system: ["System", "gear", () => "Restart, web interface, recovery"],
   screen: ["Printer's Screen", "screen", () => "See and tap the touch screen from here"],
@@ -282,7 +285,7 @@ function drawList() {
   const cur = location.hash.slice(1);
   const item = (k) => { const [t, ic, sub, show] = PAGES[k]; if (show && !show()) return "";
     return `<button class="row chev" data-act="go:${k}" aria-current="${k === cur}">${icon(ic)}<span class="t"><b>${t}</b><small>${esc(sub())}</small></span></button>`; };
-  $("list").innerHTML = group("Printer", ["printer", "setup", "nozzle", "plugins"].map(item).join("")) +
+  $("list").innerHTML = group("Printer", ["printer", "setup", "nozzle", "camera", "plugins"].map(item).join("")) +
     group("Kiln OS", ["updates", "system", "screen"].map(item).join("")) +
     group("", row("wizard", "Advanced settings", "", sw("advanced", advanced, false, "Advanced settings")));
 }
@@ -330,6 +333,50 @@ function wireScreen() {
     for (const s of ["down", "up"]) { await fetch(`${PRINTER}/screen/touch?s=${s}&x=${x}&y=${y}`, { mode: "no-cors" }).catch(() => msg("The tap didn't get through", "bad")); await sleep(90); }
   };
 }
+
+// ---- Camera ------------------------------------------------------------------
+
+let cams = null;                        // the last GET /machine/kiln_os/camera
+const px = (r) => String(r).split("x").reduce((a, b) => a * b, 1);
+const lowNote = () => `This printer has little memory (${Math.round(cams.mem_kb / 1024)} MB for everything). A bigger picture takes some of it, and a print may stall or the camera may stop. ${cams.default_resolution} is the safe size here.`;
+VIEW.camera = async () => {
+  cams = await get("/machine/kiln_os/camera");
+  const c = cams, off = printing() || !!c.plugin || !!working;
+  let h = group("", (c.plugin ? note(`The ${c.plugin} plugin sets the camera. Kiln OS does this itself now: turn the plugin off to change it here.`) + `<button class="row chev" data-act="go:plugins">${icon("puzzle")}<span class="t"><b>Plugins</b><small>Turn ${esc(c.plugin)} off</small></span></button>` : "") +
+    row("camera", "Camera", c.enabled ? "On" : "Off, also after a restart", sw("camera:" + !c.enabled, c.enabled, off, "Camera")) +
+    (c.plugin ? "" : row("usb", "Start a camera when it's plugged in", c.hotplug ? "By itself, within a few seconds" : "Off: a new camera waits for Restart camera", sw("hotplug:" + !c.hotplug, c.hotplug, off, "Start a camera when it's plugged in"))) +
+    (c.enabled ? act("restart", "Restart camera", "When the picture is stuck, or a new camera doesn't show", "recamera", off) : ""));
+  if (c.enabled && !c.ready) h += group("", note("The camera is starting..."));
+  if (c.enabled && c.ready && !c.cameras.length) h += group("", note("No camera found. Plug in a USB camera" + (c.hotplug ? ": it starts by itself." : ", then use Restart camera.")));
+  for (const cam of c.cameras) {
+    const n = cam.slot, l = cam.live, now = l && l.online ? `Now ${l.resolution}` + (l.fps ? `, ${l.fps} pictures a second` : "") : "No picture right now";
+    const def = (v) => ["default", `Printer's default (${v})`];
+    const sizes = cam.modes.map((m) => [m.resolution, m.resolution.replace("x", " x ") + (c.low_memory && px(m.resolution) > px(c.default_resolution) ? " (more memory)" : "")]);
+    const rates = (cam.modes.find((m) => m.resolution === (l ? l.resolution : cam.resolution)) || { fps: [] }).fps;
+    h += group(c.cameras.length > 1 ? `Camera ${n}` : "", (DEV && DEV.mock ? "" : `<img alt="Camera ${n}" src="${esc(PRINTER + cam.stream_url)}?t=${Date.now()}" style="display:block;width:100%">`) +
+      row("info", cam.name || "Camera", now) +
+      (sizes.length ? row("screen", "Resolution", "The camera restarts, a few seconds without a picture", pick("camsize:" + n, [def(c.default_resolution), ...sizes], cam.resolution_set ? cam.resolution : "default", off, "Resolution")) : note("This camera doesn't say which picture sizes it has.")) +
+      (rates.length > 1 ? row("restart", "Pictures a second", "", pick("camfps:" + n, [def(c.default_fps), ...rates.map((r) => [r, r])], cam.fps_set ? cam.fps : "default", off, "Pictures a second"))
+        : rates.length ? row("restart", "Pictures a second", `${rates[0]}: the only rate this camera has at this size`) : "") +
+      (c.low_memory && c.mem_kb ? note(lowNote()) : ""));
+  }
+  return h;
+};
+async function setCamera(q, done) {
+  working = "restarting the camera"; msg("The camera restarts...");
+  // the old picture's connection ends first, or it could keep showing
+  document.querySelectorAll("#body img").forEach((i) => i.removeAttribute("src"));
+  cams = await post("/machine/kiln_os/camera", q, 60000); msg(done, "ok");
+}
+ACT.camera = async (v) => setCamera({ enable: v }, v === "true" ? "Camera on" : "Camera off");
+ACT.recamera = async () => setCamera({ restart: true }, "Camera restarted");
+ACT.hotplug = async (v) => { cams = await post("/machine/kiln_os/camera", { hotplug: v }, 60000); msg(v === "true" ? "A camera starts when it's plugged in" : "A new camera waits for Restart camera", "ok"); };
+PICK.camsize = async (v, n) => {
+  const big = cams.low_memory && v !== "default" && px(v) > px(cams.default_resolution);
+  if (big && !await ask(`Use ${v.replace("x", " x ")}?`, lowNote(), "Use it")) return;
+  await setCamera({ slot: n, resolution: v }, `Resolution: ${v === "default" ? cams.default_resolution : v}`);
+};
+PICK.camfps = async (v, n) => setCamera({ slot: n, fps: v }, `Pictures a second: ${v === "default" ? cams.default_fps : v}`);
 
 // ---- Plugins ---------------------------------------------------------------
 

@@ -186,6 +186,7 @@ manager's `Kiln OS` entry (`version`) there.
 | `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available`. The AD5X's only |
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
 | `kiln_host` | `GET`/`POST /machine/kiln_os/kiln_host`, `KILN_HOST_ON`, `KILN_HOST_OFF`: the switch for the Rust Klipper host (a test feature, `docs/kiln-host.md`) |
+| `camera_settings` | `GET`/`POST /machine/kiln_os/camera`: cameras on or off, picture size and rate. Listed without a camera too: whether there is one is its `cameras` |
 
 A feature is listed when Moonraker's side of it is there and the printer
 has what it needs. Which printer the image is for, and its hardware, is
@@ -224,6 +225,7 @@ Klipper has started (`printer.objects.list`).
 | `GET\|POST /machine/kiln_os/ifs_firmware` | `machine.kiln_os.get_ifs_firmware`, `machine.kiln_os.post_ifs_firmware` | (v1.0.0) |
 | `GET\|POST /machine/kiln_os/webui` | `machine.kiln_os.get_webui`, `machine.kiln_os.post_webui` | (v1.0.1) |
 | `GET\|POST /machine/kiln_os/kiln_host` | `machine.kiln_os.get_kiln_host`, `machine.kiln_os.post_kiln_host` | (v1.2.0) |
+| `GET\|POST /machine/kiln_os/camera` | `machine.kiln_os.get_camera`, `machine.kiln_os.post_camera` | not released yet |
 | `GET\|POST /printer/ad5x_setup/control` | `printer.ad5x_setup.control` | v0.0.1 |
 | `GET\|POST /printer/ad5x_soak/abort` | `printer.ad5x_soak.abort` | v0.0.10 |
 
@@ -823,6 +825,59 @@ Errors:
 | 503 | `agent_timeout`, `agent_unavailable` | As `kernel_retry` |
 
 Since v1.2.0 (API 1.13).
+
+### GET /machine/kiln_os/camera
+
+The camera settings (`/data/ad5x/camera.conf`) and what the cameras do now.
+
+| Field | Type | |
+|---|---|---|
+| `enabled` | boolean | The cameras are on |
+| `ready` | boolean | False while the cameras restart: `cameras` is empty then |
+| `hotplug` | boolean | A camera plugged in later starts by itself, within a few seconds (off by default) |
+| `plugin` | string or null | `KILN_Camera` while that plugin sets the cameras: `POST` is refused |
+| `default_resolution`, `default_fps` | string, number | What counts when the owner set nothing: 1280x720 (640x480 on a printer with 128 MB) and 15 |
+| `low_memory`, `mem_kb` | boolean, number or null | `/run/ad5x-memory.conf`: warn before a picture bigger than the default |
+| `cameras` | array | At most two, empty without a camera or while off |
+| `cameras[].slot` | number | 1 or 2, for `POST` |
+| `cameras[].name`, `builtin` | string, boolean | The camera's own name |
+| `cameras[].resolution`, `fps` | string, number | What it was started with |
+| `cameras[].resolution_set`, `fps_set` | boolean | The owner set it; false: the default |
+| `cameras[].modes` | array | The picture sizes it offers, biggest first: `{"resolution": "1920x1080", "fps": [30]}` |
+| `cameras[].live` | object or null | What it sends: `online`, `resolution`, `fps`. A camera without the asked rate sends its nearest one. Null when the streamer doesn't answer |
+| `cameras[].stream_url`, `snapshot_url` | string | On this printer |
+
+### POST /machine/kiln_os/camera
+
+Changes the settings. They are kept, and the cameras restart (a few seconds
+without a picture; `hotplug` alone doesn't restart them). At least one of:
+
+| Parameter | |
+|---|---|
+| `enable` | `true` or `false`: the cameras on or off |
+| `hotplug` | `true` or `false` |
+| `restart` | `true`: restart the cameras, nothing changed |
+| `resolution`, `fps` | One of the camera's `modes`, or `default` |
+| `slot` | Which camera `resolution` and `fps` are for, 1 without it |
+
+The root agent hands them to `S64ad5x-camera set`, which checks them again
+and keeps the file's other lines. The reply is the `GET` object once the
+cameras started, at most 15 s later.
+
+```sh
+curl -X POST 'http://PRINTER/machine/kiln_os/camera?slot=1&resolution=1920x1080'
+```
+
+| Status | Reason | When |
+|---|---|---|
+| 400 | `bad_parameter` | Nothing to set, or a size or rate the camera doesn't have |
+| 409 | `printing`, `print_state_unknown` | A print is running or paused, or the agent couldn't tell |
+| 409 | `plugin_manages_camera` | The KILN_Camera plugin sets the cameras: turn it off first |
+| 409 | `no_camera` | No camera in that slot |
+| 409 | `bad_camera_conf` | `camera.conf` isn't root's own plain file, so Kiln doesn't read it |
+| 409 | `not_available` | This Kiln OS has no camera settings |
+| 500 | `agent_failed` | The settings couldn't be written |
+| 503 | `agent_timeout`, `agent_unavailable` | As `kernel_retry`. The Rust agent (`docs/kiln-agent.md`, off by default) doesn't know this request yet |
 
 ### /printer/ad5x_setup/control
 

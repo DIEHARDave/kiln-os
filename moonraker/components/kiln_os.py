@@ -144,6 +144,17 @@
 # other's is parked in this component and comes back at a switch, with
 # no Moonraker restart. Klipper's macro KILN_WEBUI [NAME=] (macros/
 # system.cfg) calls the remote method kiln_webui, answered in the console.
+# The cameras (docs/api.md): S64ad5x-camera's settings, /data/ad5x/camera.conf
+#   GET  /machine/kiln_os/camera        on or off, each camera's picture size
+#                                       and rate, what it offers and what it
+#                                       sends now
+#   POST /machine/kiln_os/camera        ?enable=true|false, ?hotplug=true|
+#                                       false, ?restart=true, ?slot=1|2 with
+#                                       resolution= and fps= ("default": the
+#                                       printer's): the agent writes them and
+#                                       restarts the cameras; refused while
+#                                       printing and while the KILN_Camera
+#                                       plugin sets them
 # The Rust Klipper host (docs/kiln-host.md), a test feature:
 #   GET  /machine/kiln_os/kiln_host     the owner's switch (/data/ad5x/
 #                                       kiln-host.enable), the host of
@@ -374,6 +385,18 @@ WEBUI_SHUT_OUT_TEXT = "!! This printer now uses {}: reload the page"
 WEBUI_CLOSE_DELAY = 1.0
 WEBUI_CLOSE_CODE = 1008
 REMOTE_WEBUI = "kiln_webui"
+# The cameras: S64ad5x-camera's record of its last start (JSON; there from
+# its first start on, and only from a script that knows "set", so an older
+# Kiln OS with a newer Moonraker package doesn't offer the feature), its
+# settings file, the start of the KILN_Camera plugin's block in it, and the
+# streams' ports (slot 1: 8090)
+CAMERA_STATE = pathlib.Path("/run/ad5x-camera/cameras.json")
+CAMERA_CONF = pathlib.Path("/data/ad5x/camera.conf")
+CAMERA_PLUGIN_BLOCK = "# KILN_Camera settings"
+CAMERA_PORT = 8089
+AGENT_CAMERA = WORK_DIR / "camera"
+# How long a restart may take until the script has written its record
+CAMERA_WAIT = 15
 # The Rust Klipper host (docs/kiln-host.md): the owner's switch (root's
 # folder: the agent writes it), the same file switched off (it keeps its
 # bin= and ready_timeout= lines for the next "on"), S61klipper's record of
@@ -454,6 +477,9 @@ AGENT_REFUSALS: Tuple[Tuple[str, str], ...] = (
     # ad5x-webui
     ("the mainsail-kiln plugin serves both", "plugin_manages_webui"),
     ("this image has no", "not_available"),
+    # S64ad5x-camera
+    ("the KILN_Camera plugin sets the cameras", "plugin_manages_camera"),
+    ("/data/ad5x/camera.conf is", "bad_camera_conf"),
 )
 # Refusals that are failures on the printer (500)
 AGENT_REFUSAL_FAILURES = ("can't write the boot flag",)
@@ -924,7 +950,8 @@ def memory_status(seen: bool) -> Dict[str, Any]:
 
 
 def parse_enable(val: Any) -> bool:
-    """enable= of POST /machine/kiln_os/memory and KILN_MEMORY_MODE"""
+    """enable= of POST /machine/kiln_os/memory and KILN_MEMORY_MODE (and
+    the other switches')"""
     v = str(val).strip().lower() if val is not None else ""
     if v in ("true", "1", "on", "yes"):
         return True
@@ -933,6 +960,92 @@ def parse_enable(val: Any) -> bool:
     raise bad_parameter(
         "No enable given (true or false)" if not v
         else f"enable must be true or false, not '{val}'")
+
+
+def camera_status() -> Dict[str, Any]:
+    """The cameras: GET /machine/kiln_os/camera's object without what each
+    camera sends now ("live", KilnOS.camera_status). "ready" is false
+    while S64ad5x-camera restarts them."""
+    st = read_json_object(CAMERA_STATE) or {}
+    try:
+        conf = CAMERA_CONF.read_text(errors="replace").splitlines()
+    except OSError:
+        conf = []
+    # What the owner set for one camera (the rest is the default's or the
+    # line for all of them)
+    own = {line.partition("=")[0] for line in conf}
+    # The last line counts, as in the script's reader
+    hotplug = [line for line in conf if line in ("HOTPLUG=on", "HOTPLUG=off")]
+    mem = read_memory_conf()
+    try:
+        mem_kb: Optional[int] = int(mem.get("MEM_KB", ""))
+    except ValueError:
+        mem_kb = None
+    cams = []
+    for cam in st.get("cameras") or []:
+        n = cam["slot"]
+        num = "" if n == 1 else str(n)
+        cams.append(dict(
+            cam, resolution_set=bool({f"RESOLUTION_{n}", "RESOLUTION"} & own),
+            fps_set=bool({f"FPS_{n}", "FPS"} & own),
+            stream_url=f"/webcam{num}/stream",
+            snapshot_url=f"/webcam{num}/snapshot"))
+    return {"enabled": st.get("state") != "off",
+            "ready": st.get("state") in ("on", "off"),
+            "hotplug": hotplug[-1:] == ["HOTPLUG=on"],
+            "plugin": ("KILN_Camera" if any(
+                line.startswith(CAMERA_PLUGIN_BLOCK) for line in conf)
+                else None),
+            "default_resolution": st.get("default_resolution"),
+            "default_fps": st.get("default_fps"),
+            "low_memory": mem.get("LOW_MEM") == "1", "mem_kb": mem_kb,
+            "cameras": cams}
+
+
+def camera_lines(st: Dict[str, Any], enable: Optional[bool],
+                 hotplug: Optional[bool], restart: bool,
+                 slot: Optional[int], resolution: Optional[str],
+                 fps: Optional[str]) -> List[str]:
+    """The camera.conf lines for a POST, checked against what the camera
+    offers (ST: camera_status). RESTART writes on or off as it is: the
+    script restarts the cameras after every line but HOTPLUG. "default"
+    takes a line out, and the line for all cameras with it: that one would
+    count instead."""
+    lines: List[str] = []
+    if enable is None and restart:
+        enable = st["enabled"]
+    if enable is not None:
+        lines.append("CAMERA=on" if enable else "CAMERA=off")
+    if hotplug is not None:
+        lines.append("HOTPLUG=on" if hotplug else "HOTPLUG=off")
+    if resolution is None and fps is None:
+        if not lines:
+            raise bad_parameter("Nothing to set (enable, hotplug, "
+                                "restart, resolution or fps)")
+        return lines
+    cam = next((c for c in st["cameras"] if c["slot"] == (slot or 1)), None)
+    if cam is None:
+        raise KilnError("no_camera", f"There is no camera {slot or 1}", 409)
+    n = cam["slot"]
+    rates = {m["resolution"]: m["fps"] for m in cam["modes"]}
+    if resolution == "default":
+        lines += [f"RESOLUTION_{n}=", "RESOLUTION="]
+    elif resolution is not None:
+        if resolution not in rates:
+            raise bad_parameter(f"This camera has no {resolution!r} picture"
+                                f" (it has {', '.join(rates) or 'none'})")
+        lines.append(f"RESOLUTION_{n}={resolution}")
+    if fps == "default":
+        lines += [f"FPS_{n}=", "FPS="]
+    elif fps is not None:
+        res = resolution if resolution in rates else cam["resolution"]
+        if resolution == "default":
+            res = st["default_resolution"]
+        if fps not in [str(r) for r in rates.get(res, [])]:
+            raise bad_parameter(f"This camera has no {fps!r} pictures a "
+                                f"second at {res}")
+        lines.append(f"FPS_{n}={fps}")
+    return lines
 
 
 def memory_report(st: Dict[str, Any]) -> List[str]:
@@ -2653,6 +2766,10 @@ class KilnOS:
         self.server.register_endpoint(
             "/machine/kiln_os/kiln_host",
             RequestType.GET | RequestType.POST, self._handle_kiln_host)
+        # JSON-RPC machine.kiln_os.get_camera and post_camera
+        self.server.register_endpoint(
+            "/machine/kiln_os/camera", RequestType.GET | RequestType.POST,
+            self._handle_camera)
         # KILN_MEMORY_MODE, KILN_WEBUI, KILN_HOST_ON/OFF (macros/system.cfg)
         self.server.register_remote_method(REMOTE_MEMORY,
                                            self._remote_memory_mode)
@@ -2835,6 +2952,8 @@ class KilnOS:
             features.append("lane_data")
         if read_memory_conf().get("HW_MEM_MIB") == "512":
             features.append("memory_mode")
+        if CAMERA_STATE.is_file():
+            features.append("camera_settings")
         features = [f for f in features if feature_offered(f)]
         dev = read_device()
         info = {
@@ -3088,6 +3207,78 @@ class KilnOS:
             return await self.switch_ifs_firmware(
                 str(target).strip().lower() if target is not None else "")
         return await self.ifs_firmware_status()
+
+    # The cameras (S64ad5x-camera)
+
+    async def _camera_live(self, slot: int) -> Optional[Dict[str, Any]]:
+        """What ustreamer gets from the camera now; None when it doesn't
+        answer (starting, or another program streams this camera)"""
+        http = self.server.lookup_component("http_client")
+        resp = await http.get(
+            f"http://127.0.0.1:{CAMERA_PORT + slot}/state",
+            connect_timeout=1., request_timeout=2., enable_cache=False)
+        if resp.has_error():
+            return None
+        try:
+            src = resp.json()["result"]["source"]
+            return {"online": src["online"] is True,
+                    "resolution": "{width}x{height}".format(
+                        **src["resolution"]),
+                    "fps": int(src["captured_fps"])}
+        except Exception:
+            return None
+
+    async def camera_status(self) -> Dict[str, Any]:
+        st = camera_status()
+        for cam in st["cameras"]:
+            cam["live"] = await self._camera_live(cam["slot"])
+        return st
+
+    async def set_camera(self, enable: Optional[bool],
+                         hotplug: Optional[bool], restart: bool,
+                         slot: Optional[int], resolution: Optional[str],
+                         fps: Optional[str]) -> Dict[str, Any]:
+        """The settings through the agent; the reply is the GET object once
+        the cameras started again ("ready" false when that takes longer
+        than CAMERA_WAIT)"""
+        if not CAMERA_STATE.is_file():
+            raise KilnError("not_available", "This Kiln OS has no camera "
+                            "settings", 409)
+        st = camera_status()
+        if st["plugin"]:
+            raise KilnError(
+                "plugin_manages_camera", f"The {st['plugin']} plugin sets "
+                "the cameras: turn it off to set them here", 409)
+        lines = camera_lines(st, enable, hotplug, restart, slot, resolution,
+                             fps)
+        if await self._print_state() in ("printing", "paused"):
+            raise KilnError("printing", "A print is running", 409)
+        status = await ask_agent(self.server, AGENT_CAMERA,
+                                 "\n".join(lines) + "\n", ("done",),
+                                 timeout=30)
+        logging.info(f"kiln_os: camera {' '.join(lines)}: {status}")
+        for _ in range(CAMERA_WAIT):
+            if camera_status()["ready"]:
+                break
+            await asyncio.sleep(1.)
+        return await self.camera_status()
+
+    async def _handle_camera(self, web_request: WebRequest
+                             ) -> Dict[str, Any]:
+        if web_request.get_request_type() != RequestType.POST:
+            return await self.camera_status()
+        args = {k: web_request.get_str(k, None)
+                for k in ("enable", "hotplug", "restart", "slot", "resolution",
+                          "fps")}
+        slot = args["slot"]
+        if slot is not None and slot not in ("1", "2"):
+            raise bad_parameter("slot must be 1 or 2")
+        flag = {k: None if args[k] is None else parse_enable(args[k])
+                for k in ("enable", "hotplug", "restart")}
+        return await self.set_camera(
+            flag["enable"], flag["hotplug"], bool(flag["restart"]),
+            None if slot is None else int(slot),
+            args["resolution"], args["fps"])
 
     # The Rust Klipper host (docs/kiln-host.md)
 

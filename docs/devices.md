@@ -468,8 +468,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   (`board/common/post-build.sh`) makes `/usr/lib/kiln/device/root-agent`,
   and the agent's gate (`lib/printer.sh` `kiln_root_agent`) runs the
   device mode where it finds it: one loop that answers only
-  `plugin-request`, `restart-moonraker`, `install`, `boot-recovery` and
-  `return-stock`, with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
+  `plugin-request`, `restart-moonraker`, `camera`, `install`,
+  `boot-recovery` and `return-stock`, with the AD5X's own checks and helpers. None of the AD5X's slot, kernel,
   recovery, IFS, screen, memory, web interface or kiln-host requests, and
   no Rust agent.
   Without the marker the agent does nothing on another printer, as before.

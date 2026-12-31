@@ -1,0 +1,5 @@
+# A camera plugged in or out while the printer runs: S64ad5x-camera starts
+# the cameras again when its list changed. Only with HOTPLUG=on in
+# /data/ad5x/camera.conf (off by default), and never before its own start at
+# boot.
+SUBSYSTEM=="video4linux", ACTION=="add|remove", RUN+="/etc/init.d/S64ad5x-camera plugged"

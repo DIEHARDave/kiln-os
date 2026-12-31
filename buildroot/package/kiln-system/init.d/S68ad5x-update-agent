@@ -46,6 +46,11 @@
 # /data/ad5x/webui, nginx reloaded), see webui_request. Allowed while
 # printing and while the IFS firmware is switched: only the web page
 # changes, a print and Klipper are not touched.
+# Also: "camera" (POST /machine/kiln_os/camera; docs/api.md): lines of
+# camera.conf (KEY=VALUE, KEY= for the default), handed to "S64ad5x-camera
+# set", which checks and writes them and restarts the cameras, see
+# camera_request. Not while a print may run (a gap in its timelapse). On
+# every printer (the device mode too); the Rust agent doesn't know it yet.
 # Also: "ifs-firmware" (POST /machine/kiln_os/ifs_firmware; docs/
 # mcu-flashing.md, "IFS firmware switch"): "stock" or "klipper". Checked
 # here (owner opt-in for klipper, not while a print may run or the
@@ -107,7 +112,7 @@
 # device mode's marker (device.toml [kiln] root_agent = true; lib/printer.sh
 # kiln_root_agent sets KILN_AGENT_DEVICE), this script runs its device mode
 # (device_main) instead: one loop that answers only "plugin-request" (the
-# plugins' root scripts, lib/plugin-root.sh), "restart-moonraker",
+# plugins' root scripts, lib/plugin-root.sh), "restart-moonraker", "camera",
 # "install" of a Kiln OS update file in the device's own format, handed to
 # the device's installer /usr/lib/kiln/device/os-update with the owner's
 # switch /data/ad5x/os-updates.enable (device_install_request), and
@@ -539,6 +544,44 @@ webui_request() {
 	esac
 }
 
+# camera_request: Moonraker's "camera", one to five lines KEY=VALUE for
+# "S64ad5x-camera set": exit 0 done, 3 refused, else failed; its last line
+# says why (nothing was started then, so no camera writes to the log after
+# it). Its output goes to the log, never into $(...): the background jobs a
+# start leaves would keep that open.
+camera_request() {
+	local req r line rc
+	if ! req=$(stage camera); then
+		log "ignored a camera request that is not a plain file"
+		say "failed: bad request"; return
+	fi
+	r=$(head -c 256 "$req")
+	unstage "$req"
+	set --
+	while IFS= read -r line; do
+		case $line in
+		''|*[!A-Za-z0-9_=]*|*=*=*) set --; break ;;
+		*=*) set -- "$@" "$line" ;;
+		*) set --; break ;;
+		esac
+	done <<EOF
+$r
+EOF
+	if [ $# -lt 1 ] || [ $# -gt 5 ]; then
+		log "ignored a camera request without settings"
+		say "failed: bad request"; return
+	fi
+	busy "camera settings" && return
+	log "camera settings: $*"
+	${AD5X_INITD:-/etc/init.d}/S64ad5x-camera set "$@" < /dev/null >> $LOG 2>&1
+	rc=$?
+	case $rc in
+	0) say "done: camera settings saved" ;;
+	3) say "refused: $(tail -n 1 $LOG)" ;;
+	*) say "failed: the camera settings (exit $rc): $(tail -n 1 $LOG)" ;;
+	esac
+}
+
 # kiln_host_request: Moonraker's "kiln-host", one line "on" or "off": the
 # owner's switch for the Rust Klipper host (docs/kiln-host.md). "on":
 # kiln-host.enable.off renamed back (its bin= and ready_timeout= lines
@@ -871,6 +914,9 @@ agent_once() {
 	fi
 	if [ -e $D/webui ] || [ -L $D/webui ]; then
 		webui_request
+	fi
+	if [ -e $D/camera ] || [ -L $D/camera ]; then
+		camera_request
 	fi
 	if [ -e $D/kiln-host ] || [ -L $D/kiln-host ]; then
 		kiln_host_request
@@ -1335,6 +1381,9 @@ device_once() {
 	if [ -f $D/return-stock ]; then
 		device_return_stock_request
 	fi
+	if [ -e $D/camera ] || [ -L $D/camera ]; then
+		camera_request
+	fi
 	if [ -e $D/install ] || [ -L $D/install ]; then
 		device_install_request
 	fi
@@ -1356,10 +1405,10 @@ device_main() {
 		[ -f /data/ad5x/kiln-os.token ] &&
 			chown root:klipper /data/ad5x/kiln-os.token &&
 			chmod 640 /data/ad5x/kiln-os.token
-		rm -f $D/install $D/boot-recovery $D/return-stock $D/status
+		rm -f $D/install $D/boot-recovery $D/return-stock $D/camera $D/status
 		mkdir -p $STAGE && chown root:root $STAGE && chmod 700 $STAGE
 		rm -f $STAGE/r.*/* 2>/dev/null; rmdir $STAGE/r.* 2>/dev/null; rm -f $STAGE/s.*
-		for r in install boot-recovery return-stock status; do
+		for r in install boot-recovery return-stock camera status; do
 			if [ -d $D/$r ] && [ ! -L $D/$r ]; then
 				log "start: $D/$r is a folder; moved out of the way"
 				discard $r
@@ -1409,7 +1458,7 @@ start)
 		chmod 640 /data/ad5x/kiln-os.token
 	rm -f $D/install $D/kernel-retry $D/boot-recovery $D/return-stock \
 		$D/service $D/reboot $D/shutdown $D/memory-mode $D/webui $D/ifs-firmware \
-		$D/kiln-host $D/status
+		$D/kiln-host $D/camera $D/status
 	# The IFS firmware switch's status folder; a switch that was running
 	# when the printer went off (power cut, reset) is reported as such
 	mkdir -p $IFSD && chown root:root $IFSD && chmod 755 $IFSD
@@ -1430,7 +1479,7 @@ start)
 	# a folder at a request's name (rm -f above leaves it): out of
 	# klipper's folder, so no round takes it for a request
 	for r in install kernel-retry boot-recovery return-stock service reboot shutdown \
-		memory-mode webui ifs-firmware kiln-host status; do
+		memory-mode webui ifs-firmware kiln-host camera status; do
 		if [ -d $D/$r ] && [ ! -L $D/$r ]; then
 			log "start: $D/$r is a folder; moved out of the way"
 			discard $r
