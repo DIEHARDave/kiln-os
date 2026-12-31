@@ -341,9 +341,10 @@ def iap_connect(ser, port_name: str, wait_seconds) -> bytes:
     return b""
 
 
-def iap_write(ser, image: bytes) -> bool:
+def iap_write(ser, image: bytes, eot_answers=(CMD_ACK,)) -> bool:
     """Sends the image in frames, then EOT; True when the bootloader acked
-    every frame and the EOT. Shared by the AD5X and the Creator 5."""
+    every frame and the EOT. Shared by the AD5X and the Creator 5.
+    eot_answers: what counts as the EOT's ack."""
     total_frames = (len(image) + FRAME_DATA_SIZE - 1) // FRAME_DATA_SIZE
     print(f"Writing {len(image)} bytes ({total_frames} frames)...")
 
@@ -384,7 +385,7 @@ def iap_write(ser, image: bytes) -> bool:
         ser.flush()
         ser.write(CMD_EOT)
         resp = ser.read_exact(1, timeout_s=3.0)
-        if resp == CMD_ACK:
+        if resp in eot_answers:
             break
     else:
         print(f"Warning: EOT response was {resp!r} (expected ACK).")
@@ -466,7 +467,12 @@ C5_BOARDS = {
     "eboard": dict(port="/dev/ttyS5", ack=0x06, app=0x08010000,
                    stack=0x20020000, end=0x08040000, aliases=("toolhead",)),
     "levelboard": dict(port="/dev/ttyS7", ack=0x01, app=0x08004000,
-                       stack=0x20004000, end=0x08010000, aliases=("level",)),
+                       stack=0x20004000, end=0x08010000, aliases=("level",),
+                       # It answers EOT with its next greeting or 0x00, not
+                       # an ack; the image was whole each time (2026-12-12,
+                       # 2026-12-30, read back). Every frame is acked, and
+                       # the version is asked for after the start.
+                       eot=(b"V", b"\x00")),
 }
 C5_BOOT_BAUD = 115200
 C5_BANNER = b"Ready"
@@ -677,7 +683,8 @@ def c5_session(ser, board, port, info, mode, image, listen, wait,
               "written. Power-cycle the printer before a write.")
         return C5_OK
 
-    if not iap_write(ser, image):
+    if not iap_write(ser, image,
+                     eot_answers=(CMD_ACK,) + info.get("eot", ())):
         return C5_FAILED
     return c5_start(ser, info["ack"])
 

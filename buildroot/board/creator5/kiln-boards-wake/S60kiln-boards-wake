@@ -5,11 +5,15 @@
 # power-on they wait there until the host answers their "Ready" banner
 # (docs/creator5/klipper.md, "The small boards' boot stage").
 #
-# Only when Klipper is on, by the same test as S61klipper's
+# First creator5-mcu boot: Kiln's firmware on every board that runs anything
+# else, and Klipper turned on once all four have it
+# (docs/creator5/board-firmware.md, "The automatic update").
+#
+# Then, only when Klipper is on, by the same test as S61klipper's
 # (/data/ad5x/klipper.enable, or the image's
 # /usr/lib/kiln/device/klipper-on marker for a device whose boards run
 # Klipper from the factory; the Creator 5's image has none): otherwise
-# nothing talks to the boards and they stay in the boot stage. The waker
+# the waker doesn't run and the boards stay in the boot stage. The waker
 # listens up to 24 s per board (all three at once), sends "A" only after a
 # banner and otherwise only Klipper's identify; boards that already run
 # their application (a restart without a power cycle) are found running,
@@ -39,6 +43,10 @@ case "$1" in
 start | restart)
 	rm -rf "$STATE"
 	rm -f "$PROBE"
+	# The boards on this image's firmware first (creator5-mcu): it writes a
+	# board while that one still waits in its boot stage, and turns Klipper
+	# on once all four are. An image without the firmware does nothing here
+	creator5-mcu boot || echo "kiln-boards-wake: boards not ready (creator5-mcu status, /data/ad5x/mcu/log)"
 	if [ ! -f /data/ad5x/klipper.enable ] && [ ! -e /usr/lib/kiln/device/klipper-on ]; then
 		exit 0
 	fi
@@ -48,6 +56,12 @@ start | restart)
 	rc=$?
 	grep -v '^kiln-boards-wake:' "$LOG"
 	[ "$rc" -eq 0 ] || echo "kiln-boards-wake: exit $rc, see $LOG"
+	# A board that was written by something else since, or doesn't answer: its
+	# record is wrong, so it is updated and woken again
+	if ! creator5-mcu verify "$STATE"; then
+		creator5-mcu boot
+		kiln-boards-wake -v --state "$STATE" > "$LOG" 2>&1
+	fi
 	if grep -qx 'firmware=flashforge' "$STATE/eboard" 2>/dev/null &&
 			[ -f "$STOCK_PROBE" ]; then
 		mkdir -p "${PROBE%/*}"

@@ -218,7 +218,8 @@ script-by-script reasons.
 | Shared (19) | `S02ad5x-logo`, `S04ad5x-memory`, `S05ad5x-watchdog`, `S06ad5x-early-hooks`, `S35ad5x-sound` (the buzzer, PC12 / PWM 13 on both), `S40ad5x-network`, `S41ad5x-eth`, `S42ad5x-wifi`, `S46ad5x-wifi-log`, `S51ad5x-clock`, `S61ad5x-web`, `S61klipper`, `S62moonraker`, `S63nginx`, `S64ad5x-camera`, `S65ad5x-screen`, `S66ad5x-fluidd-defaults`, `S69ad5x-plugin-boot`, `S70helixscreen` |
 | Creator 5-only (4) | `S05kiln-data`, `S05kiln-model`, `S59kiln-mainboard-reset`, `S60kiln-boards-wake` (from `buildroot/board/creator5/*/`, installed by `board/creator5/post-build.sh`) |
 
-`S60kiln-boards-wake` runs only when Klipper is on (`/data/ad5x/klipper.enable`, as
+`S60kiln-boards-wake` runs `creator5-mcu boot` (the boards' firmware, the counterpart of
+`ad5x-mcu`), then wakes the boards when Klipper is on (`/data/ad5x/klipper.enable`, as
 `S61klipper`). It also writes `/run/kiln/klipper/probe.cfg`, which includes `probe-kiln.cfg`
 when the toolhead board answered with Kiln's frequency counter at this start, `probe-stock.cfg`
 when it answered with the stock firmware's probe commands, and `z-no-probe.cfg` otherwise.
@@ -304,7 +305,8 @@ The config and modules are **per printer**; the install step is shared. Details:
   image. Plugins and sounds are in the Creator 5 image too.
 - The AD5X image gets no per-printer step; `tools/test_klipper_mk.py` checks that `klipper.mk`
   expands to the same install text for it.
-- Kiln's Klipper stays off on the Creator 5: nothing writes `/data/ad5x/klipper.enable`.
+- Kiln's Klipper stays off on the Creator 5 until `creator5-mcu boot` finds all four boards on
+  Kiln's firmware and creates `/data/ad5x/klipper.enable`.
 - `creator5_toolchange` is off (`enable: False`) and a dry run (`dry_run: True`) by default.
 
 ## MCU firmware

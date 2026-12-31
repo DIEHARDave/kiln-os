@@ -79,6 +79,7 @@ test_creator5_motor.py      creator5
 test_creator5_motor_cut.py  creator5
 test_creator5_ripple_calibrate.py creator5
 test_creator5_stock_probe.py creator5
+test_creator5_mcu.py        creator5
 test_creator5_toolchange.py creator5
 test_creator5_homing_z.py   creator5
 test_creator5_carriage.py   creator5

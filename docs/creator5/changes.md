@@ -4,6 +4,12 @@ Experimental: there is no official Kiln OS release for the Creator 5 yet, and
 no files to download. This is jolting's work (PR #125). Changes up to
 v1.3.1-rc8 are in `CHANGELOG.md`.
 
+## Unreleased
+
+- **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again; that part hasn't been tried yet. The update was tried on one Creator 5 Pro that ran older Kiln firmware, not yet right after an install from Flashforge's system.
+
+- **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
+
 ## In v1.3.1-rc9's source
 
 - **an easier first setup, all in one run.** Where the alignment bowl and the tool change are switched on, the setup's calibration measures all four nozzles on the bowl instead of asking for the paper test, corrects the motors' ripple (can be skipped), then does the bed mesh and the input shaper. Elsewhere it does the mesh and the shaper and names the Z offset page for the nozzles. The Calibration page shows each of them as done, with its date, and Guided calibration there runs the same way. At the end it suggests pressure advance tuning for each kind of filament, and the result says where to enter it in OrcaSlicer.

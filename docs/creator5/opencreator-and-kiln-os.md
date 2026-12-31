@@ -76,15 +76,13 @@ them we haven't: until we do, OpenCreator's work is what they rest on.
 | Other boards | Kalico on the toolhead, heater and level boards (OC `docs/Creator5_Updates.md`) | Mainline Klipper for the toolhead, heater and level boards, built but not flashed ([board-firmware.md](board-firmware.md)) |
 | Source tree | A Kalico fork for the firmware and Klipper; the OpenCreator repository for the rest | One tree for the AD5X and the Creator 5: shared code plus per-printer folders (`buildroot/patches/{shared,ad5x,creator5}/`, `klipper/creator5/`, `docs/creator5/`) |
 | Install | Update packages in Flashforge's USB update format, one per model, with all four boards' firmware; installed by OpenCreator's installer or from USB as a stock update (OC `docs/Creator5_Updates.md`, `scripts/build_c5_update.py`) | A design, not installable yet: stock kept in slot A, Kiln OS in slot B, try-once starts, an installer that runs on stock ([install.md](install.md)). Today Kiln OS runs only from a USB stick for bring-up ([bring-up.md](bring-up.md)) |
-| Prints today | Yes | No: Kiln's Klipper stays off on the Creator 5, and the main board's motors don't move under Kiln OS yet ([klipper.md](klipper.md)) |
+| Prints today | Yes | On one Creator 5 Pro, with all four tools. There is no official release yet ([changes.md](changes.md)) |
 
 ## Where OpenCreator is the better fit
 
-- **You want to print with an open firmware now.** OpenCreator runs the whole printer: motors,
-  tool changes, probing, heaters. Kiln OS on the Creator 5 is in bring-up and can't print.
-- **You want open firmware on the main board today.** OpenCreator replaces all four boards'
-  firmware now. Kiln OS keeps Flashforge's main board firmware until its own motor control is
-  done, which its plan puts at several months of work ([mainboard-firmware.md](mainboard-firmware.md) §7).
+- **You want to print with an open firmware now.** OpenCreator runs the whole printer and has
+  been used by more people. Kiln OS prints on one Creator 5 Pro so far and has no official
+  release for the Creator 5.
 - **You want its features.** Among them: Anycubic ACE support with fallback and multiplexing
   (OC `docs/Creator5_ACE_Fallback.md`, `docs/Creator5_ACE_Multiplex.md`), power-loss recovery
   (OC `klippy/extras/power_loss_recovery.py`), skipped-step detection (OC

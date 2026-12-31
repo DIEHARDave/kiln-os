@@ -25,11 +25,10 @@ Not done yet for a Creator 5 with Kiln OS installed:
   eboard) are skipped on the Creator 5 by `lib/printer.sh`
   (`docs/creator5/start-scripts.md`). The bring-up stick still stubs a few for older
   images (`kernel-ingenic66/creator5/kiln-pre-init.sh`);
-- Kiln's Klipper is off until the owner turns it on (`klipper.enable`): the config in
+- Kiln's Klipper is off until the four boards run Kiln's firmware, which `creator5-mcu`
+  writes at start-up (`klipper.enable`; `docs/creator5/board-firmware.md`): the config in
   `klipper/creator5/` (`docs/creator5/klipper.md`) is installed read-only in
-  `/usr/share/kiln/klipper/creator5/` with its modules in Klipper's `extras`, but the
-  main board runs the stock firmware, so no heater is configured on it and no motor
-  moves until Kiln's own firmware (`docs/creator5/mainboard-firmware.md`);
+  `/usr/share/kiln/klipper/creator5/` with its modules in Klipper's `extras`;
 - the device tree's MCU and RS-485 ports are on only in the `MCU=1` kernel build
   (`kernel-ingenic66/creator5-mcu.dtsi`);
 - installing: the Creator 5 starts Kiln's kernel from its stock one with chainload, from a

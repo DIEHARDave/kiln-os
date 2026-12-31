@@ -651,10 +651,13 @@ criteria above with the user present, on the bench supply.
 
 `tools/flash_gd32.py`, installed on the Creator 5 image only as `/usr/bin/kiln-flash-gd32`
 (`board/creator5/post-build.sh`). It talks to the GD32's ROM boot loader on USART0, which the
-X2600 reaches as `/dev/ttyS2`. By hand only; nothing in the image runs it.
+X2600 reaches as `/dev/ttyS2`. At start-up `creator5-mcu` runs its `--write` when the main board
+has another version than the image ([board-firmware.md](board-firmware.md), "The automatic
+update"); everything else is by hand.
 
 **State: tested against a fake boot loader (`tools/test_flash_gd32.py`); `--identify` run once
-on the 5 Pro (2026-12-08, below); `--read`, `--verify` and `--write` not yet run on the board.** The tool is provided as is; running it on a printer is at your own risk. This
+on the 5 Pro (2026-12-08, below); `--write`, which reads back and compares, several times since,
+last on 2026-12-30.** The tool is provided as is; running it on a printer is at your own risk. This
 section describes what it does, not a promise about what it can't do to a particular board.
 
 | Mode | What it does | Writes to the chip |
@@ -676,7 +679,8 @@ Every mode, in this order:
    For `--identify` and `--write`, still before BOOT0 is touched: the six option byte registers
    read from the running application with Klipper's identify handshake and `debug_read`
    (32 bit, only those addresses; stock's firmware and mainline both have it). `--write` stops
-   here (exit 3) if the application doesn't answer or its values fail a rule below.
+   here if its values fail a rule below or can't be read (exit 3), or if no application answers
+   at all (exit 5).
 3. BOOT0 (GPIO 50) high, NRST (GPIO 49) low for 200 ms, then high; 300 ms later 0x7F at 8E1
    (230400 baud unless `--baud`; see "Speed" below). Three tries.
 4. Get, Get Version, Get ID, `OBSTAT0_EFT` through the boot loader; then the mode.
@@ -788,6 +792,7 @@ full read in about 2 minutes. Read Memory's data carries no checksum, so a read 
 trusted only after a `--verify` against a known file.
 
 Exit status: 0 done, 1 failed, 2 usage or not a Creator 5, 3 refused, 4 lock or port held,
+5 `--write` refused only because no application answers (the case `--no-app-check` is for),
 128 + the signal when interrupted.
 
 What the tests check (`tools/test_flash_gd32.py`, a fake boot loader on a pty that answers only

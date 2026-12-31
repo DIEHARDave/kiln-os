@@ -136,9 +136,9 @@ binds over os-release after this script) counts as the Creator 5.
 
 `klipper.mk` (its per-device step, as for every printer but the AD5X) also installs the other
 `klipper/creator5/*.cfg` read-only in `/usr/share/kiln/klipper/creator5/`, where `printer.cfg`
-and `kiln-model`'s enclosure include (`creator5-pro.cfg`) find them. Kiln's Klipper stays off on the Creator 5: it starts only with
-`/data/ad5x/klipper.enable`, which on the AD5X `ad5x-mcu` writes (`S60ad5x-eboard`, AD5X-only)
-and nothing writes on the Creator 5. Stock's files on `userdata` (`/data/config`) and
+and `kiln-model`'s enclosure include (`creator5-pro.cfg`) find them. Kiln's Klipper starts only with
+`/data/ad5x/klipper.enable`, which `ad5x-mcu` writes on the AD5X (`S60ad5x-eboard`, AD5X-only)
+and `creator5-mcu` on the Creator 5 (`S60kiln-boards-wake`), once the boards run Kiln's firmware. Stock's files on `userdata` (`/data/config`) and
 `usershare` are only read.
 
 Still open for an installed Creator 5:

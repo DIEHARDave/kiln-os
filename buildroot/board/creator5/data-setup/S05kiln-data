@@ -14,8 +14,8 @@
 #   block, once. The first-boot files themselves (/usr/share/kiln/defaults/
 #   creator5: printer.cfg, unit.cfg; the image's moonraker.conf) are
 #   S05ad5x-data's, as on every printer.
-# Stock's files (userdata, usershare) are only read. Klipper stays off all
-# the same (S61klipper: no klipper.enable, which nothing here writes).
+# Stock's files (userdata, usershare) are only read. Klipper stays off until
+# creator5-mcu creates klipper.enable (S60kiln-boards-wake).
 
 umask 022
 

@@ -15,9 +15,10 @@ that prints. The Creator 5 image is ready to run it once the owner turns Kiln's 
   ([below](#the-probe-and-the-toolhead-firmware));
 - the boards' waker ([below](#how-kiln-wakes-them-kiln-boards-wake)).
 
-Kiln's Klipper stays off on a Creator 5 all the same: nothing writes
-`/data/ad5x/klipper.enable`, and the image has no `/usr/lib/kiln/device/klipper-on` marker
-(the Neptune 4 Max's); the owner creates `klipper.enable`. The AD5X's image gets none of this.
+Kiln's Klipper stays off until all four boards run Kiln's firmware: `creator5-mcu boot` writes it
+to them and then creates `/data/ad5x/klipper.enable` ([board-firmware.md](board-firmware.md), "The automatic update").
+The image has no `/usr/lib/kiln/device/klipper-on` marker (the Neptune 4 Max's). The AD5X's image
+gets none of this.
 
 Clean-room note: pins and values come from the stock configuration of the tested unit
 ([stock-klipper.md](stock-klipper.md)), command names and parameters from the main board

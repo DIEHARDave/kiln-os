@@ -92,4 +92,6 @@ Order:
    ([board-firmware.md](board-firmware.md) section 6); its sensor turned out to be the tool
    alignment bowl's, not a bed probe ([hardware.md](hardware.md) section 10).
 
-Until step 4 is done, a Creator 5 can't print under Kiln OS.
+Steps 4 and 5 are done on one Creator 5 Pro, which prints with all four tools under Kiln OS. The
+boards get Kiln's firmware by themselves ([board-firmware.md](board-firmware.md), "The automatic
+update"). There is no official release for the Creator 5 yet.

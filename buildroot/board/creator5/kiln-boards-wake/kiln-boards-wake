@@ -36,6 +36,12 @@ One line per board on stdout: NAME PORT STATUS [details], STATUS one of
   silent    no banner, no answer to identify (no power, or another firmware)
   busy      another program holds the port (Klipper)
   error     the port can't be opened or set up
+  unfinished  a write to this board was begun and not finished (the mark
+            NAME.writing in /data/ad5x/mcu, kiln-boards-flash): its port
+            isn't even opened. Half a program must not start, least of
+            all on the heater board; the board stays in its boot stage
+            until a whole one is written (creator5-mcu, at the next
+            power-on)
 
 --state DIR: one file per board asked for, DIR/NAME, with lines
 "status=STATUS", and after an answer to identify "version=" (the
@@ -74,6 +80,9 @@ ACKS = {"eheaterboard": 0x06, "eboard": 0x06, "levelboard": 0x01}
 KLIPPY = "/usr/lib/klipper/klippy"
 BOOT_BAUD = termios.B115200
 BANNER = b"Ready"
+# kiln-boards-flash's marks, NAME.writing (KILN_BOARDS_MARKS; empty: none
+# looked at, only for kiln-boards-flash itself after a whole write)
+MARKS = os.environ.get("KILN_BOARDS_MARKS", "/data/ad5x/mcu")
 LISTEN = 24.0    # the banner comes less often than every 5 s; a published
                  # waker found 24 s enough
 QUIET = 0.05     # a banner or an ack is over when the line is quiet this long
@@ -365,6 +374,21 @@ def pick(args, ap):
     return [(n, port or BOARDS[n][0]) for n in chosen]
 
 
+def unfinished(name, marks=None):
+    """A write to this board was begun and not finished. A mark that can't
+    be looked at counts as one"""
+    marks = MARKS if marks is None else marks
+    if not marks:
+        return False
+    try:
+        os.lstat(os.path.join(marks, name + ".writing"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
 def write_state(boards, state):
     """DIR/NAME per board (--state), each written whole"""
     os.makedirs(state, exist_ok=True)
@@ -407,8 +431,14 @@ def main(argv=None):
             print("kiln-boards-wake: " + m, file=sys.stderr, flush=True)
 
     boards = [Board(n, p, log) for n, p in pick(args, ap)]
-    handshake(boards, args.listen)
-    verify(boards, args.klippy, log)
+    for b in boards:
+        if unfinished(b.name):
+            b.status, b.phase = "unfinished", "done"
+            b.detail = "a write was cut off: not started"
+    wake = [b for b in boards if b.status is None]
+    if wake:
+        handshake(wake, args.listen)
+        verify(wake, args.klippy, log)
     if args.state:
         try:
             write_state(boards, args.state)

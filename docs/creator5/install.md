@@ -165,10 +165,11 @@ After the flag, the next start is Kiln OS from slot B. From then on Kiln OS itse
 
 Kept off on the Creator 5 in phase 1, as they are now (gated by `lib/printer.sh`): the writers of
 slot A (`S99ad5x-install-recovery`, `S99ad5x-update-recovery`), of `usershare`
-(`S99ad5x-stock-copy`), of the first MiB (none runs without Kiln's boot loader), and the board
-flashing (`S60ad5x-eboard`). The MCUs keep stock's firmware, and Klipper stays off until
-`/data/ad5x/klipper.enable` exists ([bring-up.md](bring-up.md): no heaters on the stock main-board
-firmware).
+(`S99ad5x-stock-copy`), of the first MiB (none runs without Kiln's boot loader), and the AD5X's
+board flashing (`S60ad5x-eboard`). The Creator 5's own, `creator5-mcu boot`
+(`S60kiln-boards-wake`), writes Kiln's firmware to the four boards at the first start and after
+the power-off it asks for, then turns Klipper on (`/data/ad5x/klipper.enable`);
+`/data/ad5x/mcu.disable` prevents it ([board-firmware.md](board-firmware.md), "The automatic update").
 
 ### Stock running from slot B
 
