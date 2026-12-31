@@ -679,7 +679,8 @@ Every mode, in this order:
    For `--identify` and `--write`, still before BOOT0 is touched: the six option byte registers
    read from the running application with Klipper's identify handshake and `debug_read`
    (32 bit, only those addresses; stock's firmware and mainline both have it). `--write` stops
-   here (exit 3) if the application doesn't answer or its values fail a rule below.
+   here if its values fail a rule below or can't be read (exit 3), or if no application answers
+   at all (exit 5).
 3. BOOT0 (GPIO 50) high, NRST (GPIO 49) low for 200 ms, then high; 300 ms later 0x7F at 8E1
    (230400 baud unless `--baud`; see "Speed" below). Three tries.
 4. Get, Get Version, Get ID, `OBSTAT0_EFT` through the boot loader; then the mode.
@@ -791,6 +792,7 @@ full read in about 2 minutes. Read Memory's data carries no checksum, so a read 
 trusted only after a `--verify` against a known file.
 
 Exit status: 0 done, 1 failed, 2 usage or not a Creator 5, 3 refused, 4 lock or port held,
+5 `--write` refused only because no application answers (the case `--no-app-check` is for),
 128 + the signal when interrupted.
 
 What the tests check (`tools/test_flash_gd32.py`, a fake boot loader on a pty that answers only

@@ -469,7 +469,17 @@ wakes the boards and before Klipper.
    - It runs Flashforge's firmware (right after an install): the screen asks to switch the
      printer off and on, and the next start writes it. After three times in a row the screen says
      that the update failed instead.
-3. Once every board has this image's firmware, Klipper is turned on (`klipper.enable`, once).
+   - **A write that was cut off:** `kiln-boards-flash` makes the mark
+     `/data/ad5x/mcu/<board>.writing` before the first frame and removes it once the board answers
+     with the new firmware. While the mark is there `kiln-boards-wake` doesn't start that board,
+     whoever asks (start-up, Klipper's restart, by hand): half a program must not run, least of
+     all on the heater board. The board waits in its boot stage and is written after the next
+     power-on.
+3. Before the first write this start is marked good (`S99ad5x-booted early`). Until then the boot
+   flag names the other slot, and after a power cut there Flashforge's system or the recovery OS
+   would start instead of the Kiln OS that finishes the write. The cost: if this start hangs
+   later on, the next one doesn't fall back to the other slot.
+4. Once every board has this image's firmware, Klipper is turned on (`klipper.enable`, once).
 
 **The way back is armed first.** Before the first write it creates `Update` in the newest folder
 of Flashforge's `PROGRAM/control/` on `usershare`. Kiln OS never runs it. Flashforge's

@@ -17,6 +17,9 @@
 #     that doesn't bring it (Flashforge's own firmware, right after an
 #     install) the screen asks to switch the printer off and on, and the next
 #     start writes it.
+# A small board whose write was cut off (the mark $ST/NAME.writing, from
+# kiln-boards-flash) isn't started by anything, kiln-boards-wake sees to
+# that: it waits for the write after the next power-on.
 # When every record says VERSION, no board is asked for anything here but the
 # main board: a normal start costs under a second.
 #
@@ -62,6 +65,7 @@ main_version() {	# what the main board answers identify with; empty: nothing
 }
 record() { cat "$ST/$1" 2>/dev/null; }
 forget() { rm -f "${ST:?}/${1:?}"; }	# BOARD: its record
+half() { [ -e "$ST/$1.writing" ]; }	# BOARD: a write was cut off (kiln-boards-flash's mark)
 port_of() {
 	case "$1" in
 	eheaterboard) echo "$AD5X_DEV/ttyS4 230400" ;;
@@ -130,6 +134,13 @@ armed=
 arm() {	# before the first write
 	[ -z "$armed" ] || return 0
 	bundle_ok || return 1
+	# This start counts as good now. Until then the boot flag names the
+	# other slot (S01ad5x-tryboot): with the power cut during a write,
+	# Flashforge's system or the recovery OS would start next, not the
+	# Kiln OS that finishes it. The same for the screens that ask to
+	# switch off and on. The cost: when this start hangs later on, the
+	# next one doesn't fall back to the other slot
+	"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" early
 	arm_stock	# what failed is in the log; the boards are updated all the same, as on the AD5X
 	armed=1
 	show mcu-updating
@@ -139,10 +150,11 @@ flash_main() {	# ANSWERED: what it answered before (empty: nothing)
 	say "main board: writing $MAIN_WANT"
 	kiln-flash-gd32 --write "$FW/mainboard-stageb.bin" > "$ST/main.log" 2>&1
 	rc=$?
-	if [ $rc = 3 ] && [ -z "$1" ]; then
-		# Refused because nothing answered that could be asked for the
-		# chip's settings: a write that was cut off leaves the board like
-		# that. The boot loader's own answer is still checked.
+	if [ $rc = 5 ] && [ -z "$1" ]; then
+		# Only because nothing answers that could be asked for the chip's
+		# settings: a write that was cut off leaves the board like that.
+		# Any other refusal (exit 3: write protection, boot addresses)
+		# stands. The boot loader's own answer is still checked.
 		say "main board: no firmware answers, going by the boot loader alone"
 		kiln-flash-gd32 --no-app-check --write "$FW/mainboard-stageb.bin" >> "$ST/main.log" 2>&1
 		rc=$?
@@ -167,7 +179,7 @@ flash_small() {	# BOARD: its boot stage waits. kiln-boards-flash checks the vers
 	forget "$1"	# first: a write that is cut off is done again
 	sync
 	say "$1: writing $WANT"
-	kiln-boards-flash kiln --bundle "$FW" "$1" > "$ST/$1.log" 2>&1 ||
+	KILN_BOARDS_MARKS=$ST kiln-boards-flash kiln --bundle "$FW" "$1" > "$ST/$1.log" 2>&1 ||
 		{ say "$1: not written ($ST/$1.log)"; return 1; }
 	echo "$WANT" > "$ST/$1"
 	say "$1: $WANT"
@@ -179,7 +191,7 @@ waiting() {	# BOARD...: those whose boot stage waits (listens only)
 }
 
 running_version() {	# BOARD: started if it waits; the version it answers with
-	kiln-boards-wake --board "$1" --listen 1 --state "$KILN_RUN/mcu-check" > /dev/null 2>&1
+	KILN_BOARDS_MARKS=$ST kiln-boards-wake --board "$1" --listen 1 --state "$KILN_RUN/mcu-check" > /dev/null 2>&1
 	sed -n 's/^version=//p' "$KILN_RUN/mcu-check/$1" 2>/dev/null
 }
 
@@ -199,13 +211,22 @@ boot() {
 		{ arm && flash_main "$mv"; } || failed="$failed mainboard"
 	fi
 	todo=
-	for b in $SMALL; do [ "$(record "$b")" = "$WANT" ] || todo="$todo $b"; done
+	for b in $SMALL; do
+		[ "$(record "$b")" = "$WANT" ] && ! half "$b" || todo="$todo $b"
+	done
 	if [ -n "$todo" ]; then
 		# shellcheck disable=SC2086
 		wait=$(waiting $todo)
 		for b in $todo; do
 			if echo "$wait" | grep -qx "$b"; then
 				{ arm && flash_small "$b"; } || failed="$failed $b"
+				continue
+			fi
+			if half "$b"; then
+				# Half a program: never started, not even to ask it
+				say "$b: an earlier write was cut off"
+				arm || { failed="$failed $b"; continue; }
+				power="$power $b"
 				continue
 			fi
 			v=$(running_version "$b")
@@ -235,9 +256,6 @@ boot() {
 	fi
 	# Klipper can't connect to every board: printer-health accepts that
 	# while $AD5X_RUN/mcu-state says why
-	# Both screens ask to switch off and on. This start counts as good now, or
-	# doing so before start-up ends would count as a failed one
-	"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" early
 	n=$(($(cat "$ST/power-asks" 2>/dev/null || echo 0) + 1))
 	if [ -z "$failed" ] && [ "$n" -le "$ASKS" ]; then
 		echo "$n" > "$ST/power-asks"
@@ -266,6 +284,9 @@ verify() {	# DIR
 		if [ "$v" != "$WANT" ] && [ -f "$ST/$b" ]; then
 			say "$b runs '${v:-nothing}', its record said $WANT"
 			forget "$b"; rc=1
+			# It took the start and then said nothing: broken, so it
+			# isn't started again before it is written
+			! grep -qx status=no-app "$1/$b" || date '+%F %T no-app' > "$ST/$b.writing"
 		fi
 	done
 	return $rc
@@ -274,7 +295,10 @@ verify() {	# DIR
 status() {
 	echo "want=${WANT:-?}"
 	echo "mainboard_want=${MAIN_WANT:-?}"
-	for b in $SMALL; do echo "${b}_written=$(record "$b")"; done
+	for b in $SMALL; do
+		echo "${b}_written=$(record "$b")"
+		! half "$b" || echo "${b}_unfinished=1"
+	done
 	if klippy_running; then
 		echo "running=(in use by Klipper)"
 	else

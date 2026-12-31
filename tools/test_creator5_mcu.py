@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """creator5-mcu (the Creator 5's automatic board update) on simulated boards.
 
-Stand-ins for the flashers, the waker and the version question keep the four
-boards' state in one file: what each holds (stock, an older Kiln build, this
-one, a half-written image) and whether its boot stage waits. A power cut at
-any of their steps ends the script there; then the printer is switched on again
-and the script has to finish the job. No port is touched.
+Stand-ins for the serial flashers, the waker and the version question keep the
+four boards' state in one file: what each holds (stock, an older Kiln build,
+this one, a half-written image) and whether its boot stage waits.
+kiln-boards-flash is the real one, on a stand-in for ad5x-flash-iap. A power
+cut at any step ends everything there; then the printer is switched on again,
+the boards are woken as S60kiln-boards-wake does, and the script has to finish
+the job. Never may half a program be started, nor a write begin before the
+start is marked good. No port is touched.
 """
 import json
 import os
@@ -18,13 +21,17 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(REPO, "buildroot/board/creator5/boards-update/creator5-mcu")
+FLASHER = os.path.join(REPO, "buildroot/board/creator5/boards-flash/kiln-boards-flash")
+WAKER = os.path.join(REPO, "buildroot/board/creator5/kiln-boards-wake/kiln-boards-wake")
 WANT, MAIN = "v1-822-gaaa", "v1-823-gbbb"
 SMALL = ("eheaterboard", "eboard", "levelboard")
 PORTS = {"/dev/ttyS4": "eheaterboard", "/dev/ttyS5": "eboard", "/dev/ttyS7": "levelboard"}
 
 FAKE = r'''#!%(py)s
-import json, os, signal, sys
+import fcntl, json, os, signal, sys
 S = %(state)r
+# kiln-boards-flash detect asks the boards all at once
+L = open(S + ".lock", "w"); fcntl.flock(L, fcntl.LOCK_EX)
 st = json.load(open(S))
 me, a = os.path.basename(sys.argv[0]), sys.argv[1:]
 def save(): json.dump(st, open(S, "w"))
@@ -34,9 +41,11 @@ def step(what):
     st["log"].append(what)
     save()
     if st["cut"] == st["steps"]:
-        os.kill(st["pid"], signal.SIGKILL)
+        os.killpg(st["pid"], signal.SIGKILL)
         sys.exit(9)
 def board(n): return st["boards"][n]
+def begin(n):
+    if not st["flag"]: st["wrong"].append("written before the start was marked good: " + n)
 def answers(b): return b["fw"] if b["runs"] and b["fw"] != "half" else ""
 if me == "kiln-mcu-version":
     step("ask main")
@@ -44,30 +53,44 @@ if me == "kiln-mcu-version":
 elif me == "kiln-flash-gd32":
     b = board("main")
     if st.get("main_dead"): print("no boot loader"); sys.exit(1)
-    if not answers(b) and "--no-app-check" not in a: sys.exit(3)
+    if "protected" in st:
+        # write protection: only the application can tell
+        sys.exit(3)
+    if not answers(b) and "--no-app-check" not in a: sys.exit(5)
+    begin("main")
     step("main erase"); b["fw"], b["runs"] = "half", False; save()
     step("main write"); b["fw"], b["runs"] = %(main)r, True; save()
-elif me == "kiln-boards-flash" and a[0] == "detect":
-    step("detect")
-    for n in a[1:]:
-        b = board(n)
-        print("kiln-boards-flash: %%s /dev/x %%s (x)" %% (n, "boot-stage" if b["waits"] else "quiet"))
-elif me == "kiln-boards-flash":
-    assert a[:2] == ["kiln", "--bundle"], a
-    n = a[3]; b = board(n)
-    if not b["waits"]: sys.exit(1)
+elif me == "ad5x-flash-iap":
+    n = a[a.index("--board") + 1]; b = board(n)
+    assert a[:2] == ["--printer", "creator5"], a
+    if "--check-image" in a: sys.exit(0)
+    if "--detect" in a:
+        step("detect " + n)
+        print("%%s /dev/x %%s (x)" %% (n, "boot-stage" if b["waits"] else "quiet"))
+        sys.exit(0 if b["waits"] else 2)
+    assert "--write" in a, a
+    if not b["waits"]: sys.exit(2)
     if n in st.get("bad", ()): sys.exit(1)
+    begin(n)
     step(n + " first block"); b["fw"] = "half"; save()
     step(n + " written"); b["fw"] = %(want)r; save()
     step(n + " started"); b["waits"], b["runs"] = False, True; save()
 elif me == "kiln-boards-wake":
-    n = a[a.index("--board") + 1]; d = a[a.index("--state") + 1]
-    b = board(n)
-    step("wake " + n)
-    if b["waits"]: b["waits"] = False; b["runs"] = b["fw"] != "half"
-    save()
+    d = a[a.index("--state") + 1]
     os.makedirs(d, exist_ok=True)
-    open(os.path.join(d, n), "w").write("version=%%s\n" %% answers(b))
+    marks = os.environ.get("KILN_BOARDS_MARKS", %(marks)r)
+    for n in [a[a.index("--board") + 1]] if "--board" in a else [x for x in st["boards"] if x != "main"]:
+        b = board(n)
+        step("wake " + n)
+        if marks and os.path.lexists(os.path.join(marks, n + ".writing")):   # as the real one's unfinished()
+            status = "unfinished"
+        else:
+            if b["waits"]:
+                if b["fw"] == "half": st["wrong"].append("half a program started: " + n)
+                b["waits"] = False; b["runs"] = b["fw"] != "half"
+            status = "running" if answers(b) else "no-app"
+        save()
+        open(os.path.join(d, n), "w").write("status=%%s\n" %% status + ("version=%%s\n" %% answers(b) if status == "running" else ""))
 elif me == "python3":
     n = {"ttyS4": "eheaterboard", "ttyS5": "eboard", "ttyS7": "levelboard"}[os.path.basename(a[2])]
     assert a[3] == ("460800" if n == "eboard" else "230400"), a
@@ -78,7 +101,7 @@ elif me == "python3":
     if b["runs"] and b["fw"].startswith("v"): b["runs"], b["waits"] = False, True
     save()
 elif me == "ps": print("  1 root init" + ("\n 9 klippy/klippy.py" if st.get("klippy") else ""))
-elif me == "early": step("early")
+elif me == "early": step("early"); st["flag"] = True; save()
 elif me == "sync": pass   # the real one waits for the whole PC's disk
 '''
 
@@ -90,25 +113,27 @@ class Printer:
         for p in ("bin", "data/ad5x", "run", "fw", "lib", "us/PROGRAM/control/1.2.9", "us/PROGRAM/control/1.2.10"):
             os.makedirs(j(p))
         self.state = j("state.json")
-        src = FAKE % dict(py=sys.executable, state=self.state, want=WANT, main=MAIN)
-        for n in ("kiln-mcu-version", "kiln-flash-gd32", "kiln-boards-flash",
+        src = FAKE % dict(py=sys.executable, state=self.state, want=WANT, main=MAIN, marks=j("data/ad5x/mcu"))
+        os.symlink(FLASHER, j("bin/kiln-boards-flash"))
+        for n in ("kiln-mcu-version", "kiln-flash-gd32", "ad5x-flash-iap",
                   "kiln-boards-wake", "python3", "ps", "early", "sync"):
             with open(j("bin", n), "w") as f:
                 f.write(src)
             os.chmod(j("bin", n), 0o755)
         with open(j("lib/printer.sh"), "w") as f:
             f.write("kiln_creator5() { true; }\n")
-        for n, t in (("VERSION", WANT), ("MAINBOARD_VERSION", MAIN), ("mainboard-stageb.bin", "x")):
+        for n, t in (("VERSION", WANT), ("MAINBOARD_VERSION", MAIN), ("mainboard-stageb.bin", "x"),
+                     ("heaterboard.hex", "h"), ("eboard.hex", "e"), ("levelboard.hex", "l")):
             with open(j("fw", n), "w") as f:
                 f.write(t + "\n")
-        subprocess.run("sha256sum mainboard-stageb.bin > SHA256SUMS", shell=True, cwd=j("fw"), check=True)
+        subprocess.run("sha256sum mainboard-stageb.bin *.hex > SHA256SUMS", shell=True, cwd=j("fw"), check=True)
         c = j("us/PROGRAM/control/1.2.10")
         for n in ("run.sh", "IAPCommand", "ISPCommand", "heaterBoard.hex", "eBoard.hex", "levelBoard.hex", "mainBoardGD.hex"):
             with open(os.path.join(c, n), "w") as f:
                 f.write(n)
         subprocess.run("md5sum ./* > /tmp/l.$$ && mv /tmp/l.$$ md5sum.list", shell=True, cwd=c, check=True)
         self.armed = os.path.join(c, "Update")
-        self.st = dict(steps=0, cut=0, pid=0, log=[], boards={
+        self.st = dict(steps=0, cut=0, pid=0, log=[], wrong=[], flag=False, boards={
             n: dict(fw=fw if isinstance(fw, str) else fw[n], runs=power == "warm", waits=False)
             for n in ("main",) + SMALL})
         if power == "cold":
@@ -124,6 +149,7 @@ class Printer:
             self.st = json.load(f)
 
     def power_on(self):
+        self.st["flag"] = False
         for n, b in self.st["boards"].items():
             b["waits"] = n != "main"
             b["runs"] = n == "main" and b["fw"] != "half"
@@ -135,15 +161,27 @@ class Printer:
         env = dict(os.environ, PATH=j("bin") + ":" + os.environ["PATH"], AD5X_DATA=j("data"),
                    AD5X_RUN=j("run/ad5x"), KILN_RUN=j("run/kiln"), KILN_BOARDS_FW=j("fw"),
                    AD5X_LIB=j("lib"), AD5X_BOOTED=j("bin/early"), AD5X_USERSHARE=j("us"),
-                   AD5X_DEV="/nowhere", AD5X_SYS="/nowhere")
+                   AD5X_DEV="/nowhere", AD5X_SYS="/nowhere", KILN_MB_LOCK=j("mb.lock"))
         # its pid first, so that a stand-in can end it
         p = subprocess.Popen(["sh", "-c", 'read x; exec sh "$0" "$@"', SCRIPT, *(args or ("boot",))], env=env,
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             start_new_session=True)
         self.st["pid"] = p.pid
         self.save()
         self.out = p.communicate("go\n")[0]
         self.load()
         return p.returncode
+
+    def start(self, cut=0):
+        """S60kiln-boards-wake's part of a start: the update, then every board
+        woken, whatever came of it"""
+        rc = self.run(cut=cut)
+        if not cut or self.st["steps"] < cut:
+            self.st["cut"] = 0
+            self.save()
+            subprocess.run([os.path.join(self.d, "bin/kiln-boards-wake"), "--state", os.path.join(self.d, "woken")], check=True)
+            self.load()
+        return rc
 
     def ok(self):
         b = self.st["boards"]
@@ -170,6 +208,8 @@ class Test(unittest.TestCase):
         self.assertTrue(p.ok(), p.st)
         self.assertIsNotNone(p.file("data/ad5x/klipper.enable"))
         self.assertIsNone(p.file("run/ad5x/mcu-state"))
+        self.assertEqual(p.st["wrong"], [])
+        self.assertEqual([n for n in SMALL if p.file("data/ad5x/mcu/%s.writing" % n) is not None], [])
 
     def test_install_from_stock(self):
         """Kiln's first start: Flashforge's system ran before, so the small
@@ -199,7 +239,7 @@ class Test(unittest.TestCase):
         p = self.printer("v1-815-gold", "warm")
         self.assertEqual(p.run(), 0, p.out)
         self.finished(p)
-        self.assertNotIn("early", p.st["log"])
+        self.assertEqual(p.st["log"].count("early"), 1)
 
     def test_only_what_differs(self):
         p = self.printer({"main": MAIN, "eheaterboard": WANT, "eboard": "v1-815-gold", "levelboard": WANT}, "warm")
@@ -215,16 +255,17 @@ class Test(unittest.TestCase):
             while True:
                 cut += 1
                 p = self.printer(fw, power)
-                p.run(cut=cut)
+                p.start(cut)
                 if p.st["steps"] < cut:
                     break
                 if any(x.startswith("main erase") or "first block" in x for x in p.st["log"]):
                     self.assertTrue(os.path.exists(p.armed), (fw, power, cut))
                 for _ in range(3):
                     p.power_on()
-                    if p.run() == 0:
+                    if p.start() == 0:
                         break
                 with self.subTest(fw=fw, power=power, cut=cut):
+                    self.assertEqual(p.st["wrong"], [])
                     self.finished(p)
             self.assertGreater(cut, 6)
 
@@ -256,6 +297,52 @@ class Test(unittest.TestCase):
         p.st["main_dead"] = True
         self.assertEqual(p.run(), 1)
         self.assertEqual(p.file("run/ad5x/mcu-state"), "failed")
+
+    def test_main_board_protected(self):
+        """No answer to the first question, but the flasher reads the chip's
+        settings and refuses: that stands"""
+        p = self.printer("half")
+        p.st["protected"] = True
+        self.assertEqual(p.run(), 1)
+        self.assertNotIn("main erase", p.st["log"])
+        self.assertIn("not written (exit 3", p.out)
+
+    def test_failed_write_stays_off(self):
+        """An update (Klipper on already) whose heater board write stops half
+        way without a power cut: this start doesn't wake that board"""
+        p = self.printer({"main": MAIN, **{n: WANT for n in SMALL}})
+        p.run()
+        for n in SMALL:
+            p.st["boards"][n]["fw"] = "v1-815-gold"
+            os.remove(os.path.join(p.d, "data/ad5x/mcu", n))
+        p.power_on()
+        with open(os.path.join(p.d, "bin/ad5x-flash-iap")) as f:
+            good = f.read()
+        with open(os.path.join(p.d, "bin/ad5x-flash-iap"), "w") as f:
+            f.write(good.replace('step(n + " written")', 'n == "eheaterboard" and sys.exit(1); step(n + " written")'))
+        self.assertEqual(p.start(), 1)
+        self.assertEqual(p.st["wrong"], [])
+        self.assertEqual(p.st["boards"]["eheaterboard"], dict(fw="half", runs=False, waits=True))
+        self.assertIn("eheaterboard_unfinished=1", (p.run("status"), p.out)[1])
+        with open(os.path.join(p.d, "bin/ad5x-flash-iap"), "w") as f:
+            f.write(good)
+        p.power_on()
+        self.assertEqual(p.start(), 0, p.out)
+        self.finished(p)
+
+    def test_waker_leaves_it(self):
+        """The real kiln-boards-wake: a marked board's port isn't opened"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        def wake(marks):
+            subprocess.run([sys.executable, WAKER, "--board", "heater", "--port", os.path.join(d, "no-port"), "--state", d],
+                           env=dict(os.environ, KILN_BOARDS_MARKS=marks), stdout=subprocess.DEVNULL)
+            with open(os.path.join(d, "eheaterboard")) as f:
+                return f.read().strip()
+        self.assertEqual(wake(d), "status=error")
+        open(os.path.join(d, "eheaterboard.writing"), "w").close()
+        self.assertEqual(wake(d), "status=unfinished")
+        self.assertEqual(wake(""), "status=error")
 
     def test_off(self):
         p = self.printer("stock")
@@ -318,6 +405,7 @@ class Test(unittest.TestCase):
                     with open(os.path.join(d, n), "w") as f:
                         f.write("status=%s\n" % status if n == "eboard" else "status=running\nversion=%s\n" % WANT)
                 self.assertEqual(p.run("verify", d), 1)
+                self.assertEqual(p.file("data/ad5x/mcu/eboard.writing") is not None, status == "no-app")
                 self.assertEqual(p.run(), 1)
                 self.assertEqual(p.file("run/ad5x/mcu-state"), "power-cycle")
                 p.power_on()
