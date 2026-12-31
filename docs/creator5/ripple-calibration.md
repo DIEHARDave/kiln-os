@@ -130,7 +130,11 @@ MOTOR_RIPPLE_CALIBRATE STEPPER=stepper_z CHIP="mpu9250 bed"   ; Z
 ```
 
 For each speed and harmonic it tries small changes, keeps one only if a check shows that harmonic
-clearly lower, and repeats over several passes (`PASSES=`). X and Y together took about 9 minutes
+clearly lower, and repeats over several passes (`PASSES=`). Where a change didn't help, the next
+pass tries a much smaller one. A spot that stays rough (500 nm or more) then gets the correction
+of the speeds next to it tried, and if that doesn't help either, the end names it: "still rough
+at 30 mm/s forward". On our printer one spot of Y had kept an outdated correction through six
+passes; its neighbors' took it from 3,291 to 99 nm (2026-12-31). X and Y together took about 9 minutes
 on our printer, Z about 6. The new terms are in use at once. Run `MOTOR_RIPPLE_MEASURE` again to
 see the difference.
 

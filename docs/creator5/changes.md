@@ -6,6 +6,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 ## Unreleased
 
+- **the motor ripple calibration no longer gets stuck on one spot.** At one speed and direction it could reject every try, keep an old correction, and still report "88 % less ripple". It now tries smaller changes, then the correction of the speeds next to it, and names a spot that is still rough.
+
 - **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again. Both ways were tried on one Creator 5 Pro.
 
 - **Return to Flashforge firmware** works as on the AD5X: Settings > System on the touch screen restarts into the recovery OS, which puts Flashforge's system back and prepares its board update. Then switch the printer off and on. Boot into recovery is there too. Tried on one Creator 5 Pro: Flashforge's system wrote its firmware back to all four boards. Don't switch the printer off while it does that.
