@@ -48,7 +48,11 @@ class World:
                  mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
                  stuck=False, homed="", xy=None, back_in=(), hands=None,
                  material=None, auto=False, checked=True, impossible=None):
-        self.log, self.answers, self.fail = [], answers or {}, fail
+        # fail: what fails, or (what, how often)
+        self.log, self.answers = [], answers or {}
+        self.fail, self.fails = fail if isinstance(fail, tuple) else (
+            fail, 10 ** 6)
+        self.moved, self.abort_requested = [], False
         self.done, self.cleared, self.went_on = None, '', False
         w = self
         heater = Obj(get_status=lambda e: {'temperature': temp,
@@ -85,7 +89,8 @@ class World:
             'creator5_tool_align': Obj(get_status=lambda e: {
                 'enabled': True, 'centers': dict(
                     XY, PROBE=list(center) + [-1.9], **(xy or {}))
-                if center else {}, 'heights': dict(heights or HEIGHTS)}),
+                if center else {}, 'heights': dict(heights or HEIGHTS)},
+                shift_heads=lambda dx, dy: w.moved.append((dx, dy))),
             'creator5_nozzle_floor': Obj(get_status=lambda e: {
                 'offsets': [[.05 * n, 0., z] for n, z in enumerate(
                     (3.05, 3.1, 3.2, None))],
@@ -152,7 +157,8 @@ class World:
             self.tc.trial_shift = script
         if script == "TOOL_DOCK_SHIFT SAVE=1":
             self.tc.trial_shift = None
-        if self.fail and self.fail in script:
+        if self.fail and self.fail in script and self.fails > 0:
+            self.fails -= 1
             raise CommandError("failed: " + script)
 
     def ask(self, title, text, buttons, until=None):
@@ -176,6 +182,7 @@ class World:
                 if isinstance(answer, list):
                     answer = answer.pop(0)
                 if answer == "abort":
+                    self.abort_requested = True
                     raise CommandError("Aborted")
                 assert answer in [b[1] for b in buttons], (title, answer)
                 return answer
@@ -406,10 +413,46 @@ w, m, err = go(answers={"nozzles clean": "ok"}, step="nozzle_heights",
                center=(30.6, 213.8))
 check("... by too much: no dock approached", "belts" in (err or "")
       and not any("DOCK_LOOK" in x or "SELECT_TOOL" in x for x in w.log))
-w, m, err = go(answers={"nozzles clean": "ok"}, fail="HEIGHT TARGET=T1", **H)
-check("a failed touch: that tool goes back, nothing saved",
-      err and "UNSELECT" in w.log[-1] and w.cleared == "z"
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "keep"},
+               fail="HEIGHT TARGET=T1", **H)
+check("a failed touch: that tool goes back, and the owner is asked",
+      "UNSELECT" in w.log[at(w, "HEIGHT TARGET=T1") + 2]
+      and at(w, "? T1 couldn't be measured") < 10 ** 6)
+check("... the old heights kept: nothing saved, the plate back on",
+      err is None and not any("SAVE" in x for x in w.log)
+      and at(w, "Build plate on") < 10 ** 6 and "old heights kept" in w.done
+      and not any(x in ("TOOL_ALIGN_HEIGHT TARGET=T2",) for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "clean",
+                        "Go on with": "skip"},
+               fail=("HEIGHT TARGET=T1", 1), **H)
+HT = [x for x in w.log if "HEIGHT TARGET" in x]
+i = at(w, "couldn't be measured")
+after = w.log[i:]
+check("... cleaned: only that tool, then the axes and the pin again, and on"
+      " from it", err is None and HT == [
+          "TOOL_ALIGN_HEIGHT TARGET=T%d" % n for n in (0, 1, 1, 2, 3)]
+      and sum("clean its nozzle" in x for x in after) == 1
+      and "? T1: clean its nozzle?" in after
+      and at(w, "T1's nozzle once more") > i
+      and "G28 X Y" in after and "TOOL_ALIGN_MEASURE TARGET=PROBE" in after
+      and any("SAVE AXES=Z" in x for x in after))
+check("... the tools measured before stay, moved by what the pin moved",
+      "TOOL_ALIGN_CLEAR" not in after and w.moved == [(0., 0.)])
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "again",
+                        "Go on with": "skip"},
+               fail=("HEIGHT TARGET=T1", 2), **H)
+check("... measured again as it is, twice: nothing homed or cleaned",
+      err is None and sum("couldn't be" in x for x in w.log) == 2
+      and "G28 X Y" not in w.log[at(w, "couldn't be"):]
+      and any("SAVE AXES=Z" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "abort"},
+               fail="HEIGHT TARGET=T1", **H)
+check("... stopped there: nothing saved, Z not homed",
+      err == "Aborted" and w.cleared == "z"
       and not any("SAVE" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok"}, fail="SELECT_TOOL T=2", **H)
+check("a tool that isn't picked up is no matter of cleaning", err
+      and not any("couldn't be" in x for x in w.log))
 w, m, err = go(answers={"nozzles clean": "ok"}, **H)
 check("the carriage where it was: nobody is asked about the docks",
       err is None and not any("dock" in x.lower() and x[0] == "?"
@@ -433,10 +476,18 @@ w, m, err = go(answers={"nozzles clean": "ok", "T0: clean": "abort"},
                xy={'T2': [16.4, 213.5, 1.2]}, **H)
 check("... one far off: cleaning comes first", err == "Aborted"
       and not any("AXES=XY" in x for x in w.log))
-w, m, err = go(answers={"nozzles clean": "ok"}, fail=RIM[2], **H)
-check("... a failed rim touch: that tool goes back, X and Y not saved",
-      err and "UNSELECT" in w.log[-1] and w.cleared == "z"
-      and not any("AXES=XY" in x for x in w.log))
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "keep"},
+               fail=RIM[2], **H)
+check("... a failed rim touch, the old X and Y kept: the heights are saved"
+      " and said so, the plate back on", err is None
+      and not any("AXES=XY" in x for x in w.log)
+      and any("SAVE AXES=Z" in x for x in w.log)
+      and at(w, "Build plate on") < 10 ** 6 and "X/Y" not in w.done)
+w, m, err = go(answers={"nozzles clean": "ok"}, fail=(RIM[2], 1), **H)
+check("... cleaned (the first choice): on from that tool, then saved",
+      err is None and [x for x in w.log if x in RIM]
+      == [RIM[n] for n in (0, 1, 2, 2, 3)] and len(w.moved) == 1
+      and "X/Y saved" in w.done)
 w, m, err = go(answers={"heights now": "measure"})
 check("Tool docks: the heights, X and Y, no paper test after them",
       err is None and [x for x in w.log if x in RIM] == RIM

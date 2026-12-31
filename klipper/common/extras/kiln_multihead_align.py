@@ -548,6 +548,13 @@ class MultiheadAlign:
         self.radii = {}
         self.last = {}
 
+    def shift_heads(self, dx, dy):
+        """The axes were homed again and the probe measured again, dx, dy from
+        where it was: the heads measured before, by the same"""
+        for t, (x, y, z) in self.centers.items():
+            if t != PROBE:
+                self.centers[t] = (x + dx, y + dy, z)
+
     def cmd_TOOL_ALIGN_CLEAR(self, gcmd):
         self.clear()
         gcmd.respond_info("TOOL_ALIGN_CLEAR: done")
