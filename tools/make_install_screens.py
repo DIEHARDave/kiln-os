@@ -38,6 +38,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 from PIL import Image, ImageDraw
 
@@ -336,22 +337,37 @@ def updating(out):
         fh.write("\n")
 
 
-def boards(out):
+def boards(out, one="the toolhead board", tool="ad5x-mcu"):
     os.makedirs(out, exist_ok=True)
     updating(out)
     screen(os.path.join(out, "mcu-powercycle.jpg"), "power", "Switch off and on",
-           "To finish updating the toolhead board,",
+           "To finish updating %s," % one,
            "switch the printer off, wait 5 seconds, switch it on.",
            foot="")
     screen(os.path.join(out, "mcu-failed.jpg"), "fail", "Board update failed",
            "Klipper can't start. Switch off and on to retry.",
-           "Details: ad5x-mcu status, /data/ad5x/mcu/log", foot="")
+           "Details: %s status, /data/ad5x/mcu/log" % tool, foot="")
     print("wrote board screens to", out)
+
+
+def boards_turned(out):
+    """The board update's still screens for a 480x800 panel that is turned 90
+    degrees (the Creator 5's), turned as make_logo.py --raw-turned turns its
+    logo. No progress/ pieces: ad5x-fb-progress draws on an 800x480 panel."""
+    os.makedirs(out, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        boards(tmp, "the boards", "creator5-mcu")
+        for name in ("mcu-updating", "mcu-powercycle", "mcu-failed"):
+            im = Image.open(os.path.join(tmp, name + ".jpg"))
+            save_jpeg(im.transpose(Image.Transpose.ROTATE_90),
+                      os.path.join(out, name + ".jpg"))
 
 
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--boards":
         return boards(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--boards-turned":
+        return boards_turned(sys.argv[2])
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     out = sys.argv[1]

@@ -90,7 +90,10 @@ installers, update agent, MCU start and flashing), `noload` on every read-only m
 `usershare`, stock's Wi-Fi networks (all enabled) into `/data/ad5x/wpa_supplicant.conf`, the
 watchdog fed until Kiln's own `S05ad5x-watchdog` takes over (Kiln OS 1.x). Then Kiln's own
 init. Use a root image of Kiln OS `main` built from a clean output directory. Klipper stays off, as Kiln does until
-`/data/ad5x/klipper.enable` exists.
+`/data/ad5x/klipper.enable` exists. A root image since 2026-12-30 writes Kiln's firmware to the
+four boards at its first start and then creates that file ([board-firmware.md](board-firmware.md),
+"The automatic update"): put an empty `/data/ad5x/mcu.disable` into `data.img` first if they
+should stay as they are.
 
 ## Log
 

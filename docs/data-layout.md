@@ -57,10 +57,9 @@ before (`tools/test_data_setup.py`). On a Creator 5:
   next to it in a hand copy) is moved into `backup-full-config-N` and
   replaced by the default, without its `SAVE_CONFIG` block: it is another
   printer's (the AD5X's default on a bring-up `data.img`).
-- Kiln's Klipper stays off: nothing writes `klipper.enable` on the Creator 5
-  (on the AD5X `ad5x-mcu` does, `S60ad5x-eboard`). The owner creates it to
-  turn Kiln's Klipper on; the image has the config, the modules and the
-  boards' waker ready for it.
+- Klipper stays off until the four boards run Kiln's firmware:
+  `creator5-mcu boot` (`S60kiln-boards-wake`) writes it and then creates
+  `klipper.enable`, as `ad5x-mcu` does on the AD5X (`S60ad5x-eboard`).
 - Another printer's image (a codename the script doesn't know) gets the
   shared steps only and no Klipper config.
 
@@ -72,14 +71,14 @@ boot or the next start of the service.
 
 | File | Effect | Default | Read by | Written by |
 |---|---|---|---|---|
-| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. On the Creator 5 also the boards' waker (`S60kiln-boards-wake`). | created by the first start (AD5X); absent (Creator 5) | `S61klipper`, `S60kiln-boards-wake` (Creator 5) | `ad5x-mcu boot` (`S60ad5x-eboard`, AD5X); you (Creator 5) |
+| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. On the Creator 5 also the boards' waker (`S60kiln-boards-wake`). | created by the first start that finds every board on it | `S61klipper`, `S60kiln-boards-wake` (Creator 5) | `ad5x-mcu boot` (`S60ad5x-eboard`, AD5X); `creator5-mcu boot` (`S60kiln-boards-wake`, Creator 5) |
 | `ifs-klipper.enable` | The IFS runs Klipper firmware: `ad5x-mcu` flashes it and keeps it current, `S61klipper` adds its `[mcu ifs]` config. Without it the IFS keeps Flashforge's firmware and `ifs.py` talks to that. | absent | `S61klipper`, `ad5x-mcu`, `ad5x_plugins.py` | you; the IFS firmware switch (`S68ad5x-update-agent`) creates it for a switch to Klipper; `ad5x-mcu flash-ifs` with Flashforge's `ifs.hex` (or `stock`) removes it |
 | `ifs-switch.enable` | The owner allows the IFS firmware switch (Settings > Devices > IFS firmware, `POST /machine/kiln_os/ifs_firmware`): without it (and without `ifs-klipper.enable`, which counts too) a switch to Klipper is refused and the screen hides the row. The way back to stock needs none. `docs/ad5x/mcu-flashing.md`, "IFS firmware switch". | absent | `S68ad5x-update-agent`, Moonraker `kiln_os` | you, as root (or a plugin's root script you allowed); the switch keeps it when it puts stock back on an IFS that had `ifs-klipper.enable` |
 | `kiln-host.enable` | Klipper runs on the Rust host kiln-host instead of Python klippy when it can (a test feature, `docs/kiln-host.md`). May hold `bin=` and `ready_timeout=` lines. Read at each start of Klipper. | absent | `S61klipper` (`ad5x_plugins.py host`), Moonraker `kiln_os` | you, as root; `KILN_HOST_ON` / `POST /machine/kiln_os/kiln_host` through `S68ad5x-update-agent` (renames `kiln-host.enable.off` back, else creates it empty) |
 | `kiln-host.enable.off` | The kiln-host switch, switched off with `KILN_HOST_OFF` / `POST /machine/kiln_os/kiln_host?enable=false`: kept so its `bin=` and `ready_timeout=` lines come back at the next on. Nothing reads it while it has this name; delete it to forget the lines. | absent | `S68ad5x-update-agent`, Moonraker `kiln_os` (`saved_off`) | `S68ad5x-update-agent` (renamed from `kiln-host.enable`; an older one is replaced) |
 | `kiln-agent.enable` | The root update agent's loop runs as the Rust program `/usr/bin/kiln-agent` instead of the shell script (a test feature, `docs/kiln-agent.md`): the same requests and answers. May hold a `bin=` line (an absolute path to another binary, root's and not writable by group or others, nor any folder above it: not in `/tmp`). Read when `S68ad5x-update-agent` starts its loop; when kiln-agent stops other than after a reboot, the shell loop takes over until the next start. | absent | `S68ad5x-update-agent` (`rust_agent`) | you, as root |
 | `mainboard-reset.disable` | Creator 5 image only: `S59kiln-mainboard-reset` leaves the main board's NRST and BOOT0 (GPIO 49/50) alone at start: no claim, no pulse. Klipper's guard and `kiln-mainboard-reset` by hand still work (as root; Klipper's user can't claim the pins). For the hardware checks of [creator5/mainboard-firmware.md](creator5/mainboard-firmware.md), "Stage S". | absent (one pulse at every start) | `S59kiln-mainboard-reset` | you |
-| `mcu.disable` | `ad5x-mcu boot` only starts the eboard and flashes nothing. | absent | `ad5x-mcu` | you |
+| `mcu.disable` | `ad5x-mcu boot` only starts the eboard and flashes nothing. On the Creator 5 `creator5-mcu boot` writes nothing. | absent | `ad5x-mcu`, `creator5-mcu` | you |
 | `helixscreen.disable` | HelixScreen does not start. (Older docs say `helixscreen.enable`: the screen is on by default now.) | absent | `S70helixscreen` | you |
 | `helixscreen.drm` | HelixScreen draws through DRM instead of `/dev/fb0`, where the kernel has a DRM device (`/dev/dri/card0`: the opt-in 7.3). Ignored on 6.6 and stock. | absent | `S70helixscreen` | you |
 | `wifi.disable` | No Wi-Fi at all: `wpa_supplicant` does not start, and in the main OS on NetworkManager `wlan0` is left unmanaged and down, so the screen has nothing to switch on. The screen's own Wi-Fi switch is separate (HelixScreen's `settings.json`; rfkill, or `nmcli radio wifi` on NetworkManager). | absent | `S42ad5x-wifi` (main and recovery), `S40ad5x-network` (main) | you |

@@ -651,10 +651,13 @@ criteria above with the user present, on the bench supply.
 
 `tools/flash_gd32.py`, installed on the Creator 5 image only as `/usr/bin/kiln-flash-gd32`
 (`board/creator5/post-build.sh`). It talks to the GD32's ROM boot loader on USART0, which the
-X2600 reaches as `/dev/ttyS2`. By hand only; nothing in the image runs it.
+X2600 reaches as `/dev/ttyS2`. At start-up `creator5-mcu` runs its `--write` when the main board
+has another version than the image ([board-firmware.md](board-firmware.md), "The automatic
+update"); everything else is by hand.
 
 **State: tested against a fake boot loader (`tools/test_flash_gd32.py`); `--identify` run once
-on the 5 Pro (2026-12-08, below); `--read`, `--verify` and `--write` not yet run on the board.** The tool is provided as is; running it on a printer is at your own risk. This
+on the 5 Pro (2026-12-08, below); `--write`, which reads back and compares, several times since,
+last on 2026-12-30.** The tool is provided as is; running it on a printer is at your own risk. This
 section describes what it does, not a promise about what it can't do to a particular board.
 
 | Mode | What it does | Writes to the chip |

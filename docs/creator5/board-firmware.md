@@ -264,9 +264,9 @@ kiln-boards-flash stock DIR [BOARD...]        # stock's heaterBoard.hex, eBoard.
   banner); Kiln's firmware must report the bundle's version.
 - The bundle: `/usr/share/kiln/mcu/creator5` (`heaterboard.hex`, `eboard.hex`, `levelboard.hex`,
   `SHA256SUMS`, `VERSION`). `board/creator5/post-build.sh` installs it once
-  `klipper/mcu-dicts/FLASHED_CREATOR5` names a build in `klipper/mcu-firmware/creator5/`;
-  there is none yet, so until then use `--bundle` with `tools/build_mcu.sh --printer
-  creator5`'s output folder (its version is read from `heaterboard.dict`).
+  `klipper/mcu-dicts/FLASHED_CREATOR5` names a build in `klipper/mcu-firmware/creator5/`.
+  For another build use `--bundle` with `tools/build_mcu.sh --printer creator5`'s output
+  folder (its version is read from `heaterboard.dict`).
 - One `kiln-boards-flash` at a time (`/run/kiln/boards-flash.lock`). Log:
   `/run/kiln/boards-flash.log`. Exit status: 0 done, 1 failed, 2 usage or not a Creator 5,
   3 another one runs.
@@ -321,7 +321,8 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
      (13,416 bytes, 14 blocks). Into the boot stage: the running stock firmware's `reset`
      command the first time, a power cycle with the stick's `boot-kiln-once` flag after that.
      The boot stage answered EOT with `V` or 0x00 instead of an ack (exit 1); the image ran
-     anyway. Klipper connected to it at 230400, with the other three boards.
+     anyway. The flasher takes both as this board's answer since 2026-12-30: every frame is
+     acked, and the version is asked for after the start. Klipper connected to it at 230400, with the other three boards.
    - **The first image (818) sent but never received**: identify got no answer while the
      board's `stats` messages arrived intact. A bench build that reported its own registers
      showed PA10 (receive) back at its reset state (alternate function 0, no pull-up) and one
@@ -447,6 +448,61 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
 | `PG0` probe on our toolhead firmware | Certain if `probe-stock.cfg` is included by hand | `S60kiln-boards-wake` includes `probe-kiln.cfg` instead, and `[creator5_stock_probe]` stops Klipper on a stale include (section 3) |
 | Boot stage damaged by a write | Unknown, not seen on the AD5X | No way back but SWD: find the headers before the toolhead, if possible |
 | Stock app started by mistake after flashing | Harmless: protocol error | Flash stock back to use stock |
+
+### 5.6 The automatic update
+
+An owner never flashes a board. `creator5-mcu` (`buildroot/board/creator5/boards-update/`)
+does what `ad5x-mcu` does on the AD5X ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md),
+"Automatic updates"): `S60kiln-boards-wake` runs `creator5-mcu boot` at every start, before it
+wakes the boards and before Klipper.
+
+1. **Main board**: asked for its version (Klipper's `identify` on `ttyS2`). Another one, or no
+   answer: written with `kiln-flash-gd32` through the chip's ROM boot loader. That can't be
+   overwritten, so a write that was cut off is done again at the next start.
+2. **Heater, toolhead, level board**: written when their last write on record
+   (`/data/ad5x/mcu/<board>`) isn't this image's version. The record goes before a write and
+   comes back after the board answered with the new version.
+   - Its boot stage waits (after a power-on): written at once, before anything starts its
+     application.
+   - It runs another Kiln version (an update of Kiln OS): asked for its boot stage with
+     Klipper's serial request, then written. No power-off.
+   - It runs Flashforge's firmware (right after an install): the screen asks to switch the
+     printer off and on, and the next start writes it. After three times in a row the screen says
+     that the update failed instead.
+3. Once every board has this image's firmware, Klipper is turned on (`klipper.enable`, once).
+
+**The way back is armed first.** Before the first write it creates `Update` in the newest folder
+of Flashforge's `PROGRAM/control/` on `usershare`. Kiln OS never runs it. Flashforge's
+`app_startup.sh` looks for it and runs its `run.sh`, which writes all four boards, so its system
+puts its firmware back when it starts again. Read from the unit's files; not run yet.
+
+A normal start asks only the main board and takes about a second (1.3 s on the 5 Pro).
+`/data/ad5x/mcu.disable` turns it off; `creator5-mcu status` and `/data/ad5x/mcu/log` say what it
+did. When the waker finds a board with another version than its record (written by hand since), or
+a board that doesn't answer (a write by something else that was cut off), the record is
+dropped and the board updated, after a power-off if its boot stage isn't waiting.
+
+**The firmware** is in the repository, as the AD5X's: `klipper/mcu-firmware/creator5/<version>/`,
+named by `klipper/mcu-dicts/FLASHED_CREATOR5`, built with the compiler that
+`tools/arm_toolchain.version` names. The main board has a version of its own
+(`MAINBOARD_VERSION`), because its motor control isn't in Klipper's tree: `tools/build_mcu.sh`
+makes the version follow those sources. Before 2026-12-30 two different main board files both
+said `v0.13.0-822-g37d3df6ef`.
+
+Which compiler matters: Arm's 10.3-2021.10 and Ubuntu's 10.3-2021.07 are both "GCC 10.3" and make
+different files from the same sources.
+
+**Tested:** `tools/test_creator5_mcu.py`, simulated boards: the power cut at every step, from
+Flashforge's firmware, from an older Kiln version and from a half-written board; each time the
+next starts finished it. On one Creator 5 Pro (2026-12-30): the four files of this version run
+there, and `creator5-mcu` finds nothing to do. With older Kiln firmware put back on the main and the
+level board it armed Flashforge's update and updated both without a power-off; the level board's
+boot stage read back the same. Then an image with it was installed: at its first start it found
+all four boards up to date and Klipper connected; a two-color print with ten tool changes ran on
+this firmware without a fault. Not yet on a printer: the heater and
+toolhead boards' update without a power-off by `creator5-mcu` itself (the request was tried by
+hand), the "switch off and on" screen, a start from Flashforge's firmware, Flashforge's own
+update putting its firmware back, a plain Creator 5.
 
 ## 6. Level board (N32G430)
 

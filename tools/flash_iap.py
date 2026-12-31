@@ -683,7 +683,8 @@ def c5_session(ser, board, port, info, mode, image, listen, wait,
               "written. Power-cycle the printer before a write.")
         return C5_OK
 
-    if not iap_write(ser, image, (CMD_ACK,) + info.get("eot", ())):
+    if not iap_write(ser, image,
+                     eot_answers=(CMD_ACK,) + info.get("eot", ())):
         return C5_FAILED
     return c5_start(ser, info["ack"])
 
