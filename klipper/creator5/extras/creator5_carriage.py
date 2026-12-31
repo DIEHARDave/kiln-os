@@ -97,6 +97,9 @@ TIPS = (
     " thread on them.",
     "The build plate stays off and nothing lies on the bed. Next the printer"
     " homes and measures again: keep your hands out.")
+TIP = (
+    "Look at it from below. It is cold now: pick off any bead or thread on"
+    " the tip or its sides.",) + TIPS[1:]
 PLATE_OFF = (
     "Take the build plate off: the thin sheet you print on. Magnets hold it,"
     " so lift it at one corner. Under it, near the back left, is the"
@@ -346,12 +349,16 @@ class Creator5Carriage:
                           " nozzles heats a tool in your hand), then start"
                           " again")
 
-    def _bowl_shift(self):
+    def _bowl_shift(self, keep=False):
         """Homes, measures the bowl with the pin; how far it reads from the
-        reference"""
+        reference. keep: the tools measured so far stay measured, moved by
+        what the pin moved"""
         s = self.setup
         ref = self._reference()
         s.status("Homing", progress=.2, action="homing")
+        # The last print's mesh: it isn't the bare bed's, and with it every
+        # move along X or Y moves Z too, refused until Z is homed
+        s.run_gcode("BED_MESH_CLEAR")
         s.run_gcode("G28 X Y")
         # From here on Z is the bare bed's
         self.plate_off = True
@@ -359,9 +366,16 @@ class Creator5Carriage:
         s.run_gcode("G28 Z")
         s.status("Measuring the bowl with the probe pin", progress=.3,
                  action="measuring")
-        s.run_gcode("TOOL_ALIGN_CLEAR")
+        was = None
+        if keep:
+            was = self._status('creator5_tool_align')['centers'].get('PROBE')
+        else:
+            s.run_gcode("TOOL_ALIGN_CLEAR")
         s.run_gcode(self.measure_gcode)
         center = self._status('creator5_tool_align')['centers'].get('PROBE')
+        if was and center:
+            self.printer.lookup_object('creator5_tool_align').shift_heads(
+                center[0] - was[0], center[1] - was[1])
         if not center:
             s.step_failed("The bowl wasn't measured")
         shift = (center[0] - ref[0], center[1] - ref[1])
@@ -370,10 +384,10 @@ class Creator5Carriage:
                      ref[0], ref[1], shift[0], shift[1])
         return shift
 
-    def _pin(self, correct=False):
+    def _pin(self, correct=False, keep=False):
         """The bowl measured with the pin for the heights, and the docks
         still where the carriage expects them; if not, corrected first"""
-        shift = self._bowl_shift()
+        shift = self._bowl_shift(keep)
         tc = self.printer.lookup_object('creator5_toolchange')
         off = max(abs(a - b) for a, b in zip(shift,
                                              tc.dock_shift() or (0., 0.)))
@@ -985,25 +999,74 @@ class Creator5Carriage:
         self._docked()
 
     def _each_tool(self, what, gcode):
-        """Every tool in turn picked up, measured with gcode, put back"""
+        """Every tool in turn picked up, measured with gcode, put back. One
+        that can't be measured (mostly plastic on its nozzle) is cleaned and
+        measured again on the spot, the others stay measured. False: the
+        owner gave up on it"""
         s = self.setup
         self._mark(None, '')
         for n in range(TOOLS):
-            self._mark(n, 'now')
-            s.status("T%d: %s" % (n, what), progress=.4 + .1 * n,
-                     action="measuring")
-            s.run_gcode("_KILN_BED_CLEAR Z=10")
-            s.run_gcode(self.pick_gcode.format(tool=n, speed=20))
-            try:
-                s.run_gcode(gcode % (n,))
-            finally:
-                # Back in its dock also after a failed touch or Abort, while
-                # Z still counts as homed
-                if not self.printer.is_shutdown():
-                    gc = self.printer.lookup_object('gcode')
-                    gc.run_script("_KILN_BED_CLEAR Z=10")
-                    gc.run_script(self.drop_gcode.format(speed=20))
+            while True:
+                self._mark(n, 'now')
+                s.status("T%d: %s" % (n, what), progress=.4 + .1 * n,
+                         action="measuring")
+                s.run_gcode("_KILN_BED_CLEAR Z=10")
+                s.run_gcode(self.pick_gcode.format(tool=n, speed=20))
+                why = None
+                try:
+                    s.run_gcode(gcode % (n,))
+                except self.printer.command_error as e:
+                    if (self.printer.is_shutdown()
+                            or getattr(s, 'abort_requested', False)):
+                        raise
+                    why = str(e)
+                finally:
+                    # Back in its dock also after a failed touch or Abort,
+                    # while Z still counts as homed
+                    if not self.printer.is_shutdown():
+                        gc = self.printer.lookup_object('gcode')
+                        gc.run_script("_KILN_BED_CLEAR Z=10")
+                        gc.run_script(self.drop_gcode.format(speed=20))
+                if why is None:
+                    break
+                if not self._not_measured(n, why):
+                    self._mark(n, 'skip')
+                    return False
             self._mark(n, 'done')
+        return True
+
+    def _not_measured(self, n, why):
+        """Tool n couldn't be measured: cleaned first or not, True to measure
+        it again; False: the old values stay"""
+        logging.info("creator5_carriage: T%d not measured: %s", n, why)
+        key = self.setup.ask("T%d couldn't be measured" % (n,), [
+            "Its nozzle didn't touch the bowl evenly. Mostly that is a bit of"
+            " plastic on the tip or its sides, sometimes too small to see."
+            " The tools measured before it stay measured.",
+            "Clean T%d: you take it in your hand, it heats, you wipe it all"
+            " around. Then the printer goes on with it." % (n,),
+            "(%s)" % (why,)],
+            [("Clean T%d" % (n,), "clean", "primary"),
+             ("Measure T%d again" % (n,), "again"),
+             ("Keep old values", "keep")])
+        if key == "clean":
+            self._clean_one(n)
+        return key != "keep"
+
+    def _clean_one(self, n):
+        """Tool n cleaned with the plate off, in the middle of a measurement.
+        The motors were off for it, so the axes home again, and the pin says
+        how far the tools measured before moved with that"""
+        self._idle_again()
+        self._clean([n])
+        self._mark(n, 'now')    # clean, not measured yet
+        self._docked()
+        self._stay_awake()
+        self._cool()
+        self.setup.ask("Look at T%d's nozzle once more" % (n,), TIP,
+                       [("It is clean", "ok", "primary")])
+        self._docked()
+        self._pin(keep=True)
 
     def _measured(self, title, lines, far):
         """The result's page: what to do with it. Saving is the first choice
@@ -1034,8 +1097,9 @@ class Creator5Carriage:
             self.last_heights += ", X/Y saved"
 
     def _xy_once(self):
-        self._each_tool("its X and Y on the bowl",
-                        "TOOL_ALIGN_MEASURE TARGET=T%d")
+        if not self._each_tool("its X and Y on the bowl",
+                               "TOOL_ALIGN_MEASURE TARGET=T%d"):
+            return "keep"
         centers = self._status('creator5_tool_align')['centers']
         old = self._status('creator5_nozzle_floor')['offsets']
         lines, far = ["Each tool's X and Y from T0:"], []
@@ -1054,8 +1118,10 @@ class Creator5Carriage:
 
     def _heights_once(self):
         s = self.setup
-        self._each_tool("its height on the bowl",
-                        "TOOL_ALIGN_HEIGHT TARGET=T%d")
+        if not self._each_tool("its height on the bowl",
+                               "TOOL_ALIGN_HEIGHT TARGET=T%d"):
+            self.last_heights = "not all measured, the old heights kept"
+            return "keep"
         new = self._status('creator5_tool_align')['heights']
         old = [o[2] for o in self._status('creator5_nozzle_floor')['offsets']]
         lines, far = [], []

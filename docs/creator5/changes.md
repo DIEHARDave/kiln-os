@@ -6,6 +6,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 ## Unreleased
 
+- **a dirty nozzle no longer ends the measurement on the bowl.** The page stays, says which tool couldn't be measured, and offers to clean that one and go on, to measure it again as it is, or to keep the old values. The tools already measured stay measured, and the run always ends with the build plate back on.
+
 - **the four tools switch themselves on.** Until now tool changes were off and `T0` to `T3` missing until the owner edited `printer.cfg`, so a new owner couldn't start any print. Now the guided run on the Calibration page checks this printer's docks and tries every tool once, and with that they are on. Before it, a print stops before anything moves and says what to do. A printer with `enable: True` in `printer.cfg` stays as it is.
 
 - **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again. Both ways were tried on one Creator 5 Pro.

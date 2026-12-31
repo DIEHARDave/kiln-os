@@ -183,6 +183,19 @@ What the runs showed:
   `max_residual` is 0.1.
 - **The pin's floor touch** on the bare bed, −1.88, is close to stock's −1.81.
 
+## A nozzle that can't be measured
+
+On 2026-12-31, on our printer, T0, T2 and T3 were each refused once: T0 and T3 "off the circle"
+(0.106 and 0.112 mm), T2 by its radius (7.161 mm, the pin's 7.059). Wiped, each passed. T3's was a
+bit of plastic its owner could barely see. The guided runs then ended, with the tools already
+measured thrown away and nothing said about the build plate.
+
+Now they ask, for the tool that failed: clean it (in the hand, hot, as in Clean nozzles), measure
+it again as it is, or keep the old values. The motors are off while a tool is in the hand, so after
+cleaning the axes home again and the pin measures the bowl again; the tools measured before are
+moved by what the pin moved (`shift_heads`). Four homings on our printer that evening read the
+pin within 0.015 mm.
+
 ## Open
 
 - The `TARGET`s the app sends, and the nozzles' start points.
