@@ -16,6 +16,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 - **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
 
+- **the motor ripple calibration no longer gets stuck on one spot.** At one speed and direction it could reject every try, keep an old correction, and still report "88 % less ripple". It now tries smaller changes, then the correction of the speeds next to it, and names a spot that is still rough.
+
 ## In v1.3.1-rc9's source
 
 - **an easier first setup, all in one run.** Where the alignment bowl and the tool change are switched on, the setup's calibration measures all four nozzles on the bowl instead of asking for the paper test, corrects the motors' ripple (can be skipped), then does the bed mesh and the input shaper. Elsewhere it does the mesh and the shaper and names the Z offset page for the nozzles. The Calibration page shows each of them as done, with its date, and Guided calibration there runs the same way. At the end it suggests pressure advance tuning for each kind of filament, and the result says where to enter it in OrcaSlicer.
