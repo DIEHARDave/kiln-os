@@ -3,6 +3,7 @@
 
 usage: make_install_screens.py OUTDIR
        make_install_screens.py --boards OUTDIR
+       make_install_screens.py --install-turned OUTDIR   (the Creator 5's)
 Writes step1.jpg .. step6.jpg, done.jpg, powercycle.jpg, failed.jpg,
 refused.jpg, retry.jpg, restart.jpg and installed.jpg in the brand's look (tools/make_logo.py: the mark, the Nord
 colours, Noto Sans; no Fira, so the builder can make them).
@@ -363,19 +364,12 @@ def boards_turned(out):
                       os.path.join(out, name + ".jpg"))
 
 
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--boards":
-        return boards(sys.argv[2])
-    if len(sys.argv) == 3 and sys.argv[1] == "--boards-turned":
-        return boards_turned(sys.argv[2])
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    out = sys.argv[1]
+def install(out, steps=STEPS, hints=HINTS):
     os.makedirs(out, exist_ok=True)
-    for i, text in enumerate(STEPS, 1):
+    for i, text in enumerate(steps, 1):
         screen(os.path.join(out, "step%d.jpg" % i), "step", "Installing",
-               "Step %d of %d: %s" % (i, len(STEPS), text), HINTS[i - 1],
-               number=i, progress=(i, len(STEPS)), ring=JPEG_FRAMES)
+               "Step %d of %d: %s" % (i, len(steps), text), hints[i - 1],
+               number=i, progress=(i, len(steps)), ring=JPEG_FRAMES)
     screen(os.path.join(out, "done.jpg"), "done", "Done, restarting",
            "Take out the USB stick now.",
            "The printer restarts by itself into Kiln OS.",
@@ -410,6 +404,52 @@ def main():
            "Use an update instead. Remove the stick, power-cycle.",
            foot="")
     print("wrote screens to", out)
+
+
+
+# The Creator 5's installer (tools/install/creator5) has other steps, and
+# copies no eMMC to the stick
+STEPS_C5 = [
+    "Checking the printer",
+    "Saving Flashforge's firmware",
+    "Copying the kernel",
+    "Writing Kiln OS",
+    "Preparing the first start",
+    "Switching to Kiln OS",
+]
+HINTS_C5 = [
+    "Usually under a minute.",
+    "Usually under a minute.",
+    "A few seconds.",
+    "Usually 1 to 2 minutes.",
+    "A few seconds.",
+    "A few seconds, then the printer restarts.",
+]
+
+
+def install_turned(out):
+    """The Creator 5's install stick: as boards_turned()"""
+    os.makedirs(out, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        install(tmp, STEPS_C5, HINTS_C5)
+        for name in sorted(os.listdir(tmp)):
+            if name.endswith(".jpg"):
+                im = Image.open(os.path.join(tmp, name))
+                save_jpeg(im.transpose(Image.Transpose.ROTATE_90),
+                          os.path.join(out, name))
+    print("turned them into", out)
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--boards":
+        return boards(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--boards-turned":
+        return boards_turned(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--install-turned":
+        return install_turned(sys.argv[2])
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    install(sys.argv[1])
 
 
 if __name__ == "__main__":

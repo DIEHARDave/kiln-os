@@ -171,9 +171,28 @@ board flashing (`S60ad5x-eboard`). The Creator 5's own, `creator5-mcu boot`
 the power-off it asks for, then turns Klipper on (`/data/ad5x/klipper.enable`);
 `/data/ad5x/mcu.disable` prevents it ([board-firmware.md](board-firmware.md), "The automatic update").
 
+### The install stick
+
+`tools/make_install_stick.sh --printer creator5` makes it from the two built images:
+`runFirmwareExe.sh` (stock's USB hook, section "What is known") and `kiln-install/`. The stick runs
+the installer below with `--yes`, leaves the recovery OS where Kiln OS puts it into slot A at its
+first complete start (`S99ad5x-install-recovery`), moves the flag last and restarts. The panel shows
+the steps, the log is `ad5x-install.log` on the stick. A refusal or a failure stays on the screen;
+without the stick the printer starts as before.
+
+### Stock in slot B, Kiln's recovery OS in slot A
+
+This is how Return to Flashforge firmware leaves a printer. The installer writes no slot then: it
+copies the update (`main.swu`) to where the recovery OS looks, points the flag at slot A, and the
+recovery OS installs Kiln OS at the next start. Another printer's recovery OS is refused.
+
+Tested on one Creator 5 Pro (2026-12-30) with the stick: Kiln OS came up with all four boards updated
+and Klipper ready. The other layout, stock in slot A as on a new owner's printer, is tested with the
+stick on made-up printers only (`tools/test_c5_install_stick.py`).
+
 ### Stock running from slot B
 
-A printer whose last Flashforge update left stock in slot B (`ota:kernel2`) has slot A idle. The
+A printer whose last Flashforge update left stock in slot B (`ota:kernel2`) has stock in slot A too. The
 AD5X's installer writes the recovery OS into slot A then; the Creator 5 has none yet. Phase 1
 refuses such a printer. Options, to be chosen when one is seen: copy stock from B into A (both
 slots stock, flag to A, a restart into stock, then install); or install Kiln OS into slot A with

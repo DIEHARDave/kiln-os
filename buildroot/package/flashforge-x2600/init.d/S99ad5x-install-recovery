@@ -59,8 +59,11 @@ slot_a_lock() {	# NAME LOG
 
 case "$1" in
 start)
+	# via-recovery: the Creator 5's installer gave this system to a recovery
+	# OS that was in slot A already (c5-install.sh)
+	st=$(sed -n 's/^state=//p' $I/state 2>/dev/null)
 	if [ "$SLOT" = B ] && [ ! -f $I/recovery.squashfs ] &&
-	   [ "$(sed -n 's/^state=//p' $I/state 2>/dev/null)" = flag-set ] && start_done; then
+	   { [ "$st" = flag-set ] || [ "$st" = via-recovery ]; } && start_done; then
 		echo "state=done" > $I/state && sync
 		echo "=== $(date) main OS started: installation complete" >> $I/install.log
 		echo "install-recovery: installation complete"

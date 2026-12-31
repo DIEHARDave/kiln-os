@@ -10,6 +10,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 - **Return to Flashforge firmware** works as on the AD5X: Settings > System on the touch screen restarts into the recovery OS, which puts Flashforge's system back and prepares its board update. Then switch the printer off and on. Boot into recovery is there too. Tried on one Creator 5 Pro: Flashforge's system wrote its firmware back to all four boards. Don't switch the printer off while it does that.
 
+- **an install stick.** `tools/make_install_stick.sh --printer creator5` makes it. It also installs Kiln OS again on a printer that went back to Flashforge's firmware, which the installer refused before. That case was tried on one Creator 5 Pro; a first install with it on a printer that never had Kiln OS wasn't yet.
+
 - **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
 
 ## In v1.3.1-rc9's source

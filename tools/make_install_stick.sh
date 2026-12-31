@@ -29,8 +29,88 @@
 # The same ad5x-install/ folder is the SSH install: copy it to the printer
 # (/usr/data/ad5x-install) and run "sh ad5x-install.sh --check", then without
 # --check. Never put an AD5X-*.tgz next to these files: stock would install it.
+# The Creator 5 and 5 Pro have a stick of their own:
+#        tools/make_install_stick.sh --printer creator5 [-r RECOVERY.squashfs]
+#            [--root ROOTFS.squashfs] [-V VERSION] [-o DIR] [--zip FILE.zip]
+#   (default images: buildroot/output-creator5-recovery's and output-creator5's)
+#   Layout: runFirmwareExe.sh, README.txt, kiln-install/ (c5-install.sh,
+#   c5-emmc-inspect.sh, install-lib.sh, rootfs.squashfs, recovery.squashfs,
+#   main.swu: the same root for a printer whose recovery OS installs it,
+#   screens/, VERSION, SHA256SUMS). Over SSH: kiln-install/c5-install.sh
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
+if [ "${1:-}" = --printer ] && [ "${2:-}" = creator5 ]; then
+	shift 2
+	die() { echo "make_install_stick: $*" >&2; exit 1; }
+	RECOVERY=$REPO/buildroot/output-creator5-recovery/images/rootfs.squashfs
+	ROOT=$REPO/buildroot/output-creator5/images/rootfs.squashfs
+	VERSION='' OUT='' ZIPOUT=''
+	while [ $# -gt 0 ]; do
+		[ $# -ge 2 ] || die "$1 needs a value"
+		case "$1" in
+		-r) RECOVERY=$2 ;; --root) ROOT=$2 ;; -V) VERSION=$2 ;; -o) OUT=$2 ;; --zip) ZIPOUT=$2 ;;
+		*) die "unknown option $1" ;;
+		esac
+		shift 2
+	done
+	# holds IMAGE WHAT MARK: a Creator 5's image of that kind
+	holds() {
+		[ -f "$1" ] || die "no $2 image $1"
+		[ "$(unsquashfs -cat "$1" usr/lib/os-release 2>/dev/null | grep -cx 'VERSION_CODENAME="Creator5"')" = 1 ] ||
+			die "$1 isn't a Creator 5's"
+		# not "| grep -q": it ends the pipe early, which pipefail counts
+		case "$(unsquashfs -l "$1" 2>/dev/null | grep -c '/etc/ad5x-recovery$')" in
+		0) have=main ;; *) have=recovery ;; esac
+		[ $have = "$2" ] || die "$1 is the $have OS, not the $2 OS"
+	}
+	holds "$RECOVERY" recovery
+	holds "$ROOT" main
+	if [ -z "$VERSION" ]; then
+		VERSION=$(unsquashfs -cat "$ROOT" etc/kiln-version 2>/dev/null | sed -n 's/^VERSION=//p')
+		[ -n "$VERSION" ] || die "no version in $ROOT (-V)"
+	fi
+	OUT=${OUT:-$PWD/creator5-install-stick-$VERSION}
+	[ ! -e "$OUT" ] || die "$OUT exists"
+	"$REPO/tools/check_vendor_free.sh" -q "$RECOVERY" "$ROOT" || die "the images contain Flashforge/Ingenic files"
+	B=$OUT/kiln-install
+	mkdir -p "$B/screens"
+	install -m 0755 "$REPO/tools/install/creator5/runFirmwareExe.sh" "$OUT/runFirmwareExe.sh"
+	install -m 0755 "$REPO/tools/install/creator5/c5-install.sh" "$REPO/tools/install/creator5/c5-emmc-inspect.sh" "$B/"
+	install -m 0644 "$REPO/tools/install/install-lib.sh" "$B/"
+	cp "$RECOVERY" "$B/recovery.squashfs"
+	cp "$ROOT" "$B/rootfs.squashfs"
+	"$REPO/tools/make_swu.sh" -r "$ROOT" -V "$VERSION" -o "$B/main.swu" >/dev/null
+	echo "$VERSION" > "$B/VERSION"
+	python3 "$REPO/tools/make_install_screens.py" --install-turned "$B/screens" >/dev/null
+	(cd "$B" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS)
+	cat > "$OUT/README.txt" <<TXT
+Kiln OS $VERSION for the Flashforge Creator 5 and 5 Pro, install stick.
+EXPERIMENTAL. At your own risk: there is no known way to repair this printer
+from outside if its boot loader or both systems are damaged.
+1. Copy everything here into the top folder of a FAT32 USB stick.
+2. Printer off. Stick in. Printer on. The screen shows the steps (a few
+   minutes). "Done, restarting": take the stick out.
+3. At its first start Kiln OS writes its own firmware to the printer's boards
+   and asks you once to switch the printer off and on. To leave the boards as
+   they are, make an empty file /usr/data/ad5x/mcu.disable before the install;
+   Kiln OS can't print then.
+4. Log: ad5x-install.log on the stick.
+"An earlier install didn't finish starting": to try again, put an empty file
+named ad5x-install-retry next to runFirmwareExe.sh and start again.
+Nothing happens (Flashforge's screen starts as usual, no ad5x-install.log)?
+The stick must be FAT32, these files in its top folder, no other USB drive
+plugged in, no Creator5*.tgz on the stick.
+Back to Flashforge's firmware: Settings > System on Kiln OS's screen.
+TXT
+	echo "make_install_stick: $OUT ($(du -sh "$OUT" | cut -f1))"
+	if [ -n "$ZIPOUT" ]; then
+		rm -f "$ZIPOUT"
+		z=$(realpath -m "$ZIPOUT")	# before the cd: it may be relative
+		(cd "$OUT" && zip -q -r -0 "$z" .)
+		echo "make_install_stick: $ZIPOUT"
+	fi
+	exit 0
+fi
 RECOVERY=$REPO/buildroot/output-recovery/images/rootfs.squashfs
 MAIN= VERSION= OUT= ZIPOUT= PRIVATE= DEVICE=
 usage() { sed -n '2,32p' "$0" >&2; exit 2; }
