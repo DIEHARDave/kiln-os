@@ -6,7 +6,7 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 ## Unreleased
 
-- **a dirty nozzle no longer ends the measurement on the bowl.** The page stays, says which tool couldn't be measured, and offers to clean that one and go on, to measure it again as it is, or to keep the old values. The tools already measured stay measured, and the run always ends with the build plate back on.
+- **a dirty nozzle no longer ends the measurement on the bowl.** The page stays, says which tool couldn't be measured, and offers to clean that one and go on, to measure it again as it is, or to keep the old values. The page shows where on the nozzle something sticks out, seen from below. The tools already measured stay measured, and the run always ends with the build plate back on.
 
 - **the four tools switch themselves on.** Until now tool changes were off and `T0` to `T3` missing until the owner edited `printer.cfg`, so a new owner couldn't start any print. Now the guided run on the Calibration page checks this printer's docks and tries every tool once, and with that they are on. Before it, a print stops before anything moves and says what to do. A printer with `enable: True` in `printer.cfg` stays as it is.
 

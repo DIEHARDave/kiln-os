@@ -265,6 +265,7 @@ class MultiheadAlign:
         self.centers = {}
         self.radii = {}
         self.last = {}
+        self.touched = {}       # the last pass's contacts, by target
         self.setup(config)
         if self.enable:
             self.printer.register_event_handler('klippy:mcu_identify',
@@ -382,6 +383,7 @@ class MultiheadAlign:
     def _measure_center(self, gcmd, toolhead, target, cx, cy):
         z_low = self.lowest_z(target)
         circle = None
+        self.touched.pop(target, None)
         for n in range(self.passes):
             ztouch = self._touch(toolhead, [cx, cy, z_low],
                                  "Z touch at %.2f, %.2f" % (cx, cy))[2]
@@ -410,6 +412,8 @@ class MultiheadAlign:
                 self._move(toolhead, [epos[0] + dx / d * self.retract,
                                       epos[1] + dy / d * self.retract, wz],
                            self.speed)
+            # Kept also when they don't make a circle: where they were off
+            self.touched[target] = list(contacts)
             try:
                 cx, cy, r, worst, dropped = fit_circle_robust(
                     contacts, self.max_residual)
@@ -547,6 +551,7 @@ class MultiheadAlign:
         self.centers = {}
         self.radii = {}
         self.last = {}
+        self.touched = {}
 
     def shift_heads(self, dx, dy):
         """The axes were homed again and the probe measured again, dx, dy from
