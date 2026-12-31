@@ -1271,7 +1271,7 @@ ARMED= CFG_FAILED= USBOOT_FAILED=
 # update leaves boards that only a new return repairs
 still_armed() { [ ! -f "$KNOWN" ] || [ -e "$bd/Update" ]; }
 done_7() {
-	[ -n "$ARMED" ] || { [ "$(stval boards)" = armed ] && still_armed; } || return 1
+	[ -n "$ARMED" ] || { [ -z "$AGAIN" ] && [ "$(stval boards)" = armed ] && still_armed; } || return 1
 	if cfg_scan; then [ -n "$CFG_FAILED" ] || [ "$(stval cfg)" = failed ] || return 1; fi
 	if [ -n "$US_BOOT" ] && ! us_has_boot; then
 		[ -n "$USBOOT_FAILED" ] || [ "$(stval usboot)" = failed ] || return 1
@@ -1304,6 +1304,12 @@ applies() {
 	*) true ;;
 	esac
 }
+
+# A return after an earlier one that was finished (Kiln OS installed again
+# since): what that one did in step 7 doesn't count now. Kiln's records of its
+# board flashes, for one, are new ones
+AGAIN=
+if [ "$nfail" = 0 ] && [ "$(stval state)" = done ] && ! { done_3 && done_8; }; then AGAIN=1; fi
 
 ndone=0 todo=
 if [ "$nfail" = 0 ]; then
@@ -1573,7 +1579,7 @@ step_7_more() {
 	return 0
 }
 step_7() {
-	if [ "$(stval boards)" != armed ] || ! still_armed; then
+	if [ "$(stval boards)" != armed ] || ! still_armed || [ -n "$AGAIN" ]; then
 		if arm_boards; then
 			say "  stock's board update armed: at its first start stock writes its own board firmware back"
 		else

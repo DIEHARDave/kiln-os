@@ -6,7 +6,7 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 ## Unreleased
 
-- **the motor ripple calibration no longer gets stuck on one spot.** At one speed and direction it could reject every try, keep an old correction, and still report "88 % less ripple". It now tries smaller changes, then the correction of the speeds next to it, and names a spot that is still rough.
+- **the four tools switch themselves on.** Until now tool changes were off and `T0` to `T3` missing until the owner edited `printer.cfg`, so a new owner couldn't start any print. Now the guided run on the Calibration page checks this printer's docks and tries every tool once, and with that they are on. Before it, a print stops before anything moves and says what to do. A printer with `enable: True` in `printer.cfg` stays as it is.
 
 - **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again. Both ways were tried on one Creator 5 Pro.
 
@@ -15,6 +15,8 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 - **an install stick.** `tools/make_install_stick.sh --printer creator5` makes it. It also installs Kiln OS again on a printer that went back to Flashforge's firmware, which the installer refused before. That case was tried on one Creator 5 Pro; a first install with it on a printer that never had Kiln OS wasn't yet.
 
 - **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
+
+- **the motor ripple calibration no longer gets stuck on one spot.** At one speed and direction it could reject every try, keep an old correction, and still report "88 % less ripple". It now tries smaller changes, then the correction of the speeds next to it, and names a spot that is still rough.
 
 ## In v1.3.1-rc9's source
 

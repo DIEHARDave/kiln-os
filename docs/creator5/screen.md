@@ -43,7 +43,7 @@ preset and the type "FlashForge Creator 5". At the first start HelixScreen merge
 | Filament sensors | The preset's four runout switches (`fd_ex0..3`) missing; Kiln's `filament_t0..3` unassigned | Stock names |
 | Cool Down | Stopped at "unknown heater" after the four extruders | It names `heater_bed` (and `chamber_heater` on the Pro), neither in the draft |
 | Macro buttons | Hidden | The preset's Park Tool and Bed Mesh entries aren't read at run time; the quick buttons follow macros the printer has, and the draft defines none |
-| Tool switching | A tool change from the screen sends `T0`..`T3`, which don't exist | No tool change in the draft (`toolchanger.cfg`, with Kiln's tool change, is not included) |
+| Tool switching | Refused until the guided run has checked the docks and tools | `[creator5_toolchange]` `enable: auto` ([klipper.md](klipper.md#tool-change)) |
 | Filament screen | No slots (no filament system, no tool changer) | Same |
 | Chamber heater | No controls | Disabled in the draft |
 
@@ -98,8 +98,8 @@ the touch. Checked on our unit (2026-12-14): upright, touch lands where clicked.
 ## The tool change
 
 Kiln's tool change is `[creator5_toolchange]` (`klipper/creator5/extras/creator5_toolchange.py`,
-[klipper.md](klipper.md#tool-change)), loaded by `creator5.cfg` with tool changes off (it
-offers `TOOL_RECOVER` on the screen); `toolchanger.cfg` adds `T0`-`T3`. It
+[klipper.md](klipper.md#tool-change)), loaded by `creator5.cfg` (it
+offers `TOOL_RECOVER` on the screen); `print.cfg` has `T0`-`T3`. It
 publishes `toolchanger` (`status`, `tool_number`, `tool_numbers`, `tool_names`, `head_z_offset`) and
 `tool T0`..`tool T3` (`active`, `mounted`, `detect_state`, `extruder`, `fan`), the fields
 upstream's tool changer backend reads, so HelixScreen shows the tool switcher, a slot per tool

@@ -29,6 +29,10 @@
 # and stepper_z's endstop is then the probe. Otherwise, and when it didn't
 # answer, z-no-probe.cfg: no probe, a placeholder Z endstop, Z can't home
 # (docs/creator5/klipper.md, "The probe and the toolhead firmware").
+#
+# The level board: with Kiln's firmware, /run/kiln/klipper/level-board.cfg
+# includes level-board.cfg (its MCU and the alignment bowl). Otherwise there
+# is none, and Klipper starts without the board.
 
 umask 022
 
@@ -38,11 +42,13 @@ PROBE=/run/kiln/klipper/probe.cfg
 STOCK_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-stock.cfg
 KILN_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/probe-kiln.cfg
 NO_PROBE=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/z-no-probe.cfg
+LEVEL=/run/kiln/klipper/level-board.cfg
+KILN_LEVEL=${KILN_C5_KLIPPER_DIR:-/usr/share/kiln/klipper/creator5}/level-board.cfg
 
 case "$1" in
 start | restart)
 	rm -rf "$STATE"
-	rm -f "$PROBE"
+	rm -f "$PROBE" "$LEVEL"
 	# The boards on this image's firmware first (creator5-mcu): it writes a
 	# board while that one still waits in its boot stage, and turns Klipper
 	# on once all four are. An image without the firmware does nothing here
@@ -78,6 +84,12 @@ start | restart)
 		echo "kiln-boards-wake: toolhead firmware without a probe (or no answer): no probe, Z can't home"
 	else
 		echo "kiln-boards-wake: no probe and no z-no-probe.cfg: Klipper won't start (stepper_z has no endstop)"
+	fi
+	if grep -qx 'firmware=kiln' "$STATE/levelboard" 2>/dev/null &&
+			[ -f "$KILN_LEVEL" ]; then
+		mkdir -p "${LEVEL%/*}"
+		echo "[include $KILN_LEVEL]" > "$LEVEL"
+		echo "kiln-boards-wake: level board on Kiln firmware: alignment bowl configured"
 	fi
 	;;
 esac

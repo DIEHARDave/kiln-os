@@ -234,8 +234,7 @@ class MultiheadChange:
         self.printer = config.get_printer()
         self.reactor = self.printer.get_reactor()
         self.gcode = self.printer.lookup_object('gcode')
-        self.enable = config.getboolean('enable', False)
-        self.dry_run = config.getboolean('dry_run', True)
+        self.read_enable(config)
         self.recover = False
         self.change_retries = (config.getint('change_retries', 0, minval=0,
                                              maxval=5)
@@ -303,6 +302,17 @@ class MultiheadChange:
                                             self._handle_ready)
         self.register_commands("SELECT_TOOL", "UNSELECT_TOOL",
                                "TOOLCHANGE_INFO")
+
+    def read_enable(self, config):
+        """Whether changes run; a printer's module may decide it otherwise"""
+        self.enable = config.getboolean('enable', False)
+        self.dry_run = config.getboolean('dry_run', True)
+
+    def why_off(self):
+        """Why no change runs; None when they do"""
+        if self.enable:
+            return None
+        return "tool change is off ([%s] enable: False)" % (self.NAME,)
 
     def register_commands(self, *names):
         """cmd_<name> and cmd_<name>_help as G-code commands"""
@@ -493,9 +503,8 @@ class MultiheadChange:
             if not self.recover:
                 return ("tool recovery is off ([%s]"
                         " recover: False)" % (self.NAME,))
-        elif not self.enable:
-            return ("tool change is off ([%s] enable:"
-                    " False)" % (self.NAME,))
+        elif self.why_off() is not None:
+            return self.why_off()
         why = self.check_setup()
         if why is not None:
             return why

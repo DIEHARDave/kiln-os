@@ -47,8 +47,11 @@
 #   measures it).
 #
 #   [creator5_toolchange]
-#   #enable: False        # no change runs at all until True
+#   #enable: False        # no change runs at all until True. auto: on once
+#   #                     # this printer's docks and tools were checked
+#   #                     # (below)
 #   #dry_run: True        # log the planned moves instead of making them
+#   #                     # (default False with enable: auto)
 #   #recover: True        # TOOL_RECOVER, also with changes off or dry run
 #   #dock_x: x0, x1, x2, x3  # carriage X at each tool in its dock (mm)
 #   #dock_y: y0, y1, y2, y3  # carriage Y at each dock (mm)
@@ -66,6 +69,15 @@
 # are set; the grip motor and its current reference exist
 # (toolchanger.cfg). Hotends may be hot, docked or on the carriage; a change
 # that fails once it has started turns every heater off.
+# enable: auto (what creator5.cfg ships) needs no file edited: changes run
+# once the factory's dock positions are there, lie where docks can be (in
+# order from the door, about 50 mm apart, in line, inside
+# [creator5_dock_zone]), and the guided run (creator5_carriage.py: the
+# carriage measured on the bowl, a look at every dock, every tool picked up
+# and put back once) has passed with these docks. It saves that as
+# tools_checked, with the docks and their shift: other docks, and the
+# changes are off until it has run again. Only the guided run itself changes
+# tools before that. printer.creator5_toolchange why_off says what is missing.
 # dry_run (the default) then logs the planned steps (console and
 # klippy.log, and creator5_toolchange.last_plan) instead of running them.
 # The tests never run a real change: tools/test_creator5_toolchange.py.
@@ -130,6 +142,13 @@ from .kiln_multihead_change import CARRIAGE, DOCKED, IN_DOCK
 # The docks' common correction (TOOL_DOCK_SHIFT): its saved name, and the
 # most it may be (mm): more is a carriage put back wrong, not a shift
 SHIFT_VAR = "dock_shift"
+# enable: auto: the docks (x0-x3, y0-y3, shift x, y) the guided run passed
+# with, and how far (mm) they may differ from today's
+CHECKED_VAR = "tools_checked"
+SAME_DOCK = 0.02
+# Where docks can be: mm from one to the next, and out of line
+DOCK_PITCH = (47., 53.)
+DOCK_LINE = 2.
 MAX_SHIFT = 2.
 
 
@@ -235,6 +254,75 @@ class Creator5Toolchange(kiln_multihead_change.MultiheadChange):
         self.gcode.register_command("_KILN_Z_LIFT", self.cmd_LIFT,
                                     desc=self.cmd_LIFT_help)
 
+    # enable: auto
+    def read_enable(self, config):
+        self.auto = config.get('enable', 'False').strip().lower() == 'auto'
+        self.trying = False     # the guided run changes tools before the rest
+        self._on = not self.auto and config.getboolean('enable', False)
+        self.dry_run = config.getboolean('dry_run', not self.auto)
+
+    @property
+    def enable(self):
+        return self._on if not self.auto else self.why_off() is None
+
+    @enable.setter
+    def enable(self, on):
+        self._on = on
+
+    def why_off(self):
+        if not self.auto:
+            return kiln_multihead_change.MultiheadChange.why_off(self)
+        why = self.why_not_possible()
+        if why is None and not self.trying and not self.tools_checked():
+            why = ("the toolheads were not checked with these docks yet:"
+                   " Calibration, Tool docks on the screen (CALIBRATE_TOOLS)")
+        return None if why is None else "tool change is off: " + why
+
+    def why_not_possible(self):
+        """What the guided run can't put right, from the numbers alone; None:
+        it can run"""
+        docks = self.base_docks()
+        if docks is None or not any(docks[0]):
+            return ("this printer's factory calibration (its docks) was not"
+                    " found")
+        gaps = [b - a for a, b in zip(docks[1], docks[1][1:])]
+        for n, gap in enumerate(gaps):
+            if not DOCK_PITCH[0] <= gap <= DOCK_PITCH[1]:
+                return ("T%d's and T%d's docks read %.1f mm apart in the"
+                        " factory calibration, about 50 is right"
+                        % (n, n + 1, gap))
+        if max(docks[0]) - min(docks[0]) > DOCK_LINE:
+            return ("the docks read %.1f mm out of line in the factory"
+                    " calibration" % (max(docks[0]) - min(docks[0]),))
+        return self.check_setup() or self.check_docks()
+
+    def _checked_with(self):
+        docks, shift = self.base_docks(), self.dock_shift()
+        if docks is None or shift is None:
+            return None
+        return [round(v, 3) for v in list(docks[0]) + list(docks[1])
+                + list(shift)]
+
+    def tools_checked(self):
+        """The guided run has passed with the docks as they are"""
+        now = self._checked_with()
+        sv = self.printer.lookup_object('save_variables', None)
+        saved = None if sv is None else (sv.get_status(
+            self.reactor.monotonic()).get('variables') or {}).get(CHECKED_VAR)
+        try:
+            return now is not None and len(saved) == len(now) and all(
+                abs(float(a) - b) <= SAME_DOCK for a, b in zip(saved, now))
+        except (TypeError, ValueError):
+            return False
+
+    def set_checked(self):
+        """The guided run passed: with these docks changes run from now on"""
+        now = self._checked_with()
+        if now is not None and not self.tools_checked():
+            self.gcode.run_script_from_command(
+                "SAVE_VARIABLE VARIABLE=%s VALUE=[%s]"
+                % (CHECKED_VAR, ",".join("%.3f" % (v,) for v in now)))
+
     # What kiln_multihead_change asks of a printer
     def check_setup(self):
         if self.printer.lookup_object('creator5_nozzle_floor', None) is None:
@@ -302,6 +390,7 @@ class Creator5Toolchange(kiln_multihead_change.MultiheadChange):
         status = kiln_multihead_change.MultiheadChange.get_status(
             self, eventtime)
         status.update(pid_results=dict(self.pid_results),
+                      why_off=self.why_off() or '',
                       dock_shift=list(self.dock_shift() or ()))
         return status
 

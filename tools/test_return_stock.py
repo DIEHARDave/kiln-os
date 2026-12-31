@@ -222,6 +222,26 @@ class Creator5(Base):
         self.assertEqual(p.run("--yes"), 0, p.out)
         self.returned(p)
 
+    def test_second_return(self):
+        """Kiln OS installed again after a return, and another return: its new
+        records of the board flashes go too"""
+        p = self.printer()
+        self.assertEqual(p.run("--yes"), 0, p.out)
+        # Kiln OS again: its root, its records, stock's update armed by creator5-mcu
+        kiln = squash(p.d, {"etc/ad5x-release": "Kiln again"})
+        with open(p.j("dev/mmcblk0p4"), "r+b") as f:
+            f.write(kiln)
+        with open(p.j("dev/mmcblk0p5"), "r+b") as f:
+            f.write(b"ota:kernel\n\0")
+        os.makedirs(p.j("data/ad5x/install"))
+        p.put("data/ad5x/install/state", "state=done\n")
+        for n in ("eheaterboard", "eboard", "levelboard"):
+            p.put("data/ad5x/mcu/" + n, "v2")
+        self.assertEqual(p.run("--yes"), 0, p.out)
+        self.returned(p)
+        with open(p.j("data/ad5x/install/state")) as f:
+            self.assertEqual(f.read(), "state=returned\n")
+
     def test_stops(self):
         """Stopped after each step: the recovery OS starts, a later run finishes"""
         seen = 0

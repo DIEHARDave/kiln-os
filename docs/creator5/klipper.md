@@ -32,7 +32,7 @@ our unit yet). No Flashforge, OpenCreator or other project's code is in these fi
 |---|---|
 | [`klipper/creator5/creator5.cfg`](../../klipper/creator5/creator5.cfg) | Hardware every Creator 5 has: MCUs, CoreXY X/Y, Z, the motor control setup, the extruder and four hotends, fans, docks, filament sensors, accelerometer. Bed heater present but commented out |
 | [`klipper/creator5/creator5-pro.cfg`](../../klipper/creator5/creator5-pro.cfg) | Creator 5 Pro only: doors, chamber light and fans, chamber thermistor. Chamber heater present but commented out |
-| [`klipper/creator5/toolchanger.cfg`](../../klipper/creator5/toolchanger.cfg) | `T0`-`T3` and `[creator5_tool_align]`; not included anywhere ([Tool change](#tool-change)). The grip motor and `[creator5_toolchange]` (changes off, recovery on) are in `creator5.cfg` |
+| [`klipper/creator5/level-board.cfg`](../../klipper/creator5/level-board.cfg) | The level board and the alignment bowl (`[creator5_tool_align]`); `S60kiln-boards-wake` includes it when the board answered with Kiln's firmware. The grip motor and `[creator5_toolchange]` are in `creator5.cfg`, `T0`-`T3` in `print.cfg`; `toolchanger.cfg` is empty, for a `printer.cfg` that includes it |
 | [`klipper/creator5/printer.cfg`](../../klipper/creator5/printer.cfg) | The first-boot `printer.cfg`: includes `/usr/share/kiln/klipper/creator5/creator5.cfg`; `/run/kiln/klipper/*.cfg`, that is `creator5-pro.cfg` where kiln-model found the enclosure ([model-detection.md](model-detection.md)) and the toolhead's probe file (`probe-kiln.cfg` on Kiln's toolhead firmware, `probe-stock.cfg` on stock's, `z-no-probe.cfg` without either); Kiln's core `/usr/share/kiln/klipper/kiln.cfg` (`klipper/common/kiln.cfg`, the plugin manager: `ENABLE_PLUGIN`, `LIST_PLUGINS`, `printer.kiln_plugins`); then `unit.cfg` |
 | [`klipper/creator5/probe-kiln.cfg`](../../klipper/creator5/probe-kiln.cfg) | The probe pin on Kiln's toolhead firmware: `[creator5_pin_probe]`, Z's endstop on it ([below](#the-probe-and-the-toolhead-firmware)) |
 | [`klipper/creator5/probe-stock.cfg`](../../klipper/creator5/probe-stock.cfg) | The toolhead's probe as the stock toolhead firmware offers it (`pin: ^!eboard:PG0`), with `[creator5_stock_probe]` ([below](#the-probe-and-the-toolhead-firmware)) |
@@ -593,11 +593,18 @@ also the real identify against a fake Klipper application) and
 ## Tool change
 
 `klipper/creator5/extras/creator5_toolchange.py`, our own module, loaded by `creator5.cfg` on
-every Creator 5 with the grip motor, for `TOOL_RECOVER` (below). **Tool changes off, and a dry
-run once enabled** (`enable: True`, `dry_run: False` in `printer.cfg`; `toolchanger.cfg`, not
-included anywhere yet, adds `T0`-`T3`). It has
-changed all four tools on a bench, cold (Bench runs, below); not yet with Z homed, a hot tool or
-a print.
+every Creator 5 with the grip motor, for `TOOL_RECOVER` (below). Four-color prints with it have
+run on one Creator 5 Pro.
+
+**It switches itself on** (`enable: auto`). Tool changes are off until the guided run (Tool docks
+or Nozzle heights on the Calibration page) has passed on this printer: the factory's dock
+positions are there and lie where docks can be, the pin found the bowl, the owner saw the carriage
+line up with every dock, and every tool was picked up and put back once. The run saves
+`tools_checked` in `variables.cfg` with the docks and their shift; other docks or another shift,
+and the changes are off until it has run again. Until then `PRINT_START` and `T0`-`T3` stop
+before anything moves and say what is missing (`printer.creator5_toolchange` `why_off`), and only
+the run itself changes tools. `enable: True` with `dry_run: False` in `printer.cfg` skips all of
+that, `enable: False` keeps the changes off. So far `auto` has run in kiln-sim only.
 
 What it publishes (field names as HelixScreen, Mainsail and Fluidd read klipper-toolchanger's;
 an interface fact in [../borrowed.md](../borrowed.md)):
@@ -620,7 +627,7 @@ only there.
 
 Commands: `SELECT_TOOL T=<n>` (also `T=T1`, `TOOL=1`, `TOOL="tool T1"`), `UNSELECT_TOOL`,
 `TOOLCHANGE_INFO` (switches and whether a change would be allowed now; read only). `T0`-`T3`
-in `toolchanger.cfg` call `SELECT_TOOL`. Selecting the mounted tool does nothing.
+in `print.cfg` run `_KILN_TOOL_CHANGE`, which calls `SELECT_TOOL`. Selecting the mounted tool does nothing.
 
 `UNSELECT_TOOL` from the screen or the console then moves the empty carriage out of the way, to
 the front center (`print.cfg`'s `UNSELECT_TOOL` macro: `away_x` 155, `away_y` 30), so the docks
@@ -1032,10 +1039,9 @@ stand-in printers (`tools/test_kiln_tools.py`, `tools/test_creator5_print_macros
 four-color print with tool changes ran on the bench printer (below).
 
 **Needs the tool change on.** `PRINT_START`, `PRINT_END`'s dock and `LOAD_FILAMENT` /
-`UNLOAD_FILAMENT` use `SELECT_TOOL` / `UNSELECT_TOOL`. `toolchanger.cfg` is still not included
-and `[creator5_toolchange]` is still `enable: False`, `dry_run: True`: this branch leaves them
-as they were. Until the owner includes it and sets `enable: True`, `dry_run: False`,
-`PRINT_START` stops at once with a message naming the option, before anything heats or moves.
+`UNLOAD_FILAMENT` use `SELECT_TOOL` / `UNSELECT_TOOL`. Until the guided run has switched the
+changes on ([Tool change](#tool-change)), `PRINT_START` stops at once and says so, before
+anything heats or moves.
 
 ### Hotend temperatures: `kiln_tools`
 
@@ -1357,7 +1363,7 @@ the bed only, then one tool.
 2. **Heater rule, nothing heats:** with every tool docked, `M104 S200` (no tool named) must
    fail ("no tool in use"). `printer.kiln_tools` must show the four hotends, `idle_heating`
    true and `max_heating` 2 (from `device.json`). Check every target is still 0.
-3. **Checks:** include `toolchanger.cfg`, `enable: True`, `dry_run: False`. Then `PRINT_START
+3. **Checks:** the tool changes on ([Tool change](#tool-change)). Then `PRINT_START
    BED=0 TOOL=2` with no filament in T2 must stop on the filament switch; with a tool on and Z
    unhomed it must name `TOOL_RECOVER`; `TOOL=5` and `EXTRUDER=400` must fail. Nothing moves.
 4. **Dry start, no heat:** a test file with `PRINT_START BED=0 TOOL=<n> EXTRUDER=170 LEVEL=0`
