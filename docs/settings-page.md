@@ -1,8 +1,9 @@
 # Kiln OS Settings page
 
-The Kiln-only settings, in the browser. Until now most of them were on the
-touch screen only (HelixScreen's Kiln settings). The page is one HTML file
-with no build step, on every Kiln printer:
+The touch screen's Settings in the browser: the same pages, rows, order and
+words as HelixScreen's Settings with Kiln's patches
+([helixscreen-integration.md](helixscreen-integration.md)). One HTML file with
+no build step, on every Kiln printer:
 
 ```
 http://PRINTER/machine/kiln_os/settings/
@@ -17,47 +18,80 @@ in such a browser still shows Fluidd: use the full address, or the link.
 
 ## What it shows
 
-The page asks `GET /machine/kiln_os/info` ([api.md](api.md)) what the
-printer has, and shows a card only for the features it lists.
+On a wide window the list stays on the left. On a phone it is the screen's own
+flow: the list, a page, and the back arrow. The page asks
+`GET /machine/kiln_os/info` ([api.md](api.md)) what the printer has and shows
+only that.
 
-| Tab | Card | Kiln API | Feature |
-| --- | --- | --- | --- |
-| System | This printer: name, Kiln OS version and status, plugin API, kernel, Klipper host, update channel | `info`, `kiln_host` | always |
-| System | Web interface: Fluidd or Mainsail on port 80 | `GET`/`POST webui` | `webui` |
-| System | Power: restart Klipper, restart the printer, shut down | `/printer/restart`, `/machine/reboot`, `/machine/shutdown` | always |
-| Updates | Update channel: Stable or Test | `POST channel` | `updates` |
-| Updates | Software: Moonraker's update manager entries, Update, Check for updates | `/machine/update/*` | always |
-| Advanced | Klipper host: klippy or kiln-host | `GET`/`POST kiln_host` | `kiln_host` |
-| Advanced | Memory: standard or extended | `GET`/`POST memory` | `memory_mode` |
-| Advanced | Kernel: the one running, try the new one again | `GET kernel`, `POST kernel_retry` | `kernel_retry` |
-| Advanced | Recovery and stock firmware | `POST boot_recovery`, `POST return_stock` | `boot_recovery`, `return_stock` |
+| Page | What | Through |
+| --- | --- | --- |
+| Printer | name, address, versions, support status | `info` |
+| Run Setup Wizard | opens the wizard on the printer's screen (`setup_wizard`) | `/printer/ad5x_setup/control` `wizard` |
+| Nozzle Size | the size, Klipper restarts | `SET_NOZZLE_SIZE` |
+| Plugins | Kiln OS and Community tabs; on, off, install, update, remove, the plugin list | `printer.ad5x_plugins`, else `kiln_plugins`, and the plugin commands |
+| Firmware Update | update channel, Moonraker's update manager, Install from a file | `channel`, `/machine/update/*`, `firmware_file` |
+| System | web interface, log detail, recovery, return to the maker's firmware, extended memory, Rust Klipper host, kernel, restart, shut down | `/machine/kiln_os/*`, `LOG_MODE`, `/machine/reboot`, `/machine/shutdown` |
+| Printer's Screen | the live screen, with taps, and the list of settings only it has so far | `/screen/` |
+
+**Advanced settings** hides the same System rows as the screen's switch. It is
+kept in the browser and isn't tied to the screen's own.
+
+**Plugins** follows patches 0005, 0097, 0100, 0118 and 0126: the same groups,
+pills, reasons and questions. A plugin with root scripts gets `ROOT=1`, one not
+declared for this printer `FORCE=1`, only after the owner said yes to that
+question. A command that restarts Klipper loses its own answer, so the page
+reads the plugins again afterwards and reports what it finds.
 
 While a print runs (`print_stats` printing or paused) every button that
-restarts something or changes the system is off, and a banner says why.
-The page follows the print state over Moonraker's websocket. It connects
-as client type `other`, so the `kiln_os` component's web interface guard
-(only the chosen interface may connect) leaves it alone.
+restarts something or changes the system is off, and a banner says why. The
+page follows the printer over Moonraker's websocket. It connects as client type
+`other`, so the `kiln_os` component's web interface guard (only the chosen
+interface may connect) leaves it alone.
 
-After a restart, a shutdown or a change that restarts the printer, the page
-waits for Moonraker to come back and reloads.
+## Install from a file (proposed, not in Moonraker yet)
+
+For the Snapmaker U1: its owners know Local Update, a `.bin` they pick
+themselves, and need it most to go back. The page has it, behind the feature
+name `firmware_file`. **No Kiln OS lists that feature yet**, so no printer shows
+it; only the simulated one does. What the page expects:
+
+| Request | Does |
+| --- | --- |
+| `GET /machine/kiln_os/firmware_file` | `{"other_system": {"name", "version"}}`: what is in the slot that isn't running, `{}` for nothing |
+| `POST /machine/kiln_os/firmware_file` | the file, multipart form field `file`; stored on the data partition; answers `{"name"}` |
+| `POST /machine/kiln_os/firmware_file/install?name=` | the root agent runs `u1-update install FILE --reboot`; a refusal (exit 3) is the error, its last line the text |
+
+`u1-update` already tests the whole file before it writes, writes only the
+other slot and refuses during a print. Nothing in a `.bin` is signed, so the
+tests find damage, not forgery: the endpoint must accept a request only as
+Moonraker's other system changes do. Left to do: the Moonraker side, the
+agent's request, clearing the uploaded file, free space before the upload, and
+a run on a printer.
+
+The page reads the version out of the file's header before the upload
+(`tools/u1bin.py` has the format) and refuses a file without it.
 
 ## Not yet
 
-The plugins (the Printer Plugins list, install and remove) and the rest of
-HelixScreen's Kiln settings come later. A link from Fluidd's and Mainsail's
-side bar is still to do.
+- The settings under "On the printer's screen only". HelixScreen keeps them in
+  its own `settings.json`; the browser needs a way to read and write it.
+- The setup wizard's steps in the browser (`/printer/ad5x_setup/control` has
+  them all).
+- Bed Heat Soak, Purge Box and Filament Auto-Refill.
+- Russian.
+- A link from Fluidd's and Mainsail's side bar.
 
 ## Development
 
-Open the file from a local web server with `?printer=` naming a printer's
-Moonraker:
+Open the file from a local web server with `?printer=` naming a printer:
 
 ```
 python -m http.server 8779
-http://localhost:8779/index.html?printer=http://10.0.1.173:7125
+http://localhost:8779/index.html?printer=http://10.0.1.173
 ```
 
-Kiln's Moonraker allows `localhost` origins (`cors_domains`).
+Kiln's Moonraker allows `localhost` origins (`cors_domains`). A test page may
+set `window.KILN_DEV` before the script to answer in Moonraker's place.
 
 ## Files
 
