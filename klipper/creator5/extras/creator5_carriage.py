@@ -382,6 +382,9 @@ class Creator5Carriage:
         s = self.setup
         ref = self._reference()
         s.status("Homing", progress=.2, action="homing")
+        # The last print's mesh: it isn't the bare bed's, and with it every
+        # move along X or Y moves Z too, refused until Z is homed
+        s.run_gcode("BED_MESH_CLEAR")
         s.run_gcode("G28 X Y")
         # From here on Z is the bare bed's
         self.plate_off = True
@@ -1096,6 +1099,7 @@ class Creator5Carriage:
         how far the tools measured before moved with that"""
         self._idle_again()
         self._clean([n])
+        self._mark(n, 'now')    # clean, not measured yet
         self._docked()
         self._stay_awake()
         self._cool()

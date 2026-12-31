@@ -48,13 +48,15 @@ class World:
                  mounted=-1, temp=22., target=0., heights=None, shift=None, unmeasured=0,
                  stuck=False, homed="", xy=None, back_in=(), hands=None,
                  material=None, auto=False, checked=True, impossible=None,
-                 plastic=None):
+                 plastic=None, mesh=False):
         # fail: what fails, or (what, how often)
         self.log, self.answers = [], answers or {}
         self.fail, self.fails = fail if isinstance(fail, tuple) else (
             fail, 10 ** 6)
         self.moved, self.abort_requested = [], False
         self.done, self.cleared, self.went_on = None, '', False
+        self.mesh, self.z_homed = mesh, 'z' in homed
+        self.marks_cooling = None
         w = self
         heater = Obj(get_status=lambda e: {'temperature': temp,
                                            'target': target})
@@ -158,6 +160,15 @@ class World:
             self.tc.trial_shift = script
         if script == "TOOL_DOCK_SHIFT SAVE=1":
             self.tc.trial_shift = None
+        # A print's mesh moves Z along with X and Y
+        if script == "BED_MESH_CLEAR":
+            self.mesh = False
+        elif script == "M84":
+            self.z_homed = False
+        elif script == "G28 Z":
+            self.z_homed = True
+        elif "G1 X" in script and self.mesh and not self.z_homed:
+            raise CommandError("Must home axis first: " + script)
         if self.fail and self.fail in script and self.fails > 0:
             self.fails -= 1
             raise CommandError("failed: " + script)
@@ -165,6 +176,8 @@ class World:
     def ask(self, title, text, buttons, until=None):
         self.log.append("? " + title)
         self.text = " ".join(text)
+        if "nozzle once more" in title:
+            self.marks_cooling = self.m.get_status(0.)['tools']
         for key, do in self.hands.items():
             if key in title:
                 do(self)
@@ -438,8 +451,15 @@ check("... cleaned: only that tool, then the axes and the pin again, and on"
       and at(w, "T1's nozzle once more") > i
       and "G28 X Y" in after and "TOOL_ALIGN_MEASURE TARGET=PROBE" in after
       and any("SAVE AXES=Z" in x for x in after))
+check("... cleaned isn't measured: its mark waits for that",
+      w.marks_cooling == ['done', 'now', '', ''])
 check("... the tools measured before stay, moved by what the pin moved",
       "TOOL_ALIGN_CLEAR" not in after and w.moved == [(0., 0.)])
+w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "clean",
+                        "Go on with": "skip"}, mesh=True,
+               fail=("HEIGHT TARGET=T1", 1), **H)
+check("... with the last print's mesh still in use too (%s)" % (err,),
+      err is None and any("SAVE AXES=Z" in x for x in w.log))
 w, m, err = go(answers={"nozzles clean": "ok", "couldn't be": "again",
                         "Go on with": "skip"},
                fail=("HEIGHT TARGET=T1", 2), **H)
