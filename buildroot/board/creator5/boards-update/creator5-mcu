@@ -101,19 +101,12 @@ us_umount() { [ -n "$AD5X_USERSHARE" ] || { sync; umount "$US" 2>/dev/null; }; }
 
 arm_stock() {	# Flashforge's own board update, at its system's next start
 	us_mount || return 1
-	# The newest version's folder, as its app_startup.sh picks it
-	c=$(ls -d "$US"/PROGRAM/control/[0-9]* 2>/dev/null | sort -V | tail -n 1)
+	c=$(stock_boards_dir "$US")
 	if [ -z "$c" ]; then
 		say "no control directory on usershare: Flashforge's system can't restore the boards itself"
 		us_umount; return 1
 	fi
-	bad=
-	for f in run.sh IAPCommand ISPCommand heaterBoard.hex eBoard.hex levelBoard.hex mainBoardGD.hex; do
-		sum=$(sed -n "s|^\([0-9a-fA-F]\{32\}\)[ *]*\(\./\)\{0,1\}$f\$|\1|p" "$c/md5sum.list" 2>/dev/null | head -n 1)
-		if [ ! -f "$c/$f" ]; then bad="$bad $f(missing)"
-		elif [ -z "$sum" ] || [ "$(md5sum < "$c/$f" | cut -d' ' -f1)" != "$sum" ]; then bad="$bad $f"
-		fi
-	done
+	bad=$(stock_boards_bad "$c")
 	touch "$c/Update"; rc=$?
 	us_umount
 	[ $rc = 0 ] || { say "couldn't arm Flashforge's board update"; return 1; }
@@ -309,6 +302,7 @@ status() {
 }
 
 . "${AD5X_LIB:-/usr/lib/ad5x}/printer.sh"
+. "${AD5X_LIB:-/usr/lib/ad5x}/stock-boards.sh"
 kiln_creator5 || { echo "creator5-mcu: the Creator 5's only" >&2; exit 2; }
 case "$1" in
 boot | arm-stock)

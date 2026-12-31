@@ -6,7 +6,9 @@ v1.3.1-rc8 are in `CHANGELOG.md`.
 
 ## Unreleased
 
-- **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again; that part hasn't been tried yet. The update was tried on one Creator 5 Pro that ran older Kiln firmware, not yet right after an install from Flashforge's system.
+- **the four boards get Kiln's firmware by themselves.** Until now an owner would have had to write it by hand, so a printer that came from Flashforge's system couldn't print. Kiln OS now checks the boards at every start and updates them before Klipper starts. Right after an install the screen asks once to switch the printer off and on. Flashforge's own board update is prepared before the first write, so that its system puts its firmware back when it starts again. Both ways were tried on one Creator 5 Pro.
+
+- **Return to Flashforge firmware** works as on the AD5X: Settings > System on the touch screen restarts into the recovery OS, which puts Flashforge's system back and prepares its board update. Then switch the printer off and on. Boot into recovery is there too. Tried on one Creator 5 Pro: Flashforge's system wrote its firmware back to all four boards. Don't switch the printer off while it does that.
 
 - **the main board's firmware has a version of its own** that changes with the motor control. Two different files had the same version before.
 

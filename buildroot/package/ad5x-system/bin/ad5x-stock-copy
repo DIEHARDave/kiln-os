@@ -92,6 +92,8 @@ done
 ( cd "$SRC" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ) || fail "$SRC doesn't match its SHA256SUMS"
 files="kernel.img rootfs.squashfs SHA256SUMS"
 [ -f "$SRC/MANIFEST.txt" ] && files="$files MANIFEST.txt"
+# The Creator 5's first installer saved the other slot's kernel too
+[ -f "$SRC/kernel2.img" ] && grep -q ' \*\{0,1\}kernel2.img$' "$SRC/SHA256SUMS" && files="$files kernel2.img"
 if [ -f "$SRC/boot.img" ] && [ -f "$SRC/boot.img.sha256" ]; then
 	if ( cd "$SRC" && sha256sum -c boot.img.sha256 >/dev/null 2>&1 ); then
 		files="$files boot.img boot.img.sha256"

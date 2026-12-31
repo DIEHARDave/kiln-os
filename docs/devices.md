@@ -243,8 +243,8 @@ without `addable` counts as not addable.
 | `net.ethernet` | wired network | yes | no | no | 1.20 | network screens |
 | `net.wifi` | Wi-Fi | yes | yes | no | 1.22 | |
 | `camera` | a camera | yes | yes | yes | 1.20 | timelapse, webcam |
-| `os.return_stock` | Kiln OS can put the vendor's firmware back | yes | no | no | 1.20 | Return to Flashforge (kiln_os `return_stock`; the Creator 5's HelixScreen 0120) |
-| `os.boot_recovery` | a recovery OS to boot into | yes | no | no | 1.20 | Boot into recovery (kiln_os `boot_recovery`; the Creator 5's HelixScreen 0120) |
+| `os.return_stock` | Kiln OS can put the vendor's firmware back | yes | yes | no | 1.20 | Return to Flashforge (kiln_os `return_stock`; the Creator 5's HelixScreen 0120) |
+| `os.boot_recovery` | a recovery OS to boot into | yes | yes | no | 1.20 | Boot into recovery (kiln_os `boot_recovery`; the Creator 5's HelixScreen 0120) |
 | `os.extended_memory` | Extended memory mode (512 MiB boards) | yes | no | no | 1.20 | Extended memory (kiln_os `memory_mode`, 512 MiB boards) |
 | `os.own_bootloader` | Kiln's own boot loader can be installed | yes | no | no | 1.22 | |
 | `display.touch` | a touch screen | yes | yes | no | 1.22 | |

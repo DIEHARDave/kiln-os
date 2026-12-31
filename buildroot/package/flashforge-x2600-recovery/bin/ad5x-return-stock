@@ -99,6 +99,14 @@
 # the kernel a whole Linux-5.10 uImage (header and data CRCs), the root a
 # stock squashfs (/etc/ota_bin in it, no Kiln OS release file).
 #
+# The Creator 5 and 5 Pro (the image has /usr/lib/ad5x-recovery/stock-known)
+# use the same steps, with these differences: from a USB stick only a copy
+# whose root is on that list is taken (nothing else tells an AD5X's files
+# apart) and no Flashforge package (none has been opened yet); stock's own
+# board update must be there and whole (md5sum.list) before anything is
+# written, since stock can't use boards that run Kiln's firmware; step 7
+# arms Update alone. There is no IFS and no Kiln boot loader there.
+#
 # Under Kiln's boot loader (Kiln's SPL in the first MiB) the printer ends
 # with Flashforge's own boot loader back when this printer's boot.img is
 # found (steps 5 and 6; --keep-kiln-spl leaves them out), else with stock
@@ -229,6 +237,13 @@ LIB=${AD5X_LIB:-/usr/lib/ad5x}
 # stock_ifs_skip, stock_ifs_klipper_on: stock's IFS step off (issue #124)
 [ -f "$LIB/stock-ifs.sh" ] || { echo "ad5x-return-stock: no $LIB/stock-ifs.sh" >&2; exit 1; }
 . "$LIB/stock-ifs.sh"
+# stock_boards_*: stock's own board update (which printer's, whole, armed)
+[ -f "$LIB/stock-boards.sh" ] || { echo "ad5x-return-stock: no $LIB/stock-boards.sh" >&2; exit 1; }
+. "$LIB/stock-boards.sh"
+# KNOWN: the sha256 of this printer's known stock roots, one per line (the
+# Creator 5's image only). With it, stock files that aren't this printer's
+# own copy must have one of these roots, and no update package is taken
+KNOWN=${AD5X_RECOVERY_LIB:-/usr/lib/ad5x-recovery}/stock-known
 FFDEC=${AD5X_FF_DECRYPT:-ad5x-ff-decrypt}
 
 ME=ad5x-return-stock
@@ -534,6 +549,16 @@ check_set() {
 	echo "$l" | grep -q '/etc/ad5x-release$' && { WHY="the root is a Kiln OS image, not stock"; return 1; }
 	return 0
 }
+# known_root ROOTFS: with a list of this printer's known stock roots (KNOWN),
+# whether this is one of them. The stock systems of the AD5X and the
+# Creator 5 look alike (same layout, kernel name and release), so nothing
+# else tells another printer's files on a stick apart
+known_root() {
+	[ -f "$KNOWN" ] || return 0
+	grep -qx "$(sha_n "$1" "$(rc_squashfs_used "$1")")" "$KNOWN" && return 0
+	WHY="not known to be this printer's stock system (its root isn't on the list of known ones)"
+	return 1
+}
 # sums_ok DIR SUMS FILE...: each FILE's sha256 as SUMS lists it
 sums_ok() {
 	local d s f w
@@ -547,10 +572,12 @@ sums_ok() {
 # A stock copy (/data/ad5x/stock or kiln-stock-backup): kernel.img,
 # rootfs.squashfs, SHA256SUMS; boot.img (+ .sha256) if there
 try_copy() {	# DIR DESC KIND
+	WHY=
 	[ -f "$1/kernel.img" ] && [ -f "$1/rootfs.squashfs" ] && [ -f "$1/SHA256SUMS" ] ||
 		{ WHY="no kernel.img, rootfs.squashfs and SHA256SUMS"; return 1; }
 	sums_ok "$1" SHA256SUMS kernel.img rootfs.squashfs || return 1
 	check_set "$1/kernel.img" "$1/rootfs.squashfs" || return 1
+	[ "$3" != copy ] || known_root "$1/rootfs.squashfs" || return 1
 	SK=$1/kernel.img SR=$1/rootfs.squashfs SDESC=$2 SKIND=$3 SFILE=
 	[ "$3" = copy ] && SFILE=$1
 	[ -f "$1/boot.img" ] && BOOT_CANDS="$BOOT_CANDS $1/boot.img"
@@ -565,6 +592,7 @@ try_backup() {	# DIR
 	[ -f "$1/$k" ] && [ -f "$1/$r" ] || { WHY="no $k and $r"; return 1; }
 	sums_ok "$1" SHA256SUMS $k $r || return 1
 	check_set "$1/$k" "$1/$r" || return 1
+	known_root "$1/$r" || return 1
 	SK=$1/$k SR=$1/$r SDESC="the install stick's backup ${1##*/} (stock from slot $sl)"
 	SKIND=backup SFILE=${1##*/}
 	[ -f "$1/boot.img" ] && sums_ok "$1" SHA256SUMS boot.img && BOOT_CANDS="$BOOT_CANDS $1/boot.img"
@@ -579,6 +607,7 @@ try_backup() {	# DIR
 try_tgz() {	# FILE
 	local F h C av names kn O v V t n s m i tot out c w
 	F=$1
+	[ -f "$KNOWN" ] && { WHY="Flashforge's update packages aren't supported on this printer yet"; return 1; }
 	[ "$(head -c 8 "$F" 2>/dev/null)" = Salted__ ] || { WHY="not an encrypted Flashforge package"; return 1; }
 	h=$(sha "$F"); C=$WORK/tgz-$h
 	if [ -f "$C/ok" ] && [ -f "$C/kernel.img" ] && [ -f "$C/rootfs.squashfs" ] &&
@@ -639,7 +668,8 @@ try_tgz() {	# FILE
 }
 usershare_mount() {	# usershare read-only, once (unmounted at exit)
 	if [ -z "$us_mnt" ]; then
-		us_mnt=$AD5X_RUN/return-stock-usershare
+		# this run's own: the screen's check may run at the same time
+		us_mnt=$AD5X_RUN/return-stock-usershare.$$
 		mkdir -p "$us_mnt"
 		mount -t ext4 -o ro "$P6" "$us_mnt" 2>/dev/null || { rmdir "$us_mnt"; us_mnt=; return 1; }
 	fi
@@ -967,6 +997,7 @@ else
 				[ -d "$d" ] || continue
 				try "$d" && { found=1; break 2; }
 			done
+			[ -f "$KNOWN" ] && continue
 			for f in $(ls "$m"/AD5X-*.tgz "$m"/AD5X-*.TGZ 2>/dev/null | sort -r); do
 				try "$f" && { found=1; break 2; }
 			done
@@ -982,7 +1013,26 @@ if [ -n "$found" ]; then
 	[ -z "$SFILE" ] || say "source_file: $SFILE"
 else
 	bad "no Flashforge stock files found. Tried:${tried:- nothing}"
-	say "  Put Flashforge's update file (AD5X-*.tgz, from Flashforge's website) on a USB stick and check again"
+	if [ -f "$KNOWN" ]; then
+		say "  Put the copy of this printer's stock files (the folder $MARK) on a USB stick and check again"
+		say "source_none: copy"
+	else
+		say "  Put Flashforge's update file (AD5X-*.tgz, from Flashforge's website) on a USB stick and check again"
+	fi
+fi
+# The Creator 5's boards: its stock system needs its own firmware on them, and
+# only its own board update puts that back (step 7). Not whole: refused now,
+# while Kiln OS still works
+if [ -f "$KNOWN" ]; then
+	bd=
+	if ! usershare_mount; then bad "usershare doesn't mount: stock's board update is there"
+	elif ! bd=$(stock_boards_dir "$us_mnt") || ! stock_boards_kind "$bd" >/dev/null; then
+		bad "no board update of stock's on usershare (PROGRAM/control): stock couldn't put its firmware back on the boards"
+	else
+		bw=$(stock_boards_bad "$bd")
+		if [ -z "$bw" ]; then ok "stock's board update: control ${bd##*/}, whole"
+		else bad "stock's board update (control ${bd##*/}) isn't whole:$bw: stock couldn't put its firmware back on the boards"; fi
+	fi
 fi
 # A usershare made by Kiln OS's PC tool (tools/ad5x_usershare.py, after the
 # factory's was lost): Flashforge's programs and settings aren't on it
@@ -1216,8 +1266,12 @@ done_6() {
 # run's own results count too (ARMED, CFG_FAILED, USBOOT_FAILED): a data
 # partition too full to write printer.cfg can't take the state either
 ARMED= CFG_FAILED= USBOOT_FAILED=
+# The Creator 5: the record alone doesn't count, Update has to be there. Its
+# flasher removes it after the first board, so a power cut during stock's own
+# update leaves boards that only a new return repairs
+still_armed() { [ ! -f "$KNOWN" ] || [ -e "$bd/Update" ]; }
 done_7() {
-	[ -n "$ARMED" ] || [ "$(stval boards)" = armed ] || return 1
+	[ -n "$ARMED" ] || { [ "$(stval boards)" = armed ] && still_armed; } || return 1
 	if cfg_scan; then [ -n "$CFG_FAILED" ] || [ "$(stval cfg)" = failed ] || return 1; fi
 	if [ -n "$US_BOOT" ] && ! us_has_boot; then
 		[ -n "$USBOOT_FAILED" ] || [ "$(stval usboot)" = failed ] || return 1
@@ -1436,7 +1490,7 @@ us_rw() {
 		US_RW=$us_mnt
 		mount -o remount,rw "$US_RW" 2>/dev/null || { US_RW=; return 1; }
 	else
-		US_RW=$AD5X_RUN/return-stock-us-rw
+		US_RW=$AD5X_RUN/return-stock-us-rw.$$
 		mkdir -p "$US_RW"
 		mount -t ext4 "$P6" "$US_RW" 2>/dev/null || { rmdir "$US_RW"; US_RW=; return 1; }
 	fi
@@ -1449,18 +1503,13 @@ us_rw_end() {
 	return 0
 }
 arm_boards() {	# stock's own board update at its first start (Update, UpdateM)
-	local c r
+	local c r m
 	us_rw || return 1
-	c=$(ls -d "$US_RW"/PROGRAM/control/[0-9]* 2>/dev/null | awk -F/ '{ split($NF, v, ".");
-		printf "%06d%06d%06d %s\n", v[1], v[2], v[3], $0 }' | sort | tail -n 1 | cut -d' ' -f2)
 	r=1
-	[ -n "$c" ] && [ -f "$c/AD5X.bin" ] && touch "$c/Update" "$c/UpdateM" && r=0
-	# Its run.sh writes the IFS too: off unless the IFS runs Kiln's Klipper
-	# firmware (lib/stock-ifs.sh)
-	if [ $r = 0 ]; then
-		m=$(stock_ifs_skip "$c" "$AD5X_DATA")
-		[ -n "$m" ] && say "  $m"
-	fi
+	# On the AD5X its run.sh writes the IFS too: off unless the IFS runs
+	# Kiln's Klipper firmware (lib/stock-ifs.sh)
+	c=$(stock_boards_dir "$US_RW") && m=$(stock_boards_arm "$c" "$AD5X_DATA") && r=0
+	[ $r = 0 ] && [ -n "$m" ] && say "  $m"
 	us_rw_end
 	return $r
 }
@@ -1524,14 +1573,17 @@ step_7_more() {
 	return 0
 }
 step_7() {
-	if [ "$(stval boards)" != armed ]; then
+	if [ "$(stval boards)" != armed ] || ! still_armed; then
 		if arm_boards; then
 			say "  stock's board update armed: at its first start stock writes its own board firmware back"
 		else
+			# The Creator 5's stock system can't do anything with Kiln's
+			# firmware on the boards: not without it
+			[ -f "$KNOWN" ] && return 1
 			note "couldn't arm stock's board update (usershare): if the boards keep Kiln OS's Klipper, docs/ad5x/mcu-flashing.md"
 		fi
-		# Kiln OS's record of its eboard flash no longer holds
-		rm -f "$AD5X_DATA/ad5x/mcu/eboard"
+		# Kiln OS's record of its board flashes no longer holds
+		rm -f "$AD5X_DATA/ad5x/mcu/eboard" "$AD5X_DATA/ad5x/mcu/eheaterboard" "$AD5X_DATA/ad5x/mcu/levelboard"
 		# Nor its record of the IFS slot in the toolhead (never stops the
 		# return; before boards=armed: a stop here does it again)
 		if kv=$(ifs_forget "$KVARS"); then

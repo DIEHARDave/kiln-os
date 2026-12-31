@@ -33,6 +33,10 @@ define FLASHFORGE_X2600_INSTALL_TARGET_CMDS
 	# ad5x-boot-recovery reads it on both printers
 	$(INSTALL) -D -m 0644 $(@D)/lib/stock-ifs.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/stock-ifs.sh
+	# Stock's own board update, armed before Kiln writes a board
+	# (creator5-mcu)
+	$(INSTALL) -D -m 0644 $(@D)/lib/stock-boards.sh \
+		$(TARGET_DIR)/usr/lib/ad5x/stock-boards.sh
 	$(INSTALL) -D -m 0644 $(@D)/lib/kernel.sh \
 		$(TARGET_DIR)/usr/lib/ad5x/kernel.sh
 	# Our kernel's start from the stock 5.10 (S00ad5x-kernel; the Creator
