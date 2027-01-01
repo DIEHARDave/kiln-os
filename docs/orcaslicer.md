@@ -75,10 +75,11 @@ SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]
   plugin, on by default) and the tower purges, with "Flush into objects'
   infill" or "Flush into objects" if they are on. The value stays on the
   printer until a file sets another one, so every file sets it.
-- `PRINT_START` (`docs/print-start.md`): home, heat, purge and brush at
-  the box, bed heat soak, mesh of the print area, the saved Z offset, then
-  the first slicer tool loaded from its IFS slot (T0 = slot 1 unless
-  `IFS_MAP_TOOL` maps it).
+- `PRINT_START` (`docs/print-start.md`): home, then the first slicer tool
+  loaded from its IFS slot (T0 = slot 1 unless `IFS_MAP_TOOL` maps it) at
+  the box while the bed heats, only when it isn't in the nozzle already,
+  brush, bed heat soak, mesh of the print area, the saved Z offset and the
+  prime line.
 - The temperatures come from the **filament** profile: for PLA as
   Flashforge's Generic PLA, set Nozzle (initial layer and other layers) to
   220 and the bed for every plate type to 55 (first layer) / 50 there. Because this line has the temperature
@@ -131,7 +132,8 @@ colour change then purges once, the push plus that length. Or let the two
 colours decide the length: `purge_by_color` (`docs/ifs-purge-tuning.md`).
 
 With the prime tower on, the start G-code above sets purge mode 0: the
-printer only primes the nozzle at the box (12 mm), and OrcaSlicer's tower
+printer only primes the nozzle (12 mm; on layer 1 at the box, from layer
+2 on usually at the tower), and OrcaSlicer's tower
 and flush volumes do the purging; "Flush into objects' infill" and "Flush
 into objects" (per object) move part of it into the print
 (`docs/zmod-compat.md`, "Purge modes").

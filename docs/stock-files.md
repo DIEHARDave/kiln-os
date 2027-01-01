@@ -12,8 +12,8 @@ printer or a backup into a local folder that git ignores. The idea is LineageOS'
 | Creator 5 / 5 Pro | [`buildroot/board/creator5/stock-files.txt`](../buildroot/board/creator5/stock-files.txt) |
 
 The Creator 5 has one so far; `tools/check_printers.py` checks the format of every
-printer's that has one. The AD5X has none: upstream's `vendor-files.txt`
-([devices.md](devices.md), "Vendor files") is the list both printers share, and the two
+printer's that has one. The AD5X has none. Each printer also has a `vendor-files.txt`
+([devices.md](devices.md), "Vendor files"), empty so far for both; the two kinds of list
 are to be merged.
 
 ## The manifest

@@ -41,11 +41,10 @@ kernel-ingenic66/          the X2600 kernel: one <device>.dts per device;
 kernel-mainline/           the AD5X's opt-in 7.3: patches/shared, patches/ad5x
 klipper/
   <device>/                a device's own Klipper files (klipper/creator5/)
-  (top level)              Kiln's macros and extras together with the
-                           AD5X's config, not sorted yet: moving them
-                           would change the AD5X's installed files, so it
-                           waits for the start/end sequences to call
-                           device hooks
+  common/                  what every device gets: Klipper modules
+                           (extras/), shared macros, features.toml
+  plugins/                 the shipped plugins
+  mcu-*/                   the boards' firmware
 docs/
   <topic>.md               printer-neutral docs
   <device>/                device docs: hardware, pinout, bring-up, and
@@ -283,8 +282,9 @@ from `device.json` (`docs/api.md`); plugin API 1.22 adds `compatible`,
 feature names) follows the device: `ifs` and `ifs_firmware` need
 `filament.ifs`, `lane_data` `filament.lanes`, `boot_recovery` and `return_stock`
 `os.boot_recovery` and `os.return_stock`, `memory_mode`
-`os.extended_memory`; `soak`, `setup_wizard`, `kernel_retry`
-and `updates` stay the AD5X's. On the AD5X the list is the same as before
+`os.extended_memory`; `soak`, `setup_wizard` and
+`kernel_retry` stay the AD5X's; `updates` is there on another printer
+once its owner turned updates on ("Root agent", below). On the AD5X the list is the same as before
 `device.json`. An image without `device.json` (older than it, running a
 newer Moonraker package) is told by its codename, as before.
 
@@ -336,7 +336,9 @@ of the AD5X and the Creator 5): MIPS32r5 with FP64 and NaN2008, glibc, 5.10
 headers, `ad5x-kernel66` and `ad5x-memtest`; and `rk3328` (the Rockchip
 RK3328 of the Elegoo Neptune 4 Max, experimental, `docs/neptune4max/`):
 aarch64 Cortex-A53, glibc, 6.18 headers, the device's own mainline kernel
-in its fragment; and `r528` (the Allwinner R528 of the Flashforge
+in its fragment; `rk3562` (the Rockchip RK3562 of the Snapmaker U1,
+experimental, `docs/snapmakeru1/`): aarch64 Cortex-A53, glibc, 6.1
+headers; and `r528` (the Allwinner R528 of the Flashforge
 Adventurer 5M, experimental, `docs/ad5m/`): armv7 Cortex-A7 with
 NEON-VFPv4, hard float, glibc, 5.4 headers, because the printer runs its
 own 5.4 kernel. Another CPU family gets its own folder; nothing in
@@ -357,9 +359,9 @@ A device's defconfig is three parts, put together as plain text by
 The fragment's header names the first two: `# platform: x2600` and
 `# base: common`. Without `base: common` the defconfig is the platform's
 lines and the fragment only (the AD5X's recovery OS, its own small
-system). A device of a platform that is still close to another device can
-instead start from that device's defconfig, `# base: ad5x_defconfig` (the
-Creator 5 today); it then has that device's platform. The device's
+system). A defconfig that is still close to another device's can
+instead start from that one, `# base: ad5x_recovery_defconfig` (the
+Creator 5's recovery OS today); it then has that device's platform. The device's
 `device.toml` names the platform in `[soc] platform`, and
 `tools/test_kiln_device.py` checks that it is the one its defconfig is made
 for and that the defconfig has the `[soc.toolchain] br2` lines.
@@ -445,9 +447,9 @@ The check refuses any other value. The platform package writes it with
 its own settings (the confirm command, how a tried start is told, the
 paths, where the boot log goes) into `/etc/kiln/health.conf`:
 `flashforge-x2600.mk` from `lib/health.conf`, `neptune4max-system.mk`
-from its `health.conf`. Today: `printer-stack` on the AD5X and the Neptune
-4 Max, `ssh` on the Creator 5 until a test boot of the printer-stack check
-there. A device moves to `printer-stack` only after a test boot that
+from its `health.conf`. Today: `printer-stack` on the AD5X, the Neptune
+4 Max and the Snapmaker U1, `ssh` on the Adventurer 5M, and on the Creator 5
+until a test boot of the printer-stack check there. A device moves to `printer-stack` only after a test boot that
 shows a good start confirmed and a broken one falling back.
 
 ## Root agent
@@ -523,7 +525,8 @@ package = "squashfs"     # optional: the format of its Kiln OS update file
   with `/usr/lib/kiln/device/return-stock --no-reboot`. The Snapmaker U1's
   starts Snapmaker's firmware in the other slot.
 
-Today: the Neptune 4 Max (`docs/neptune4max/updates.md`), the Snapmaker U1
+Today: the Neptune 4 Max (`docs/neptune4max/updates.md`), the
+Adventurer 5M (`docs/ad5m/README.md`), the Snapmaker U1
 (`docs/snapmakeru1/updates.md`) and the Creator 5 (plugins only: its
 image has no installer, so an install is refused). The paths keep
 their `ad5x` names (`/data/ad5x/kiln-update`, `S68ad5x-update-agent`):

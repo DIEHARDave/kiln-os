@@ -6,7 +6,7 @@ files, temperatures, `printer.objects.*`, history, webcams, the update
 manager's own endpoints) is upstream's API and is documented there:
 
 - Moonraker: <https://moonraker.readthedocs.io/> (the printer runs
-  Moonraker v0.11.0 with a few patches, `buildroot/package/moonraker/`;
+  Moonraker v0.11.0 with a few patches, `buildroot/patches/shared/moonraker/`;
   the ones that change the API are described below)
 - Klipper status objects and G-code: <https://www.klipper3d.org/Status_Reference.html>,
   <https://www.klipper3d.org/G-Codes.html>
@@ -180,8 +180,8 @@ manager's `Kiln OS` entry (`version`) there.
 | `return_stock` | `POST /machine/kiln_os/return_stock`. A printer with a way back to the maker's firmware (`os.return_stock`): the AD5X, the Creator 5 and the Snapmaker U1 |
 | `3mf_upload` | Uploads of sliced `.gcode.3mf` are unpacked to G-code; form field `plate` |
 | `print_error` | Upload replies carry `print_error` when a requested print didn't start |
-| `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`), and `POST /machine/kiln_os/channel`. The AD5X's only (releases are made for it and installed into its slots) |
-| `lane_data` | The `lane_data` database namespace is kept up to date (`[kiln_lanes]` loaded); with AFC in Klipper by AFC, not Kiln ([lane_data](#database-namespace-lane_data)). The AD5X's only (its IFS) |
+| `updates` | The update manager has the `Kiln OS` entry (present unless `[kiln_os]` lost its `[update_manager]`), and `POST /machine/kiln_os/channel`. The AD5X, and another printer whose image installs Kiln OS updates and whose owner turned them on (["Kiln OS"](#kiln-os)) |
+| `lane_data` | The `lane_data` database namespace is kept up to date (`[kiln_lanes]` loaded); with AFC in Klipper by AFC, not Kiln ([lane_data](#database-namespace-lane_data)). A printer with filament lanes (`filament.lanes`): the AD5X's IFS slots, a tool changer's tools |
 | `memory_mode` | This printer has 512 MiB and can use Extended memory mode: `/machine/kiln_os/memory`, `KILN_MEMORY_MODE`. Absent on 256 MiB printers, and on another printer than the AD5X |
 | `ifs_firmware` | `GET`/`POST /machine/kiln_os/ifs_firmware`, the IFS firmware switch. Whether it can be offered on this printer is its `available`. The AD5X's only |
 | `webui` | `GET`/`POST /machine/kiln_os/webui`, `KILN_WEBUI`: the web interface on port 80, Fluidd or Mainsail. Which ones this printer has is its `available` |
@@ -194,8 +194,9 @@ has what it needs. Which printer the image is for, and its hardware, is
 and `ifs_firmware` need its `filament.ifs` feature, `lane_data` its
 `filament.lanes` (the AD5X's IFS slots, the Creator 5's tools),
 `boot_recovery` and `return_stock` its `os.boot_recovery` and
-`os.return_stock`, `memory_mode` its `os.extended_memory`; `soak`, `setup_wizard`, `kernel_retry` and `updates`
-are the AD5X's only. On an image without `device.json` (older than it,
+`os.return_stock`, `memory_mode` its `os.extended_memory`; `soak`, `setup_wizard` and `kernel_retry`
+are the AD5X's only; `updates` is too, unless another printer's owner
+turned its Kiln OS updates on. On an image without `device.json` (older than it,
 with a newer Moonraker) os-release's `VERSION_CODENAME` decides (`AD5X`,
 `Creator5`; none counts as `AD5X`) and all ten are the AD5X's only. On
 the AD5X the list is the same either way. Where one isn't offered, `POST
@@ -300,7 +301,7 @@ Errors:
 | Status | Reason | When |
 |---|---|---|
 | 400 | `bad_parameter` | No `channel`, or one other than `stable` or `test` (case and spaces don't matter) |
-| 409 | `not_available` | Another printer than the AD5X (no Kiln OS updates there): `Not available on this printer (updates)` |
+| 409 | `not_available` | Another printer than the AD5X without Kiln OS updates, or with them off: `Not available on this printer (updates)` |
 | 503 | `database_unavailable` | Moonraker's database is not loaded |
 
 Since v0.1.0-rc1.
@@ -454,7 +455,8 @@ on the printer, on usershare, or on a USB stick, or Flashforge's own
 there (`docs/install.md`, "Going back to stock"). This request itself
 writes only the boot flag and the request file
 `/data/ad5x/return-stock/request`. No parameters; the same answer, checks
-and errors as `boot_recovery`. The touch screen's Settings > System >
+and errors as `boot_recovery`, and 409 `ifs_klipper` while the IFS is set
+to Kiln's Klipper firmware (switch it to Stock first). The touch screen's Settings > System >
 "Return to Flashforge firmware" uses it.
 
 ```sh
@@ -936,7 +938,7 @@ Since v0.0.10.
 ### POST /server/files/upload
 
 Upstream's upload, with two additions (Moonraker patches 0003 and 0004 in
-`buildroot/package/moonraker/`).
+`buildroot/patches/shared/moonraker/`).
 
 **Sliced .3mf files print** (feature `3mf_upload`). A `.3mf` uploaded to
 `gcodes` with sliced plates inside (OrcaSlicer "Use 3MF instead of G-code",
@@ -1147,7 +1149,7 @@ The OS itself. `name` and key are both `Kiln OS` (with the space). On
 the AD5X, and on another printer only where its image installs Kiln OS
 updates through the root agent's device mode and its owner turned them on
 (`/data/ad5x/os-updates.enable`, read at Moonraker's start; [devices.md](devices.md)
-"Root agent"; today the Neptune 4 Max). Elsewhere there is no `Kiln OS`
+"Root agent"; for example the Neptune 4 Max). Elsewhere there is no `Kiln OS`
 entry. Another printer's `klipper` and `moonraker` entries are upstream's
 plain ones (below).
 
@@ -1282,8 +1284,10 @@ reads empty (`present`) is an empty lane; set a tool with
 record, so a key Kiln doesn't write, or a record another program wrote
 under those keys, is gone at Kiln's next write (at each Klipper start and
 whenever a slot changes). To change a slot, send `IFS_SET_MATERIAL`
-(below); don't write these records. Other keys of the namespace (`T0`,
-...) are left alone.
+(below); don't write these records. Other keys of the namespace are left
+alone, except what AFC or Happy Hare left behind for the same tools
+(`T0`..`T3`, `lane0`): without them in Klipper, Kiln deletes those records
+at Klipper's start (since v1.3.1).
 
 ```sh
 curl 'http://PRINTER/server/database/item?namespace=lane_data'
@@ -1303,7 +1307,7 @@ curl 'http://PRINTER/server/database/item?namespace=lane_data'
 
 | Field | Type | |
 |---|---|---|
-| key `lane1`..`lane4` | | IFS slot 1-4 |
+| key `lane1`..`lane4` | | IFS slot 1-4 (up to `lane16` behind a splitter board) |
 | `writer` | string | `"kiln"`: Kiln's signature, as the lane status draft spec (github.com/prestonbrown/lane-status-spec, "One writer per machine") asks of the one writer. Since v1.2.0 (API 1.14) |
 | `lane` | string | Slicer tool index, `"0"`-`"3"` (slot 1 = T0, the default tool map) |
 | `material` | string | Material type, "" when the slot has no filament or no type set |
@@ -1426,9 +1430,9 @@ The IFS (4-slot filament unit). Absent when a plugin drives the IFS
 | `selected` | int or null | Slot the selector points at |
 | `inserted` | list of 4 bool | A spool was inserted in that slot and not yet fed up (stock behaviour) |
 | `silk` | list of 4 int | Raw per-slot filament sensor value; diagnostic, meaning differs by `mode` |
-| `stall` | list of 4 int | Raw per-slot buffer/stall value; diagnostic |
+| `stall` | list of 4 int | Raw per-slot stall (filament motion) sensor value; diagnostic |
 | `colors` | list of 4 (string or null) | Slot colours `#RRGGBB` |
-| `channel_count` | int | 4 |
+| `channel_count` | int | 4, or what a splitter board reports (up to 16; the per-slot fields here then cover 1-n). Since v1.3.0 |
 | `active_channel` | int or null | Same as `selected` |
 | `loaded_channels` | list of int | Slots with filament at the IFS |
 | `pending_insert_channels` | list of int | Slots from `inserted` |
@@ -1460,7 +1464,7 @@ What is in each slot. Since v0.0.1.
 | Field | Type | |
 |---|---|---|
 | `available` | bool | Always true |
-| `channel_count` | int | 4 |
+| `channel_count` | int | As `printer.ifs` `channel_count`: 4, or more behind a splitter board |
 | `slots` | object | `"1"`-`"4"` → `{"type": string or null, "color": "#RRGGBB" or null, "temp": number or null, "spool_id": int or null, "vendor": string or null, "name": string or null, "filament_id": string or null, "bed_temp": int or null}`; `temp` is the slot's own temperature or the material's default; the last five are the spool's details as `IFS_SET_MATERIAL` set them (since v1.0.1, plugin API 1.12) |
 | `loaded` | object or null | The loaded slot's entry, null none |
 | `temperatures` | object | Material → handling temperature (`PLA` 220, `PETG` 250, ...) |

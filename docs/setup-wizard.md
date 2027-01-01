@@ -20,9 +20,9 @@ install). Our AD5X steps are added by a HelixScreen patch:
 | 1 | Touch calibration (on a fresh install always: the seed has no valid calibration; skipped once one is saved) | HelixScreen |
 | 2 | Language (English or Russian, patch 0033) | HelixScreen |
 | 3 | **How much the screen explains** (first 3D printer, new to this printer, no tutorials; a tap answers and goes on) | HelixScreen (patch 0156) |
-| 4 | Wi-Fi (optional) | HelixScreen |
-| 5 | Connection (auto, local Moonraker) | HelixScreen |
-| 6 | **Time zone** | HelixScreen (patch 0006) |
+| 4 | Appearance & Region (with the time zone), then Screen & Power | HelixScreen |
+| 5 | Wi-Fi (optional) | HelixScreen |
+| 6 | Connection (auto, local Moonraker) | HelixScreen |
 | 7 | **Nozzle size** (`SET_NOZZLE_SIZE`) | HelixScreen (patch 0008) |
 | 8 | **Self-check** | AD5X step, `STEP=selfcheck` |
 | 9 | **Vibration compensation** | AD5X step, `STEP=shaper` |
@@ -760,7 +760,8 @@ and `sensor_object`'s status `enabled`), the step first explains both ways
     question "Print and measure" or "Skip" (`xy_text`), with more than one
     tool.
 
-`TOOLS=1,3` (endpoint param `tools`) runs only those tools. The result names
+`TOOLS=1,3` (on the endpoint inside its `params` object: `"params":
+{"tools": "1,3"}`) runs only those tools. The result names
 the tools measured or set, the ones skipped, and whether X/Y was aligned.
 `printer.kiln_tool_offsets`: `xy` (an `xy_gcode` is set), `sensor` (the bed
 sensor is offered now), `last` (the last result).
@@ -965,7 +966,10 @@ only updates about every 0.3 s: roughly ±5 mm at 1200 mm/min, ±15 mm at
   - the load distance for each slot with filament (or `CHANNEL=`);
   - the tube test, only with `TUBE=1` and two slots.
 
-  Every lane is released (`F39`) at the end. Refused during a print.
+  Every lane is released (`F39`) at the end. Refused during a print. With
+  the IFS on Klipper firmware the speed sweep and the tube test are left
+  out (no stall detection on the feeder): the feed speed and the tube
+  pull-back stay as they are.
 - **Unload** (`ifs_unload_dist`): a real unload of the loaded slot: lift,
   cut, then IFS and extruder pull until the sensor stops it, with a
   90 mm limit. Saved value = mm until the sensor cleared + 10, rounded
@@ -1162,11 +1166,11 @@ and carries `wizard_completed: false` so the wizard runs once. Printers that
 already have settings keep theirs and see no wizard after
 an update.
 
-## HelixScreen side (`buildroot/patches/ad5x/helixscreen/000*.patch`)
+## HelixScreen side (`buildroot/patches/shared/helixscreen/`, `buildroot/patches/ad5x/helixscreen/`)
 
-Patches on HelixScreen v1.2.0-alpha.5 (93 files, `0001` to `0103`; the missing
-numbers were dropped because upstream has them or, with 1.2, no longer needs
-them), applied by Buildroot after
+Patches on HelixScreen v1.2.0-beta.1 (the shared folder first; a missing
+number was dropped because upstream has it or, with 1.2, no longer needs
+it, or is another printer's), applied by Buildroot after
 extract (after the `GIT_INIT` hook has committed the pristine tree, so
 upstream's own submodule patching is unaffected; they touch `src/`,
 `include/`, `ui_xml/`, `tests/`, `translations/`, a few `assets/` files, and
@@ -1198,13 +1202,15 @@ from a clean clone of the build dir's `import` commit with `git format-patch`.
 
 ### Steps
 
-One data-driven step class (`src/ui/ui_wizard_ad5x_setup.cpp`,
+One data-driven step class (`src/ui/wizard/ui_wizard_ad5x_setup.cpp`,
 `WizardAd5xSetupStep`), one instance per row of a table (`StepId`, step
 name, XML component, explanation). New `StepId`s `Ad5xSelfcheck` ...
 `Ad5xFinish` sit between `FilamentSensor` and `InputShaper`, so the order
 is: touch calibration (skipped once a valid one is saved; the seed has none),
-language, Wi-Fi, connection (auto, local Moonraker), [hardware pickers,
-collapsed by the preset], time zone, nozzle size, **self-check, vibration, purge box, bed soak, PID,
+language, how much the screen explains, Appearance & Region, Screen &
+Power, Wi-Fi, connection (auto, local Moonraker), [hardware pickers,
+collapsed by the preset], [time zone: skipped at the first start, asked in
+Appearance & Region], nozzle size, **self-check, vibration, purge box, bed soak, PID,
 bed mesh, filament, IFS, Z offset, summary, save** (patch 0145; until then
 the soak came last, and the mesh before the vibration step), [HelixScreen's own input
 shaper step: skipped, the preset keeps it off], preferences, [summary: skipped in preset first-run], [telemetry:

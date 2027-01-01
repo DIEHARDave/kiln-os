@@ -166,4 +166,7 @@ to leave without a string. If one stays, go back up by 0.5 s.
 ## The rest of a change
 
 Most of the time is the filament's way out of and back into the toolhead.
-`IFS_TUNE` finds the fastest feed speed for your tubes (`load_speed`).
+With Flashforge's IFS firmware `IFS_TUNE` finds the fastest feed speed for
+your tubes (saved as `ifs_speed`, used instead of `load_speed`); with
+Klipper firmware on the IFS the speed stays at `load_speed`, unless an
+`ifs_speed` was saved before.
