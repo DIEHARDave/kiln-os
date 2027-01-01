@@ -1,0 +1,59 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AD5M image only (board/ad5m/post-build.sh installs it): makes both boards
+# ready for Klipper (S61klipper). Flashforge's own programs do this when
+# they start first, so it matters when the boot loader starts Kiln directly.
+# Then ad5m-mcu writes Kiln's firmware to a board that has Flashforge's.
+#
+# Main board (/dev/ttyS5): restarted, as Zmod does with NationsCommand -r.
+# That goes through the chip's ROM boot loader; here BOOT0 (GPIO 206) stays
+# low and only the reset pin (GPIO 205) is pulsed, so the ROM boot loader
+# never runs.
+#
+# Toolhead board (/dev/ttyS1): after power-on its boot loader sends "Ready"
+# and waits; ad5m-mcu answers it, as Flashforge's firmwareExe does. A
+# board that already runs Klipper sends nothing and gets nothing.
+#
+# On an Adventurer 5M Pro (/data/kiln/model, from the installer) ad5m.cfg
+# finds the Pro's own parts, pro.cfg, in /run/kiln-boot.
+#
+# Always exits 0: Klipper reports a board it can't reach. When a board needs
+# the power switch, /run/kiln-boot/switch-off tells S99kiln-boot.
+# In /data/ad5x/mcu: last-start.txt, and last-write.txt of a start that wrote.
+umask 022
+G=/sys/class/gpio
+RESET=205
+BOOT0=206
+L=/data/ad5x/mcu
+RUN=/run/kiln-boot
+
+# drive PIN low|high: sysfs sets the level and the direction in one step
+drive() {
+	[ -d "$G/gpio$1" ] || echo "$1" 2>/dev/null > $G/export
+	echo "$2" 2>/dev/null > "$G/gpio$1/direction"
+}
+
+case "$1" in
+start)
+	if { drive $BOOT0 low && drive $RESET low; } 2>/dev/null; then
+		sleep 0.2
+		drive $RESET high
+		echo "boards: main board restarted"
+	else
+		echo "boards: no GPIO $RESET/$BOOT0, main board left as it is"
+	fi
+	mkdir -p $L $RUN
+	rm -f $RUN/model-pro.cfg
+	[ "$(cat /data/kiln/model 2>/dev/null)" != Adventurer5MPro ] ||
+		ln -s /usr/share/kiln/klipper/ad5m/pro.cfg $RUN/model-pro.cfg
+	ad5m-mcu boot > $L/last-start.txt 2>&1
+	[ $? != 3 ] || : > $RUN/switch-off
+	grep "^ad5m-mcu: " $L/last-start.txt
+	! grep -q "^ad5m-mcu: .*: writing " $L/last-start.txt ||
+		cp $L/last-start.txt $L/last-write.txt
+	;;
+stop)	# Klipper has stopped (S61)
+	ad5m-mcu release 2>&1
+	;;
+esac
+exit 0

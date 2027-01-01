@@ -348,8 +348,9 @@ Getting into the recovery OS:
   first minute after power-on, until start-up has finished. With the
   network up, Fluidd's own update (Settings → Software Updates → Kiln OS)
   is simpler than a stick.
-- **From the touch screen** (no network needed): Settings → System →
-  **Boot into recovery**, then Restart. It sends the same request, so it is
+- **From the touch screen** (no network needed): turn on Settings →
+  Advanced settings, then Settings → System → **Boot into recovery**,
+  then Restart. It sends the same request, so it is
   refused the same way while printing or still starting.
 - **Last resort: interrupt a start.** Switch the printer off while it is
   still starting (the Kiln OS logo, before the touch screen comes up) and

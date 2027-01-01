@@ -40,7 +40,7 @@ shows it. Only the recovery screen's entries (Reboot / Power, Update
 Kiln's boot loader, Install Kiln's boot loader) and its
 Boot main OS stay English in those languages: the recovery screen shows
 them in English there. The Russian names the menus as the Russian
-screens show them (Настройки > Система > Загрузить систему
+screens show them (Настройки > Система > Загрузиться в систему
 восстановления, then the recovery screen's Питание > Обновить /
 Установить загрузчик Kiln). The Chinese and Japanese words are ones the
 baked CJK fonts have. Tests in test_kiln_bootloader_notice.cpp (the
@@ -766,7 +766,7 @@ index 0000000000..cbcff18120
 +    REQUIRE(dialog());
 +    std::string text = test::top_modal_text();
 +    CHECK_THAT(text, ContainsSubstring("Готово обновление загрузчика"));
-+    CHECK_THAT(text, ContainsSubstring("Настройки > Система > Загрузить систему восстановления > "
++    CHECK_THAT(text, ContainsSubstring("Настройки > Система > Загрузиться в систему восстановления > "
 +                                       "Питание > Обновить загрузчик Kiln"));
 +    CHECK_THAT(text, !ContainsSubstring("boot loader"));
 +    CHECK_THAT(text, !ContainsSubstring("Settings"));

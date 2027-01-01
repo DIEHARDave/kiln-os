@@ -2,7 +2,7 @@
 
 Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common/kiln_device.py page`; edit that file, not this one.
 
-**Experimental.** Kiln OS is in bring-up on this printer: no install or update files are published for it, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
+**Experimental.** Kiln OS is in bring-up on this printer: each release carries its install files (`docs/creator5/first-install.md`) and its update file, installed only where the printer's owner turned updates on, and nothing here is for a printer you rely on (`docs/devices.md`, "Status").
 
 | | |
 |---|---|
@@ -17,7 +17,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 
 | Feature | | Notes |
 |---|---|---|
-| `filament.lanes` | no |  |
+| `filament.lanes` | yes | one spool per tool: T0..T3 as lane1..lane4 in lane_data (kiln_lanes, from [kiln_materials]) |
 | `filament.ifs` | no |  |
 | `filament.runout` | yes | per tool: filament present and filament motion (heater board) |
 | `tool.multi` | yes | 4 tools in docks: dock switches 'present' and 'gripped' per tool, a grip motor on the carriage |
@@ -28,7 +28,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `probe.tare` | yes | stock REMOVE_PEEL_* |
 | `probe.z_reference` | no |  |
 | `probe.tool_offset` | no |  |
-| `bed.mesh` | yes | 10x10 |
+| `bed.mesh` | yes | 6x6 (stock 10x10) |
 | `z.multi` | no |  |
 | `nozzle.clean` | no |  |
 | `purge.location` | no |  |
@@ -36,13 +36,13 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `bed.plate_detect` | no |  |
 | `motion.drivers` | yes | integrated (FOC) on the main MCU |
 | `motion.current_control` | yes | MCLIB_SET_CURRENT on stock's main-board firmware, MOTOR_SET_CURRENT on Kiln's (creator5_motor) |
-| `motion.stall_detect` | no | none: stock's stall flags refused, Kiln's main-board firmware has none yet |
+| `motion.stall_detect` | no | not offered as a feature: stock's stall flags are refused; Kiln's main-board firmware shuts Klipper down on a stall of X or Y in hybrid mode ('Motor stall') |
 | `motion.accelerometer` | yes | LIS2DW on the toolhead board (SPI1) |
 | `motion.belt_measure` | no |  |
 | `motion.belt_adjust` | no |  |
 | `fan.part` | yes |  |
 | `fan.aux` | no |  |
-| `fan.exhaust` | found at start | optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (circulation, heater, loop, cooling) |
+| `fan.exhaust` | found at start | optional (Pro), found at run time with the chamber heater: main board PE11, PD12, PB10, PE5 (exhaust, heater, loop, cooling) |
 | `fan.circulation` | found at start | optional (Pro), found at run time with the chamber heater (the fans above) |
 | `fan.board` | yes |  |
 | `light.chamber` | found at start | optional (Pro), found at run time with the enclosure: main board PB5, Klipper [led chamber_led] (creator5-pro.cfg) |
@@ -58,8 +58,8 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `net.ethernet` | no |  |
 | `net.wifi` | yes | RTL8821CU on USB (rtw88), power PB7 |
 | `camera` | yes | USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer) |
-| `os.return_stock` | no |  |
-| `os.boot_recovery` | no |  |
+| `os.return_stock` | yes |  |
+| `os.boot_recovery` | yes |  |
 | `os.extended_memory` | no |  |
 | `os.own_bootloader` | no |  |
 | `display.touch` | yes |  |
@@ -72,5 +72,5 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | kernel | in-progress |
 | klipper | in-progress |
 | screen | in-progress |
-| updates | todo |
+| updates | in-progress |
 | plugins | in-progress |

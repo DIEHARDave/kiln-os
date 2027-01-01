@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN V400: DHCP on every wired interface present at start (USB Ethernet
+# adapters), after Kiln's S41ad5x-eth, which serves eth0 alone; later ones
+# get it from udev (kiln-net-hotplug, 64-kiln-net.rules).
+umask 022
+case "$1" in
+start)
+	/usr/libexec/kiln-net-hotplug start
+	;;
+esac
+exit 0

@@ -21,7 +21,7 @@ local copy; they are not in this repository.
 | Main board | **GD32H757VMT6** (Cortex-M7, 600 MHz, LQFP100, 3840 KB flash; marking read on our unit, section 12). OpenCreator says GD32H737VGT6; the stock firmware calls itself `gd32h757zg` | UART2, 230400 baud | `mcu` | X, Y and Z motors, bed and chamber heaters, chamber fans |
 | Toolhead | N32G455 (per OpenCreator), 144 MHz | UART5, 460800 baud | `eboard` | Extruder motor, tool grip motor, part fan, probe, accelerometer, Y endstop |
 | Heater board | N32G455 (per OpenCreator), 144 MHz | UART4, 230400 baud | `eheaterboard` | The four hotends' heaters, thermistors and fans, tool docks, filament sensors, doors |
-| Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | The tool alignment bowl under the plate (Pro): its LC sensor and the trigger PD0 (section 10); not a bed probe |
+| Level board | N32G430 (per OpenCreator), 128 MHz | UART7, 230400 baud | `levelboard` | The tool alignment bowl under the plate (both models): its LC sensor and the trigger PD0 (section 10); not a bed probe |
 
 The clocks are the ones each board reports to Klipper at start. The three small boards' stock
 Klipper firmware is built for the `stm32f103xe` target, as on the AD5X's N32G455, so the target
@@ -119,8 +119,8 @@ start with:
 
 That is a field-oriented current controller in the MCU. Mainline Klipper has no such driver and
 no GD32H7 support. OpenCreator's Kalico fork has both: a GD32H7 port, the main board's hardware
-layer and its own motor control. Kiln writes its own from facts ([README.md](README.md), plan;
-[opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
+layer and its own motor control. Kiln has its own, written from facts, and the tested printer runs it
+([stepglue.md](stepglue.md), [opencreator-and-kiln-os.md](opencreator-and-kiln-os.md)).
 
 Pins on the GD32 (GD32 port names), from the stock configuration:
 
@@ -129,7 +129,7 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PJ0, PJ1, PJ2 | Step, direction, enable of the motor configured as `stepper_y` |
 | PJ4, PJ5, PJ6 | Step, direction, enable of the motor configured as `stepper_x` |
 | PJ8, PJ9, PJ10 | Step, direction, enable of Z (2.4:1 gear) |
-| PJ3, PJ7, PJ11 | The motor control's stall flags (of the PJ0, PJ4 and PJ8 motors), read as endstops; the board's pin aliases name them the X, Y and Z endstops; PJ11 is used by stock's Z homing |
+| PJ3, PJ7, PJ11 | The motor control's stall flags (of the PJ0, PJ4 and PJ8 motors), read as endstops; the board's pin aliases name them the X, Y and Z endstops; stock uses PJ11 to end the lift before homing, not to home Z (its `safe_z_home.py`) |
 | PJ12, PJ13, PJ14 | Step, direction, enable of the firmware's `extruder` motor, unused on the Creator 5 (no stall flag) |
 | PA15 | X endstop |
 | PH2, PH3 | Named `enable_pin_tmc_x` and `enable_pin_tmc_y`, held low; writing them sets the motor control's two step-inhibit flags (steps pass only while both are 0) |
@@ -139,9 +139,9 @@ Pins on the GD32 (GD32 port names), from the stock configuration:
 | PC1 | Chamber thermistor |
 | PC0 | A thermistor named `ptcTemp` |
 | PB5 | Chamber light |
-| PD14 | Main board fan |
-| PE14 | Heater controller fan |
-| PE11, PD12, PB10, PE5 | Chamber fans: circulation, heater, loop, cooling |
+| PD14 | Main board fan: over the motor drivers, its air in past the Z motor |
+| PE14 | "Heater controller fan" in stock's names: over the power supply (seen on our unit, 2026-12-27) |
+| PE11, PD12, PB10, PE5 | Chamber fans: exhaust, heater, loop, cooling |
 | PE0 | Front door switch |
 
 The serial link to the X2600 uses PA9 and PA10.
@@ -150,8 +150,8 @@ The serial link to the X2600 uses PA9 and PA10.
 
 | Pin | Use |
 |---|---|
-| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools, 6.5:1 gear); a TMC2209 |
-| PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it |
+| PB14, PB15, PB12 | Extruder step, direction, enable (one motor for all four tools; 7.5:1 gear, 6.5:1 in stock's config: [klipper.md](klipper.md) "Extruder gearing"); a TMC2209 |
+| PB11, PB10 | The extruder TMC2209's UART (rx, tx; address 0). Stock's config doesn't use it; Kiln's `probe-kiln.cfg` does |
 | PC14, PA2, PA3 | Tool grip motor step, direction, enable |
 | PC15 | Tool grip motor endstop |
 | PB0 | Grip motor driver current reference (PWM, an A4988) |
@@ -179,17 +179,18 @@ current (ADC), PC2 is the top door switch.
 
 ## 10. Level board (`levelboard`)
 
-An eddy-current probe for bed levelling (Flashforge's `ff_eddy` module; the toolhead board has
-one too) and PD0, the input of the nozzle alignment bowl under the build plate (`e_stop` in
-stock's config: `^!levelboard:PD0`, pull-up, active low). Checked 2026-12-10 with the plate off
+An LC sensor (Flashforge's `ff_eddy` module; the toolhead board has one too) that reads the nozzle
+alignment bowl under the build plate, reported by stock as PD0 (`e_stop` in stock's config:
+`^!levelboard:PD0`, pull-up, active low). It is not a bed probe. Checked 2026-12-10 with the plate off
 and mainline Klipper reading PD0 as a button: a screwdriver touched to each side of the bowl's
 rim trips it once per touch; pressing the plate does not. PD0 is not a wire: stock's level board
 firmware reports it as a virtual pin, its detector on the LC oscillator it counts on PA0
 ([board-firmware.md](board-firmware.md) section 6, MF), so a touch that deflects the bowl trips
 it; no electrical contact is needed. Stock's app (`firmwareExe`) moves each
-nozzle into the bowl until the rim trips PD0 from several directions (`ESTOP AXES=`), fits a
-circle through the contacts (`fitCircleByLeastSquares`), and sets the tools' X/Y and Z offsets
-from the centers (`SET_GCODE_OFFSET`); from its strings, not traced through its code. Touching
+nozzle into the bowl until the rim trips PD0 from several directions (`ESTOP AXES=`), takes the
+midpoints of opposite touches as the center (its log; whether it uses its circle fit,
+`fitCircleByLeastSquares`, anywhere is not known), and sets the tools' X/Y and Z offsets from the
+centers (`SET_GCODE_OFFSET`, from its strings). Touching
 the rim also moves the level board's sensor reading (stock's `ff_eddy levelboard`, read with
 `get_basic_param num=0`: about 46 040 at rest, up to +600 on a touch); pressing the plate moves
 neither, so nothing on this printer weighs the plate.
@@ -213,7 +214,7 @@ second run shifted everything about 0.15 mm in Y together.
 
 - Connector names, positions and pin orders on every board; voltage levels of each X2600 bank.
 - The drying box's protocol on the RS-485 bus (UART3).
-- The display's interface and whether units ship with the ST7701S panel.
+- Whether some units ship with the ST7701S panel.
 - Where USB0 (OTG) reaches a connector, and whether there is a recovery path over it like the
   AD5X's J28.
 - The debug headers of the three small boards and their chip markings (the main board's are in

@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS updates on the Creator 5: the installer the root agent's device
+# mode runs as root (S68ad5x-update-agent, docs/devices.md "Root agent"),
+# installed as /usr/lib/kiln/device/os-update by post-build.sh:
+#   os-update install FILE SHA256
+# FILE is kiln-os-<version>-flashforge-creator5-update.swu. As on the AD5X,
+# nothing is written into a slot here: ad5x-update checks the file (this
+# printer's, its sha256), stages it and points the boot flag at the recovery
+# OS in slot A, which installs it into slot B after the agent's reboot
+# (docs/creator5/recovery-os.md, "Updates"). Refused without the recovery OS.
+# Exit: 0 staged (the agent reboots), 3 refused (the last line says why, for
+# Moonraker's reason), 1 failed, 2 wrong use.
+[ "${1:-}" = install ] && [ $# = 3 ] ||
+	{ echo "usage: os-update install FILE SHA256" >&2; exit 2; }
+out=$("${KILN_AD5X_UPDATE:-ad5x-update}" --no-wait "$2" "$3" 2>&1)
+rc=$?
+printf '%s\n' "$out" | sed 's/^ad5x-update: /os-update: /'
+case $rc in
+3|4) exit 3 ;;	# the recovery OS is being written; none there, or another printer's file
+esac
+case $out in
+*"start-up has not finished yet"*)
+	echo "os-update: start-up has not finished yet, try again in a minute"
+	exit 3 ;;
+esac
+[ $rc = 0 ] || exit 1

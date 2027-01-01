@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS's mainboard firmware onto an FLSun printer's mainboard, for the
+# root agent's device mode ("t1-mcu-flash": Klipper's KILN_MCU_FLASH, the
+# Flash button of the on-screen prompt). The agent starts it detached and
+# goes on; this runs kiln-flsun-mcu flash as root, its output in
+# /kiln/mcu-flash.out and on the touchscreen too (screen-log.py, T1 and
+# V400), which is left up at the end (the power cycle that
+# installs the firmware comes next). With CARD_WRITE=no in t1-mcu.conf (the
+# V400) the tool only prepares the file to copy to the card by hand: no
+# power cycle follows, so the screen goes back to HelixScreen at the end.
+# The PID file tells Klipper's module a flash runs.
+set -u
+umask 022
+LOG=/kiln/mcu-flash.out
+PID=/run/kiln-t1-mcu-flash.pid
+TOOL=/usr/bin/kiln-flsun-mcu
+SCREEN_LOG=/usr/lib/kiln/screen-log.py
+
+if [ -f $PID ] && kill -0 "$(cat $PID 2>/dev/null)" 2>/dev/null; then
+	echo "mcu-flash: a flash runs already" >&2
+	exit 3
+fi
+echo $$ > $PID
+trap 'rm -f $PID' EXIT
+
+{
+	echo "== $(date '+%Y-%m-%d %H:%M:%S') kiln-flsun-mcu flash"
+	if [ -f $SCREEN_LOG ] && [ -c /dev/fb0 ]; then
+		if grep -q "^CARD_WRITE=no" /data/ad5x/t1-mcu.conf 2>/dev/null; then
+			python3 $SCREEN_LOG --title "Mainboard firmware: preparing the file" \
+				-- $TOOL flash --yes
+		else
+			python3 $SCREEN_LOG --title "Mainboard firmware: flashing - do not switch off" \
+				--keep-on-success -- $TOOL flash --yes
+		fi
+	else
+		$TOOL flash --yes
+	fi
+	rc=$?
+	echo "== exit $rc"
+} > $LOG 2>&1 < /dev/null

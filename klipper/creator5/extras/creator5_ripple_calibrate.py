@@ -34,7 +34,10 @@
 #   on its own, the pair that leaves the least over both directions, steps
 #   the probes can't see left out), and kept only if a verify capture
 #   shows its harmonic down by KEEP or more. A harmonic under 3 times its
-#   noise, or one the probe doesn't move by twice it, is left as it is.
+#   noise, or one the probe doesn't move by twice it, is left as it is. One
+#   whose try isn't kept gets a quarter of the probe in the next pass, and,
+#   still at ROUGH_NM, the correction of the speeds next to it tried; what
+#   is at NAMED_NM or more at the end is named.
 #   Every harmonic gets a schedule by speed (creator5_motor's ripple_N
 #   lines); at a speed where a harmonic is above the measurable range it
 #   carries the value from the slower speed. PASSES rounds of that (with
@@ -48,8 +51,10 @@
 # - Needs: X, Y and Z homed, the sense offset fixed (about 2 s of X/Y
 #   moves after a start), no tool on the carriage for CALIBRATE (the
 #   terms are the bare carriage's; MEASURE reads with one on too), the bed
-#   lowered to Z= first (never raised), open loop. The terms stay in use;
-#   SAVE_CONFIG keeps them.
+#   lowered to Z= first (never raised), the motor open loop or hybrid: a
+#   hybrid motor's terms act, and are found, below the speed its loop closes
+#   at (crossover_speed, 100 mm/s). The terms stay in use; SAVE_CONFIG keeps
+#   them.
 #
 # The coherent measurement (passes locked to the motor angle, phasors
 # averaged, noise at the half orders) and keeping a change only for a clear
@@ -84,6 +89,9 @@ MEASURED = (1, 2, 3, 4, 5, 6, 7, 8)          # MOTOR_RIPPLE_MEASURE
 # Along the motor's path (DIRECTION's sign): the motor's position counting up,
 # creator5_motor's forward (its terms are (forward, reverse) pairs)
 DIRS = ('fwd', 'back')
+WAYS = ('forward', 'back')    # the same, to the owner
+# The top speed in mode hybrid: this share of the speed the loop closes at
+HYBRID_SHARE = 0.9
 FREQ_SHARE = 0.4      # of the sample rate: the highest frequency measured
 PROBE_MRAD = 20.      # the cos and sin steps, the offset learned
 # ... the offset fixed: twice the response (the learning cancelled about
@@ -118,6 +126,23 @@ MAX_MRAD = 300.       # creator5_motor's RIPPLE_MAX_MRAD
 KEEP = 0.8            # a new term kept at this share of the level or less
 SIGNAL = 3.           # times the noise: a harmonic worth correcting
 PROBE_SEEN = 2.       # times the noise: a probe that moves it
+# A try that isn't kept: the next push for that harmonic, speed and direction
+# is PUSH_LESS of the size, down to PUSH_MIN (one that then moves nothing
+# grows again by as much). The solve takes twice the push
+# for twice the answer. On a Creator 5 Pro's Y (2026-12-31), 4x forward at
+# 30 mm/s, 40 mrad was about 9 um of vibration at 148 Hz, three times what it
+# was to correct; six passes with it all answered wrong, 2900 nm stayed. (That
+# the size was the reason is likely, not proven.)
+PUSH_LESS = 0.25
+PUSH_MIN = PUSH_LESS ** 2
+# A harmonic left at this much (nm) or more after a pass that didn't move it
+# gets the correction of the speeds next to it tried (that Y: 3291 -> 99 nm)
+ROUGH_NM = 500.
+# One at this much at the end is named to the owner. Not ROUGH_NM: 1x at 30 and
+# 60 mm/s stays at 550 to 880 nm in a good run (2026-12-31), 2 to 4 times its
+# noise, and another run doesn't bring it down
+NAMED_NM = 1000.
+NEAR_MRAD = 0.5       # a neighbors' correction this close is the same one
 PASSES = 3            # per direction and capture
 # COUPLED harmonics: more passes, the noise from their scatter (SE_MOVES or
 # more): at 15 and 30 mm/s 1x was 2 to 3 times the half orders' level and
@@ -323,7 +348,27 @@ def above_noise(r, n):
     return math.sqrt(max(0., r * r - n * n))
 
 
+# How a run went, for the owner: less than this share of the ripple gone,
+# with more than NM_SMOOTH left (nm, summed over speeds, directions and
+# harmonics), and something may have disturbed it
+GOOD_SHARE = 0.5
+NM_SMOOTH = 1000.
+
+
+def verdict(before, after):
+    """A motor's ripple before and after (nm summed) -> (text, fine)"""
+    if before <= 0. or (before <= NM_SMOOTH and after >= .9 * before):
+        return "it was smooth already", True
+    less = 100. * (1. - after / before)
+    if after > NM_SMOOTH and less < 100. * GOOD_SHARE:
+        return "only %.0f %% less ripple than before" % (max(0., less),), False
+    return "%.0f %% less ripple than before" % (less,), True
+
+
 class RippleCalibrate:
+    # The last run's spots still at NAMED_NM, by stepper
+    rough = {}
+
     def __init__(self, config):
         self.printer = config.get_printer()
         pconfig = config.getsection('printer')
@@ -333,6 +378,7 @@ class RippleCalibrate:
         self.max_z_accel = pconfig.getfloat('max_z_accel', None,
                                             note_valid=False)
         self.printer.load_object(config, 'motion_report')
+        self.results = {}     # motor -> (nm before, nm after), the last run
         self._caps = {}       # terms signature -> (Capture, passes, orders)
         self._settled = None  # the last capture's motor, speed and 1x terms
         self.tool = -1
@@ -341,6 +387,91 @@ class RippleCalibrate:
                                desc=self.cmd_CALIBRATE_help)
         gcode.register_command('MOTOR_RIPPLE_MEASURE', self.cmd_MEASURE,
                                desc=self.cmd_MEASURE_help)
+        self.setup = None
+        self.printer.register_event_handler('klippy:connect',
+                                            self._handle_connect)
+
+    # ---- the screen's way (KILN_MOTOR_RIPPLE): a guided run ----
+
+    def _handle_connect(self):
+        setup = self.printer.lookup_object('kiln_setup', None)
+        # In the wizard before the input shaper, which measures vibration:
+        # the motors' own should be gone by then
+        if setup is not None and setup.register_step(
+                "motor_ripple", "Motor ripple", self._step,
+                after=("mesh", "pid"),
+                available=self._step_available, kiln=True):
+            self.setup = setup
+
+    def _step_available(self):
+        return all(self.printer.lookup_object('creator5_motor ' + n, None)
+                   is not None for n in XY_STEPPERS)
+
+    def _step(self, params):
+        s = self.setup
+        if 'RESUMED' in params:
+            s.result("X and Y calibrated, saved")
+            s.step_done("Motor ripple: saved and in use")
+            return
+        if s.ask("Smooth the X and Y motors", [
+            "The printer moves the empty carriage back and forth at several"
+            " speeds, listens with the toolhead's accelerometer and corrects"
+            " each motor. About 10 minutes, loud at times. Nothing heats.",
+            "Kiln ships corrections that suit most printers: this is for"
+            " fine, even lines on walls that they don't remove. The build"
+            " plate stays on, with nothing lying on it. Keep your hands out."],
+            [("Start", "ok", "primary"),
+             ("Skip: keep Kiln's", "skip")]) == "skip":
+            s.result("skipped, the corrections in use stay")
+            s.step_done("Motor ripple: skipped")
+            return
+        s.status("Homing", progress=.02, action="homing")
+        tc = self.printer.lookup_object('creator5_toolchange', None)
+        if tc is not None and tc.mounted() >= 0:
+            s.run_gcode("PARK_TOOLHEAD\n_KILN_LEAVE_PURGE\n"
+                        "UNSELECT_TOOL AWAY=0 RETURN=0")
+        s.run_gcode("G28")
+        s.status("Measuring and correcting X, then Y", progress=.1,
+                 action="measuring")
+        while True:
+            s.run_gcode("MOTOR_RIPPLE_CALIBRATE")
+            got = [(n[-1].upper(),) + verdict(*self.results[n])
+                   for n in XY_STEPPERS if n in self.results]
+            rough = ["%s motor at %s" % (n[-1].upper(), t)
+                     for n in XY_STEPPERS for t in self.rough.get(n, ())]
+            fine = all(ok for _, _, ok in got)
+            text = ["\n".join("%s motor: %s." % (x, t) for x, t, _ in got)]
+            if not fine:
+                text.append("That is less than usual. Either they were about"
+                            " as smooth as they get already, or something"
+                            " disturbed the measurement: a bump, a loose"
+                            " belt, something rubbing. Measuring again"
+                            " shows which.")
+            if rough:
+                text.append("Still rough: %s. Measuring again may clear it;"
+                            " the other corrections are good either way."
+                            % (", ".join(rough),))
+            text.append("The new corrections are in use now. Save keeps them"
+                        " and restarts Klipper; without it they are gone at"
+                        " the next restart.")
+            again = not fine or bool(rough)
+            key = s.ask("The motors changed only a little" if not fine
+                        else "The motors are calibrated, but not everywhere"
+                        if rough else "The motors are calibrated", text,
+                        ([("Measure again", "again", "primary")] if again
+                         else [])
+                        + [("Save and restart", "save")
+                           + (() if again else ("primary",)),
+                           ("Don't keep them", "drop")])
+            if key != "again":
+                break
+            s.status("Measuring and correcting X, then Y", progress=.1,
+                     action="measuring")
+        if key == "save":
+            s.save_and_restart("Saving the motor corrections")
+        s.result("not kept")
+        s.step_done("Motor ripple: not kept, the old corrections are back"
+                    " after a restart")
 
     cmd_CALIBRATE_help = ("Measure the X/Y (or STEPPER=stepper_z) motors'"
                           " ripple correction with the accelerometer"
@@ -369,18 +500,26 @@ class RippleCalibrate:
                 if m.ripple_cmd is None or m.knot_cmd is None:
                     raise gcmd.error("%s: no ripple correction in this"
                                      " firmware" % (name,))
-                if m.mode != 'open_loop':
-                    raise gcmd.error("%s: the ripple correction is open"
-                                     " loop only (mode %s)" % (name, m.mode))
+                if m.mode not in ('open_loop', 'hybrid'):
+                    raise gcmd.error("%s: the ripple correction needs an"
+                                     " open loop motor (mode %s)"
+                                     % (name, m.mode))
             motors.append(m)
         if any(is_z(m) for m in motors) and len(motors) > 1:
             raise gcmd.error("STEPPER: stepper_z is measured on its own")
         return motors
 
-    def _speeds(self, gcmd, motors):
+    def _speeds(self, gcmd, motors, need_terms):
         text = gcmd.get('SPEEDS', None)
+        # A hybrid motor closes its loop at crossover_speed: the correction
+        # is out of the current from there, so terms are found below it
+        top = min([m.crossover_mms() for m in motors
+                   if need_terms and m.mode == 'hybrid'] or [float('inf')])
         try:
             default = Z_SPEEDS if is_z(motors[0]) else SPEEDS
+            if default[-1] >= top:
+                default = tuple(v for v in default if v < HYBRID_SHARE * top
+                                ) + (float(int(HYBRID_SHARE * top)),)
             speeds = default if text is None else tuple(
                 float(v) for v in text.split(','))
         except ValueError:
@@ -388,6 +527,10 @@ class RippleCalibrate:
         if not speeds or any(b <= a for a, b in zip(speeds, speeds[1:])) \
                 or speeds[0] <= 0. or len(speeds) > 6:
             raise gcmd.error("SPEEDS: 1 to 6 speeds above 0, rising")
+        if speeds[-1] >= top:
+            raise gcmd.error("SPEEDS: %.0f mm/s: in mode hybrid the loop"
+                             " closes at %.0f mm/s and the correction no"
+                             " longer acts" % (speeds[-1], top))
         toolhead = self.printer.lookup_object('toolhead')
         max_v = toolhead.get_max_velocity()[0]
         if is_z(motors[0]) and self.max_z_v is not None:
@@ -404,16 +547,21 @@ class RippleCalibrate:
                     raise gcmd.error(
                         "SPEEDS: %.0f mm/s is above %s's open-loop cap"
                         " (%.0f mm/s)" % (v, m.stepper_name, cap))
-                if path_speed(m, v) > max_v:
+                # limited_corexy holds each X/Y motor to max_velocity
+                per_motor = (self.kinematics == 'limited_corexy'
+                             and not is_z(m))
+                need = v if per_motor else path_speed(m, v)
+                if need > max_v:
                     raise gcmd.error(
-                        "SPEEDS: %.0f mm/s needs the toolhead at %.0f"
+                        "SPEEDS: %.0f mm/s needs %s at %.0f"
                         " mm/s, above %s %.0f"
-                        % (v, path_speed(m, v), "max_z_velocity"
-                           if is_z(m) else "max_velocity", max_v))
+                        % (v, "the motor" if per_motor else "the toolhead",
+                           need, "max_z_velocity" if is_z(m)
+                           else "max_velocity", max_v))
         return speeds
 
     def _check_ready(self, gcmd, tool_ok):
-        if self.kinematics != 'corexy':
+        if self.kinematics not in ('corexy', 'limited_corexy'):
             raise gcmd.error("The ripple measurement needs CoreXY"
                              " kinematics (%s)" % (self.kinematics,))
         toolhead = self.printer.lookup_object('toolhead')
@@ -430,7 +578,7 @@ class RippleCalibrate:
     def _setup(self, gcmd, need_terms):
         self._caps, self._settled = {}, None
         motors = self._motors(gcmd, need_terms)
-        speeds = self._speeds(gcmd, motors)
+        speeds = self._speeds(gcmd, motors, need_terms)
         # MEASURE reads with a tool on too (the extra mass; the terms
         # are the bare carriage's, CALIBRATE refuses one)
         status, self.tool = self._check_ready(gcmd, not need_terms)
@@ -683,6 +831,7 @@ class RippleCalibrate:
                     raise gcmd.error("%s: the firmware can't fix the sense"
                                      " offset" % (m.stepper_name,))
         motors, speeds, chip, dq, path = self._setup(gcmd, True)
+        self.results, self.rough = {}, {}
         configfile = self.printer.lookup_object('configfile')
         for m in motors:
             if offset:
@@ -692,7 +841,11 @@ class RippleCalibrate:
                 knots = self._sweep(gcmd, chip, dq, m, speeds[-1], path)
                 for k in SWEPT:
                     spd[k] = knots
-            self._calibrate(gcmd, chip, dq, m, spd, passes, path)
+            before, after = self._calibrate(gcmd, chip, dq, m, spd, passes,
+                                            path)
+            self.results[m.stepper_name] = (before, after)
+            gcmd.respond_info("%s: ripple %.0f nm -> %.0f nm, %s" % (
+                m.stepper_name, before, after, verdict(before, after)[0]))
             for option, value in sorted(m.ripple_options().items()):
                 configfile.set('creator5_motor ' + m.stepper_name, option,
                                value)
@@ -746,7 +899,9 @@ class RippleCalibrate:
         """Each harmonic and direction on its own (COUPLED harmonics: both
         directions' terms solved together): at speed a direction sees only
         its own terms (the firmware blends the two only below a few Hz),
-        so one probe of both serves both"""
+        so one probe of both serves both. Returns the ripple (nm above
+        the noise, summed over speeds, directions and harmonics) before and
+        after"""
         name = m.stepper_name
         nd = len(DIRS)
         # With the sense offset fixed, 1x's directions are apart and 1x no
@@ -797,6 +952,17 @@ class RippleCalibrate:
                     (v, (f.real, f.imag), (r.real, r.imag))
                     for v, f, r in zip(spd[k], fwd, rev)])
 
+        def beside(u, v, skip):
+            """Unit u's correction at v from the speeds next to it (those
+            in skip left out), or None"""
+            good = [w for w in spd[u[0]] if w != v and w in measurable[u]
+                    and (w, u) not in skip]
+            below = [w for w in good if w < v][-1:]
+            above_ = [w for w in good if w > v][:1]
+            near = [(w, terms[u][w].real, terms[u][w].imag)
+                    for w in below + above_]
+            return clamp(interp_knots(near, v)) if near else None
+
         def with_step(v, steps):
             t = {u: dict(terms[u]) for u in units}
             for u, step in steps:
@@ -807,6 +973,13 @@ class RippleCalibrate:
             k = g[0][0]
             return "%dx" % (k,) if len(g) > 1 else "%dx %s" % (
                 k, DIRS[g[0][1]])
+
+        def above(b, g):
+            return sum(above_noise(b.nm(dn, g[0][0]), b.noise_nm(dn, g[0][0]))
+                       for dn in gdirs(g))
+        first, last = {}, {}   # (speed, group) -> nm
+        push = {}              # (speed, group) -> share of the push
+        stuck = set()          # (speed, group): the last try didn't help
 
         fixed = m.sense_offset is not None
         try:
@@ -830,6 +1003,10 @@ class RippleCalibrate:
                         for u in g:
                             measurable[u].add(v)
 
+                    for g in gs:
+                        last[(v, g)] = above(b0, g)
+                        first.setdefault((v, g), last[(v, g)])
+
                     def lvl(b, g):
                         return norm(vec(b, g))
 
@@ -847,6 +1024,9 @@ class RippleCalibrate:
                     notes = ["%s %.0f (noise %.0f)" % (label(g), lvl(b0, g),
                                                        nz(g))
                              for g in gs if g not in worth]
+                    for g in gs:
+                        (stuck.add if g in worth else stuck.discard)((v, g))
+                    size = {g: a * push.get((v, g), 1.) for g in worth}
                     tried = []
                     cand = {u: dict(terms[u]) for u in units}
                     # Probe rounds: round i steps each group's i-th unit
@@ -855,8 +1035,9 @@ class RippleCalibrate:
                     for i in range(max([len(g) for g in worth] or [0])):
                         rg = [g for g in worth if len(g) > i]
                         ks = sorted(set(g[0][0] for g in rg))
-                        for s_ in (a, 1j * a):
-                            apply(with_step(v, [(g[i], s_) for g in rg]))
+                        for s_ in (1., 1j):
+                            apply(with_step(v, [(g[i], s_ * size[g])
+                                                for g in rg]))
                             b = self._capture(chip, dq, m, v, path, ks,
                                               npass)
                             for g in rg:
@@ -872,13 +1053,17 @@ class RippleCalibrate:
                         if moved < PROBE_SEEN * nz(g):
                             notes.append("%s %.0f: the probe doesn't move"
                                          " it" % (label(g), lvl(b0, g)))
+                            if (v, g) in push:      # it had got too small
+                                push[(v, g)] = min(
+                                    1., push[(v, g)] / PUSH_LESS)
                             continue
                         if len(g) == 1:
-                            step = solve(p0, vec(bs[0], g), vec(bs[1], g), a)
+                            step = solve(p0, vec(bs[0], g), vec(bs[1], g),
+                                         size[g])
                             steps = None if step is None else [step]
                         else:
-                            x, _ = solve_n(p0, [vec(b, g) for b in bs], a,
-                                           PROBE_SEEN * nz(g))
+                            x, _ = solve_n(p0, [vec(b, g) for b in bs],
+                                           size[g], PROBE_SEEN * nz(g))
                             steps = None if x is None else [
                                 complex(x[2 * i], x[2 * i + 1])
                                 for i in range(len(g))]
@@ -901,12 +1086,72 @@ class RippleCalibrate:
                             if kept:
                                 for u in g:
                                     terms[u][v] = cand[u][v]
+                                last[(v, g)] = above(bv, g)
+                                stuck.discard((v, g))
+                            else:
+                                push[(v, g)] = max(
+                                    PUSH_MIN,
+                                    PUSH_LESS * push.get((v, g), 1.))
+                                logging.info(
+                                    "MOTOR_RIPPLE_CALIBRATE %s %.0f mm/s %s:"
+                                    " push %.0f mrad, tried %s, was %s", name,
+                                    v, label(g), size[g],
+                                    [cand[u][v] for u in g],
+                                    [terms[u][v] for u in g])
                             notes.append("%s %.0f -> %.0f%s" % (
                                 label(g), lvl(b0, g), after,
                                 "" if kept else " (not kept)"))
                     apply(terms)
                     line = "%s pass %d, %.0f mm/s: %s" % (
                         name, p, v, ", ".join(notes) or "nothing to do")
+                    gcmd.respond_info(line)
+                    logging.info("MOTOR_RIPPLE_CALIBRATE %s", line)
+
+                # What this pass couldn't move and is still rough: the
+                # neighboring speeds' correction. The rough ones don't
+                # vouch for each other
+                rough = [(v, g) for v, g in stuck
+                         if g in pstage and last.get((v, g), 0.) >= ROUGH_NM]
+                skip = set((v, u) for v, g in rough for u in g)
+                for v in sorted(set(v for v, _ in rough)):
+                    cand = {u: dict(terms[u]) for u in units}
+                    tried = []
+                    for g in sorted(g for w, g in rough if w == v):
+                        new = [beside(u, v, skip) for u in g]
+                        if any(c is None for c in new) or all(
+                                abs(c - terms[u][v]) < NEAR_MRAD
+                                for u, c in zip(g, new)):
+                            continue
+                        for u, c in zip(g, new):
+                            cand[u][v] = c
+                        tried.append(g)
+                    if not tried:
+                        continue
+                    npass = (PASSES_COUPLED if any(
+                        g[0][0] in coupled for g in tried) else PASSES)
+                    apply(terms)
+                    b0 = self._capture(chip, dq, m, v, path, HARMONICS,
+                                       npass, reuse=True)
+                    apply(cand)
+                    bv = self._capture(chip, dq, m, v, path, HARMONICS,
+                                       npass)
+                    notes = []
+                    for g in tried:
+                        was = sum(b0.nm(dn, g[0][0]) for dn in gdirs(g))
+                        now = sum(bv.nm(dn, g[0][0]) for dn in gdirs(g))
+                        kept = norm(vec(bv, g)) <= KEEP * norm(vec(b0, g))
+                        if kept:
+                            for u in g:
+                                terms[u][v] = cand[u][v]
+                            last[(v, g)] = above(bv, g)
+                            stuck.discard((v, g))
+                        notes.append("%s %.0f -> %.0f nm%s" % (
+                            label(g), was, now, "" if kept
+                            else " (not kept)"))
+                    apply(terms)
+                    line = ("%s pass %d, %.0f mm/s, the neighboring speeds'"
+                            " correction: %s" % (name, p, v,
+                                                 ", ".join(notes)))
                     gcmd.respond_info(line)
                     logging.info("MOTOR_RIPPLE_CALIBRATE %s", line)
         except Exception:
@@ -919,6 +1164,14 @@ class RippleCalibrate:
             raise
         gcmd.respond_info("%s ripple (mrad electrical, cos, sin, forward /"
                           " reverse): %s" % (name, m.ripple_text()))
+        rough = ["%.0f mm/s %s (%dx, %.0f nm)" % (
+            v, "both ways" if len(g) > 1 else WAYS[g[0][1]], g[0][0], nm)
+            for (v, g), nm in sorted(last.items()) if nm >= NAMED_NM]
+        self.rough = dict(self.rough, **{name: rough})
+        if rough:
+            gcmd.respond_info("%s: still rough at %s"
+                              % (name, ", ".join(rough)))
+        return sum(first.values()), sum(last.values())
 
 
 def load_config(config):

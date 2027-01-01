@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN T1 image only (board/flsunt1/post-build.sh installs it): the
+# chamber light. It hangs on GPIO108 of the Linux board, not on the
+# mainboard, and klipper/flsunt1/extras/t1_box_light.py switches it
+# (F106 S0/S1, the LED_ON/LED_OFF macros, HelixScreen's light button) by
+# writing /sys/class/gpio/gpio108/value. Export it, on as FLSun's own
+# system leaves it at boot, and let Klipper (S61, user klipper) write it.
+
+umask 022
+case "$1" in
+start | restart)
+	if [ ! -e /sys/class/gpio/gpio108 ]; then
+		echo 108 >/sys/class/gpio/export
+		echo out >/sys/class/gpio/gpio108/direction
+		echo 1 >/sys/class/gpio/gpio108/value
+	fi
+	chown klipper:klipper /sys/class/gpio/gpio108/value 2>/dev/null
+	;;
+stop) ;;
+esac
+exit 0

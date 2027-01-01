@@ -25,8 +25,9 @@ on hardware (see "To confirm on hardware"); the rest is from the sandbox.
 | `H2 S500` | Hidden "WeightAdjust" calibration screen | Unknown |
 | `H3 S100`, `H3 S200` | Same screen | Unknown |
 
-Exact reply text from a real board is still unknown; the sandbox runs used
-`H1 ok. tare done` and `H7 ok. weight value: <n>`.
+A real board answers `H7` with `command H7 ok. 8596371 60 g` (see "To
+confirm on hardware"); the sandbox runs used `H1 ok. tare done` and
+`H7 ok. weight value: <n>`.
 
 ## Tare check ("checkLevelPinStatus")
 
@@ -161,7 +162,7 @@ the stock steps 2 to 5 above, whatever the mode.
 
 ## Open stack
 
-- `klipper/ad5x/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
+- `klipper/common/extras/ad5x_weight.py`: `[ad5x_weight]` on `/dev/ttyS7`, with
   `WEIGHT_TARE` (stock's tare check: 10 tries, |reading| < 31, same error
   text), `WEIGHT_READ` and `WEIGHT_SEND CMD=...`. Tests:
   `tools/test_ad5x_weight.py`.

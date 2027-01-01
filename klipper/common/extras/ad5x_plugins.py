@@ -187,7 +187,7 @@ import time
 # The plugin API this system offers (docs/plugin-api.md): major.minor.
 # Minor: additions only. Major: something plugins may use changed or went.
 # post-build.sh copies it to /usr/lib/os-release as AD5X_PLUGIN_API.
-PLUGIN_API_VERSION = "1.28"
+PLUGIN_API_VERSION = "1.31"
 
 CONFIG_DIR = "/home/klipper/printer_data/config"
 SHIPPED_DIR = "/usr/share/ad5x/plugins"
@@ -219,7 +219,7 @@ CATALOG_FILE = "/usr/share/ad5x/plugin-catalog.json"
 # can install any plugin by hand anyway.
 CATALOG_DOWNLOAD = "/home/klipper/printer_data/kiln-catalog/plugin-catalog.json"
 CATALOG_KEY_FILE = "/usr/share/ad5x/catalog-key.json"
-CATALOG_URL = "https://raw.githubusercontent.com/djvalic/kiln-catalog/main/{line}.json"
+CATALOG_URL = "https://raw.githubusercontent.com/kilnos-labs/kiln-catalog/main/{line}.json"
 CATALOG_MAX_BYTES = 512 * 1024
 CATALOG_FETCH_TIMEOUT = 30.
 # GitHub raw can serve a just-published list with the old signature for a
@@ -277,10 +277,18 @@ PLUGIN_JSON_KEYS = ('name', 'description', 'version', 'author', 'url',
 # plugin.cfg sections and macros of any other plugin starting with them
 # make it unusable (reserved_names; tools/check_plugin.py reports them).
 # Official: shipped in the image, or in the catalog from one of Kiln's own
-# repositories (OFFICIAL_URL_PREFIXES)
+# repositories (official_url)
 RESERVED_PREFIXES = ('ad5x_', 'kiln_')
 RESERVED_MODULE_PREFIXES = RESERVED_PREFIXES
-OFFICIAL_URL_PREFIXES = ('https://github.com/djvalic/kiln-',)
+# Kiln's repositories are kiln-* of these two GitHub accounts. They moved
+# from the first to the second on 2026-12-22 (GitHub redirects the old
+# addresses); a repository keeps its name, so one name under both is the
+# same repository (kiln_repo). Only the owners' members can make one there
+KILN_OWNERS = ('djvalic', 'kilnos-labs')
+OFFICIAL_URL_PREFIXES = tuple('https://github.com/%s/kiln-' % (o,)
+                              for o in KILN_OWNERS)
+KILN_REPO_RE = re.compile(r"https://github\.com/(?:%s)/"
+                          r"(kiln-[A-Za-z0-9_.-]+)" % ("|".join(KILN_OWNERS),))
 # A pinned catalog commit (plugin API 1.11): a full SHA-1
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 # git config key INSTALL_PLUGIN sets in a pinned install
@@ -354,6 +362,9 @@ HOST_ERR_FILE = "/run/ad5x/kiln-host.err"
 HOST_READY_TIMEOUT = 120
 HOST_READY_LIMITS = (10, 3600)
 HOST_CHECK_TIMEOUT = 30.
+# A plugin change that lets kiln-host run again asks root for a restart of
+# the Klipper service; without one after this long: Klipper's own RESTART
+HOST_RESTART_WAIT = 30.
 HOST_REASON_MAX = 400
 HOST_BIN_RE = re.compile(r"^/[A-Za-z0-9._+/-]+$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -407,7 +418,8 @@ AD5X_FEATURES = {
     'probe.z_reference': False, 'purge.location': True,
     'safety.nozzle_force': True, 'sound.buzzer': True, 'tool.multi': False,
     'z.multi': False}
-AD5X_FEATURE_PARAMS = {'filament.lanes': {'count': 4}}
+AD5X_FEATURE_PARAMS = {'filament.lanes': {'count': 4},
+                       'motion.drivers': {'type': 'tmc'}}
 RULES_API = (1, 22)
 ANY_DEVICE = "*"
 COMPATIBLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*,[a-z0-9][a-z0-9_.-]*$")
@@ -421,9 +433,14 @@ PART_KEYS = ('requires', 'requires_any', 'params')
 DECLARE_KEYS = ('devices', 'hardware', 'parts')
 # Roles a plugin can take over from the printer's own config (plugin API
 # 1.23, plugin.json "provides"; read only with requires_os 1.23 or later):
-# probe, the printer's probe (probe_text, PROBE_NAME)
+# probe, the printer's probe (probe_text, PROBE_NAME); lanes (1.29, needs
+# requires_os 1.29), Moonraker's lane_data: Kiln's kiln_lanes writes none
+# while the plugin is enabled (it manages the filament and its lanes).
+# At most one enabled plugin provides each.
 PROVIDES_API = (1, 23)
-PROVIDE_ROLES = ('probe',)
+PROVIDE_ROLES = ('probe', 'lanes')
+ROLE_API = {'probe': (1, 23), 'lanes': (1, 29)}
+ROLE_NAMES = {'probe': 'probe', 'lanes': 'filament lanes'}
 # The probe slot (plugin API 1.23): next to plugins-active.cfg, written
 # with it; on a printer whose device.json names its stock probe file
 # (probe_config) and whose printer.cfg includes this file instead of that
@@ -553,7 +570,7 @@ def read_metadata(plugin_dir, name):
     # older requires_os: not read, as an older Kiln OS doesn't)
     req = parse_version(meta['requires_os'])
     if req is not None and req >= PROVIDES_API:
-        meta['provides'], err = parse_provides(data.get('provides'))
+        meta['provides'], err = parse_provides(data.get('provides'), req)
         if err and not meta['error']:
             meta['error'] = "plugin.json: provides: %s" % (err,)
         meta['saved_sections'], err = parse_saved_sections(
@@ -597,8 +614,9 @@ def parse_saved_sections(val, provides, cfg_path):
             out.append(" ".join(v.split()))
     return out, None
 
-def parse_provides(val):
-    """plugin.json "provides" (plugin API 1.23): (roles, error)"""
+def parse_provides(val, req=None):
+    """plugin.json "provides" (plugin API 1.23): (roles, error). req, the
+    plugin's requires_os: a role newer than it is an error"""
     if val is None:
         return [], None
     if not isinstance(val, list) or not all(isinstance(v, str)
@@ -608,6 +626,11 @@ def parse_provides(val):
     if unknown:
         return [], "unknown %s (this system knows %s)" % (
             ", ".join(unknown), ", ".join(PROVIDE_ROLES))
+    if req is not None:
+        newer = [v for v in val if ROLE_API[v] > req]
+        if newer:
+            return [], "%s needs requires_os %s or later" % (
+                newer[0], ".".join(str(x) for x in ROLE_API[newer[0]]))
     return sorted(set(val)), None
 
 def is_legacy(requires_os):
@@ -1175,9 +1198,27 @@ def is_official(name, source, catalog):
     if source == 'shipped':
         return True
     entry = catalog.get(name)
-    return bool(entry) and entry['url'].startswith(OFFICIAL_URL_PREFIXES)
+    return bool(entry) and official_url(entry['url'])
 
-def reserved_names(plugin_dir, probe=False):
+def cfg_files(plugin_dir, parts=()):
+    """A plugin's config files: plugin.cfg, then the given parts (plugin
+    API 1.22, file names inside the plugin)"""
+    return [os.path.join(plugin_dir, 'plugin.cfg')] + [
+        os.path.join(plugin_dir, *fn.split('/')) for fn in parts]
+
+def parts_cfg_error(plugin_dir, parts):
+    """cfg_error for each part file there is (a part Klipper would read
+    stops it as plugin.cfg would), naming the part; None when all parse"""
+    for fn in sorted(parts or ()):
+        path = os.path.join(plugin_dir, *fn.split('/'))
+        if not os.path.isfile(path):
+            continue
+        err = cfg_error(path)
+        if err:
+            return err.replace("plugin.cfg", fn, 1)
+    return None
+
+def reserved_names(plugin_dir, probe=False, parts=()):
     """Where a plugin uses a name kept for Kiln OS (RESERVED_PREFIXES), as
     the loader reads it: extras/ modules and packages, Moonraker
     components, plugin.cfg sections ([kiln_x], [ad5x_x name]) and macros
@@ -1185,7 +1226,8 @@ def reserved_names(plugin_dir, probe=False):
     "extras/kiln_x.py", "moonraker/components/kiln_x.py",
     "plugin.cfg [kiln_x]"; [] when there is none. probe: the plugin
     provides the probe (plugin API 1.23), its hook macros (PROBE_HOOKS)
-    are fine."""
+    are fine. parts: its part files (plugin API 1.22), checked as
+    plugin.cfg is."""
     out = []
     for ext in [os.path.join(plugin_dir, 'extras')] + module_dirs(plugin_dir):
         if os.path.isdir(ext):
@@ -1199,15 +1241,17 @@ def reserved_names(plugin_dir, probe=False):
             fn = mod + '.py' if os.path.isfile(
                 os.path.join(comps, mod + '.py')) else mod
             out.append("moonraker/components/%s" % (fn,))
-    for sec in _cfg_sections(os.path.join(plugin_dir, 'plugin.cfg')):
-        words = sec.split()
-        name = words[0].lower()
-        if name == 'gcode_macro' and len(words) > 1:
-            name = words[1].lower().lstrip('_')
-            if probe and words[1].lower() in PROBE_HOOKS:
-                continue
-        if name.startswith(RESERVED_PREFIXES):
-            out.append("plugin.cfg [%s]" % (sec,))
+    for label, path in zip(['plugin.cfg'] + list(parts),
+                           cfg_files(plugin_dir, parts)):
+        for sec in _cfg_sections(path):
+            words = sec.split()
+            name = words[0].lower()
+            if name == 'gcode_macro' and len(words) > 1:
+                name = words[1].lower().lstrip('_')
+                if probe and words[1].lower() in PROBE_HOOKS:
+                    continue
+            if name.startswith(RESERVED_PREFIXES):
+                out.append("%s [%s]" % (label, sec))
     return out
 
 def reserved_error(names):
@@ -1267,11 +1311,13 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                 continue
             info = read_metadata(d, name)
             if not info['error']:
-                info['error'] = cfg_error(os.path.join(d, 'plugin.cfg'))
+                info['error'] = cfg_error(os.path.join(d, 'plugin.cfg')) \
+                    or parts_cfg_error(d, info.get('parts') or {})
             official = is_official(name, source, catalog)
             if not info['error'] and not official:
                 info['error'] = reserved_error(reserved_names(
-                    d, 'probe' in info['provides']))
+                    d, 'probe' in info['provides'],
+                    sorted(info.get('parts') or {})))
             info.update({
                 'dir': d, 'source': source, 'official': official,
                 'compatible': api_compatible(info['requires_os']),
@@ -1297,8 +1343,11 @@ def scan(shipped_dir=SHIPPED_DIR, user_dir=USER_DIR,
                 info['commit'] not in ('', entry['commit']))
             # plugin API 1.22: which printers (declaration). Legacy: written
             # for the older rules and not tagged by the catalog. Declared:
-            # it names its printers or its hardware
-            devices, hardware, parts, decl = declaration(info, entry)
+            # it names its printers or its hardware. From the whole list:
+            # a copy of an entry this printer leaves out (catalog_hidden)
+            # is still the plugin that entry describes
+            devices, hardware, parts, decl = declaration(
+                info, catalog.get(name))
             info.update({'devices': devices, 'hardware': hardware,
                          'parts': parts, 'declared_by': decl,
                          'legacy': is_legacy(info['requires_os'])
@@ -1353,7 +1402,7 @@ def plan(names, found, dirs=None, ifs_flag=None):
     with a plugin listed before it, owns_ifs while the IFS doesn't answer
     as Klipper (ifs_flag missing, ifs_klipper) or when a plugin listed
     before it drives the IFS already (only one can), a second plugin that
-    provides the probe (plugin API 1.23)."""
+    provides the probe (plugin API 1.23) or the lanes (1.29)."""
     skipped = {}
     on_klipper = None
     for name in names:
@@ -1383,8 +1432,8 @@ def plan(names, found, dirs=None, ifs_flag=None):
                      or name in found[c]['conflicts']]
             owner = [c for c in active[:i]
                      if info['owns_ifs'] and found[c]['owns_ifs']]
-            probe = [c for c in active[:i] if 'probe' in info['provides']
-                     and 'probe' in found[c]['provides']]
+            role = [(r, c) for r in info['provides'] for c in active[:i]
+                    if r in found[c]['provides']]
             if missing:
                 skipped[name] = "needs plugin %s, which is not loaded" % (
                     ", ".join(missing),)
@@ -1398,10 +1447,11 @@ def plan(names, found, dirs=None, ifs_flag=None):
                                  "before it in plugins.cfg; only one plugin "
                                  "can" % (owner[0],))
                 break
-            if probe:
-                skipped[name] = ("provides the probe, and so does %s, "
+            if role:
+                skipped[name] = ("provides the %s, and so does %s, "
                                  "listed before it in plugins.cfg; only one "
-                                 "plugin can" % (probe[0],))
+                                 "plugin can" % (ROLE_NAMES[role[0][0]],
+                                                 role[0][1]))
                 break
         else:
             return active, skipped
@@ -1731,7 +1781,8 @@ def collisions(names, found, ifs_flag=None):
                 d, 'moonraker', 'components')) if info['components'] else []),
             ('library', _module_names(os.path.join(d, 'python'))
              if info['python'] else []),
-            ('section', _cfg_sections(os.path.join(d, 'plugin.cfg'))))
+            ('section', [sec for path in cfg_files(
+                d, info.get('parts_on', ())) for sec in _cfg_sections(path)]))
         for kind, items in kinds:
             for item in items:
                 first = owners[kind].setdefault(item, name)
@@ -2103,7 +2154,7 @@ def read_catalog(path, download=None):
                      'requires_os': str(p.get('requires_os') or ''),
                      'author': str(p.get('author') or ''),
                      'commit': commit,
-                     'community': not url.startswith(OFFICIAL_URL_PREFIXES),
+                     'community': not official_url(url),
                      'old_urls': old_urls(p.get('old_urls'))}
         # plugin API 1.22: Kiln's tags for the plugin (devices, hardware,
         # parts), which win over its plugin.json for a catalog install; a
@@ -2245,19 +2296,48 @@ def without_update_manager(text, plugin_dir, home=MOONRAKER_HOME):
         return None
     return "\n".join(l for i, l in enumerate(lines) if i not in drop) + "\n"
 
-def same_repo(a, b):
-    """Whether two git URLs name the same repository (a trailing ".git" or
-    "/" and the host's case aside). None when either is empty."""
-    def norm(u):
-        u = u.strip().rstrip('/')
-        if u.endswith('.git'):
-            u = u[:-4]
-        head, sep, rest = u.partition('://')
-        host, slash, path = rest.partition('/')
-        return head.lower() + sep + host.lower() + slash + path
+def norm_url(u):
+    """A git URL without a trailing ".git" or "/", scheme and host in
+    lower case"""
+    u = u.strip().rstrip('/')
+    if u.endswith('.git'):
+        u = u[:-4]
+    head, sep, rest = u.partition('://')
+    host, slash, path = rest.partition('/')
+    return head.lower() + sep + host.lower() + slash + path
+
+def kiln_repo(url):
+    """The name of Kiln's own repository url names (kiln-* of
+    KILN_OWNERS), None for any other. The whole address must match: no
+    user or port before the host, nothing after the name, no "..", the
+    owner and name in the case they are written in."""
+    m = KILN_REPO_RE.fullmatch(norm_url(url))
+    return m.group(1) if m and '..' not in m.group(1) else None
+
+def official_url(url):
+    """Whether a catalog url is one of Kiln's own repositories
+    (OFFICIAL_URL_PREFIXES, and nothing but a repository's name behind
+    it; the tests add file:// prefixes)."""
+    return url.startswith(OFFICIAL_URL_PREFIXES) and (
+        not url.startswith('https://')
+        or (url == url.strip() and kiln_repo(url) is not None))
+
+def same_address(a, b):
+    """Whether two git URLs are the same address (norm_url). None when
+    either is empty."""
     if not a or not b:
         return None
-    return norm(a) == norm(b)
+    return norm_url(a) == norm_url(b)
+
+def same_repo(a, b):
+    """Whether two git URLs name the same repository: the same address, or
+    one of Kiln's own under either owner (kiln_repo). None when either is
+    empty."""
+    same = same_address(a, b)
+    if same is False:
+        name = kiln_repo(a)
+        return name is not None and name == kiln_repo(b)
+    return same
 
 def touches_moonraker(info):
     """A plugin whose switch changes what Moonraker loads."""
@@ -3054,8 +3134,8 @@ def choose_host(plugins_file, klippy_dir=IMAGE_KLIPPY_DIR,
         # S61klipper asks as root: read only what Klipper's user can read
         with _klipper_ids():
             sections = read_config_sections(
-                config_file, [os.path.join(d, 'plugin.cfg')
-                              for d in dirs.values()])[0]
+                config_file, [path for n in active for path in cfg_files(
+                    found[n]['dir'], found[n].get('parts_on', ()))])[0]
         # A plugin named already: its sections add nothing
         named = set(n for n, _ in problems)
         problems += [(p, why) for p, why in section_problems(
@@ -3361,8 +3441,8 @@ class AD5XPlugins:
         table = record_unported(self.host_record.get('unported'))
         if not why and table is not None:
             config_dir = os.path.dirname(os.path.abspath(self.plugins_file))
-            sections = read_config_sections(
-                os.path.join(info['dir'], 'plugin.cfg'))[0]
+            files = cfg_files(info['dir'], info.get('parts_on', ()))
+            sections = read_config_sections(files[0], files[1:])[0]
             problems = section_problems(sections, table,
                                         {name: info['dir']}, config_dir)
             why = problem_text([(None, w) for _, w in problems])
@@ -3893,13 +3973,78 @@ class AD5XPlugins:
                           for n in list(enable) + list(disable)):
             self._restart_moonraker(gcmd)
         if restart:
-            respond("Restarting Klipper")
-            if gcmd is not None:
-                self.gcode.run_script_from_command("RESTART")
-            else:
-                self.gcode.run_script("RESTART")
+            self._restart_klipper(gcmd)
         else:
             respond("Takes effect at the next RESTART")
+    def _host_again(self):
+        """Whether kiln-host could run after this plugin change: a plugin
+        or config section kept Python klippy at this start (not a kiln-host
+        that stopped: 'fallback') and the choice made again, with what
+        kiln-host answered at this start, is kiln-host"""
+        rec = self.host_record
+        if self.host != 'klippy' or rec is None or rec.get('fallback') \
+                or not self.host_reason:
+            return False
+        ports = record_ports(rec.get('native_ports'))
+        if not ports:
+            # the binary didn't answer, or a daily Klipper package runs
+            return False
+        table = record_unported(rec.get('unported'))
+        try:
+            new = choose_host(
+                self.plugins_file, enable_file=KILN_HOST_ENABLE,
+                shipped_dir=self.shipped_dir, user_dir=self.user_dir,
+                catalog_file=self.catalog_file,
+                ifs_flag=self.ifs_klipper_flag,
+                ports_of=lambda path: (ports, None),
+                unported_of=lambda path: (
+                    table, None if table is not None else "not known"),
+                device_json=self.device_files[0], device=self.device)
+        except Exception:
+            logging.exception("ad5x_plugins: the Klipper host's choice")
+            return False
+        return new is not None and new['host'] == 'kiln-host'
+    def _restart_klipper(self, gcmd=None, say=True):
+        """Restart Klipper after a plugin change. RESTART keeps the running
+        host, so when the change lets kiln-host run again the Klipper
+        service is restarted instead (S61klipper chooses the host): root's
+        update agent does it ("service", as Fluidd's restart). RESTART when
+        that can't be asked for or doesn't come in HOST_RESTART_WAIT."""
+        respond = (gcmd.respond_info if gcmd is not None
+                   else self.gcode.respond_info)
+        if self._host_again():
+            request = os.path.join(self.agent_dir, "service")
+            try:
+                write_new(request, b"restart klipper\n")
+            except OSError as e:
+                logging.info("ad5x_plugins: %s: %s", request, e)
+            else:
+                respond("Restarting Klipper on kiln-host: no enabled plugin "
+                        "needs Python klippy now")
+                reactor = self.printer.get_reactor()
+                reactor.register_timer(
+                    lambda eventtime: self._restart_late(request, eventtime),
+                    reactor.monotonic() + HOST_RESTART_WAIT)
+                return
+        if say:
+            respond("Restarting Klipper")
+        if gcmd is not None:
+            self.gcode.run_script_from_command("RESTART")
+        else:
+            self.gcode.run_script("RESTART")
+    def _restart_late(self, request, eventtime):
+        """The service restart didn't come: take the request back, RESTART
+        (not in a print started meanwhile)"""
+        unlink_quiet(request)
+        stats = self.printer.lookup_object('print_stats', None)
+        if stats is not None and stats.get_status(eventtime).get(
+                'state') in BUSY_STATES:
+            logging.info("ad5x_plugins: no service restart, a print runs: "
+                         "the plugin change waits for the next RESTART")
+        else:
+            logging.info("ad5x_plugins: no service restart, RESTART")
+            self.gcode.run_script("RESTART")
+        return self.printer.get_reactor().NEVER
     def _restart_moonraker(self, gcmd=None):
         """Ask the root update agent to restart Moonraker (it reads the
         plugins' Moonraker parts at its start)."""
@@ -4175,7 +4320,7 @@ class AD5XPlugins:
         self._sync_ifs_mcu(self._write_active())
         if touches_moonraker(info):
             self._restart_moonraker()
-        self.gcode.run_script("RESTART")
+        self._restart_klipper(say=False)
         return msg
     cmd_INSTALL_PLUGIN_help = ("Install a plugin from the catalog: NAME= "
                                "[ENABLE=1 [ROOT=1] [FORCE=1]]")
@@ -4428,7 +4573,8 @@ class AD5XPlugins:
         if commit:
             rc, origin = run_git(["git", "-C", d, "config", "--get",
                                   "remote.origin.url"])
-            if rc == 0 and same_repo(origin, entry['url']) is False and any(
+            if rc == 0 and same_address(
+                    origin, entry['url']) is False and any(
                     same_repo(origin, u) for u in entry['old_urls']):
                 # The repository moved or was renamed (the catalog names
                 # its old URL): the install follows it and stays pinned.
@@ -4644,11 +4790,7 @@ class AD5XPlugins:
         if on:
             if self._write_moonraker(names) or touches_moonraker(info):
                 self._restart_moonraker(gcmd)
-            respond("Restarting Klipper")
-            if gcmd is not None:
-                self.gcode.run_script_from_command("RESTART")
-            else:
-                self.gcode.run_script("RESTART")
+            self._restart_klipper(gcmd)
     # Plugin API 1.22: which printers
     def _save_confirm(self, name, key=None):
         """The owner's confirmation of this copy of the plugin (key), or

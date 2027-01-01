@@ -341,9 +341,14 @@ def iap_connect(ser, port_name: str, wait_seconds) -> bytes:
     return b""
 
 
-def iap_write(ser, image: bytes) -> bool:
+def iap_write(ser, image: bytes, resend: int = 0,
+              eot_answers=(CMD_ACK,)) -> bool:
     """Sends the image in frames, then EOT; True when the bootloader acked
-    every frame and the EOT. Shared by the AD5X and the Creator 5."""
+    every frame and the EOT. Shared by the AD5X and the Creator 5.
+
+    resend: how often a frame that gets no answer at all is sent again. Only
+    for a bootloader known to ignore a frame that came incomplete.
+    eot_answers: what counts as the EOT's ack."""
     total_frames = (len(image) + FRAME_DATA_SIZE - 1) // FRAME_DATA_SIZE
     print(f"Writing {len(image)} bytes ({total_frames} frames)...")
 
@@ -352,6 +357,7 @@ def iap_write(ser, image: bytes) -> bool:
         frame = build_iap_frame(frame_idx, chunk)
 
         success = False
+        silent = 0
         for attempt in range(FRAME_NAK_RETRIES):
             ser.flush()
             ser.write(frame)
@@ -359,6 +365,10 @@ def iap_write(ser, image: bytes) -> bool:
             if resp == CMD_ACK:
                 success = True
                 break
+            if not resp and silent < resend:
+                silent += 1
+                print(f"\n[Frame {frame_idx}] no answer, sending it again...")
+                continue
             if resp != CMD_NAK:
                 # The frame may have been written: sending it again would
                 # write it twice. Stop before EOT, so the bootloader keeps
@@ -384,7 +394,7 @@ def iap_write(ser, image: bytes) -> bool:
         ser.flush()
         ser.write(CMD_EOT)
         resp = ser.read_exact(1, timeout_s=3.0)
-        if resp == CMD_ACK:
+        if resp in eot_answers:
             break
     else:
         print(f"Warning: EOT response was {resp!r} (expected ACK).")
@@ -395,7 +405,8 @@ def iap_write(ser, image: bytes) -> bool:
 
 def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
               trigger_f37: bool = False, wait_seconds: int = 20,
-              dry_run: bool = False, start_app: bool = True) -> bool:
+              dry_run: bool = False, start_app: bool = True,
+              resend: int = 0, start_tries: int = 1) -> bool:
     """Flashes firmware into MCU via Flashforge IAP protocol."""
     if trigger_f37 and port_name != "/dev/ttyS4":
         print("Error: F37 is only for the IFS on /dev/ttyS4; the eboard has no F37 entry.",
@@ -428,7 +439,7 @@ def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
             print("Dry-run: bootloader handshake verified. Exiting without writing.")
             return True
 
-        if not iap_write(ser, image):
+        if not iap_write(ser, image, resend):
             return False
 
         if not start_app:
@@ -440,14 +451,34 @@ def flash_iap(port_name: str, firmware_path: str, baudrate: int = 115200,
         # After EOT the bootloader waits for 'A' to start the application
         # (on hardware, without it the eboard stays in the bootloader until a
         # power cycle). Verified on the printer 2026-11-02.
-        ser.flush()
-        ser.write(CMD_START)
-        resp = ser.read_exact(1, timeout_s=3.0)
-        if resp == CMD_ACK:
-            print("Application started.")
-            return True
+        if start_tries <= 1:
+            ser.flush()
+            ser.write(CMD_START)
+            resp = ser.read_exact(1, timeout_s=3.0)
+            if resp == CMD_ACK:
+                print("Application started.")
+                return True
+            print(f"Warning: start response was {resp!r} (expected ACK); "
+                  "power-cycle the board.")
+            return False
 
-        print(f"Warning: start response was {resp!r} (expected ACK); power-cycle the board.")
+        # start_tries: only for a bootloader like the Adventurer 5M's. It says
+        # "Ready." again after EOT and may miss an 'A' sent meanwhile, so what
+        # comes before the ACK is skipped and 'A' is repeated. Seen on the
+        # printer 2026-12-30.
+        ser.flush()
+        heard = b""
+        for _ in range(start_tries):
+            ser.write(CMD_START)
+            end = time.monotonic() + 1.0
+            while time.monotonic() < end:
+                resp = ser.read_exact(1, timeout_s=0.2)
+                if resp == CMD_ACK:
+                    print("Application started.")
+                    return True
+                heard += resp
+
+        print(f"Warning: start response was {heard!r} (expected ACK); power-cycle the board.")
         return False
 
     finally:
@@ -466,7 +497,12 @@ C5_BOARDS = {
     "eboard": dict(port="/dev/ttyS5", ack=0x06, app=0x08010000,
                    stack=0x20020000, end=0x08040000, aliases=("toolhead",)),
     "levelboard": dict(port="/dev/ttyS7", ack=0x01, app=0x08004000,
-                       stack=0x20004000, end=0x08010000, aliases=("level",)),
+                       stack=0x20004000, end=0x08010000, aliases=("level",),
+                       # It answers EOT with its next greeting or 0x00, not
+                       # an ack; the image was whole each time (2026-12-12,
+                       # 2026-12-30, read back). Every frame is acked, and
+                       # the version is asked for after the start.
+                       eot=(b"V", b"\x00")),
 }
 C5_BOOT_BAUD = 115200
 C5_BANNER = b"Ready"
@@ -677,7 +713,8 @@ def c5_session(ser, board, port, info, mode, image, listen, wait,
               "written. Power-cycle the printer before a write.")
         return C5_OK
 
-    if not iap_write(ser, image):
+    if not iap_write(ser, image,
+                     eot_answers=(CMD_ACK,) + info.get("eot", ())):
         return C5_FAILED
     return c5_start(ser, info["ack"])
 

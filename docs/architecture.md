@@ -108,7 +108,7 @@ the files it reads and writes: [boot-order.md](boot-order.md).
 
 | Service | What it does | Code in the repo | Start script |
 |---|---|---|---|
-| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/common/extras/` (every printer) and `klipper/<printer>/extras/`, config and macros `klipper/<printer>/`, plugins `klipper/plugins/` | `S61klipper` |
+| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras. On the AD5X it is Kiln's Rust host kiln-host by default, and Python Klipper where kiln-host can't run the setup ([kiln-host.md](kiln-host.md)) | kiln-host from its own repository (`buildroot/package/kiln-host/`); upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/common/extras/` (every printer) and `klipper/<printer>/extras/`, config and macros `klipper/<printer>/`, plugins `klipper/plugins/` | `S61klipper` |
 | Moonraker | API on port 7125 for Fluidd, HelixScreen and slicers; update manager | upstream pinned in `buildroot/package/moonraker/` (with patches), Kiln components `moonraker/components/` (`kiln_os.py`: updates, kernel, recovery; `kiln_lanes.py`: IFS slots), default config `moonraker/*.conf` | `S62moonraker` |
 | nginx + Fluidd | Web UI on port 80; proxies Moonraker, cameras, the screen stream | `buildroot/board/common/rootfs-overlay/etc/nginx/`, `buildroot/package/fluidd/` | `S61ad5x-web`, `S63nginx` |
 | HelixScreen | Touch UI on the panel (fbdev; DRM opt-in on 7.3), talks to Moonraker's websocket | upstream pinned in `buildroot/package/helixscreen/helixscreen.mk`, Kiln patches `buildroot/patches/shared/helixscreen/`, `buildroot/patches/ad5x/helixscreen/` | `S70helixscreen` |
@@ -162,7 +162,7 @@ start, and again when an update carries newer board firmware
 | Mainboard (motion) | Nations N32G455 | `/dev/ttyS2` | mainline Klipper | `tools/build_mcu.sh`, configs `klipper/mcu-configs/`, patches `klipper/mcu-patches/`; binaries in `klipper/mcu-firmware/<version>/` | `ad5x-flash-n32` (`tools/flash_n32.py`), ROM bootloader |
 | Eboard (toolhead) | Nations N32G455 behind a bootloader | `/dev/ttyS5` | mainline Klipper | same | `ad5x-flash-iap` (`tools/flash_iap.py`), its bootloader |
 | IFS (filament unit) | Nations N32G455 | `/dev/ttyS4`, RS-485 | Flashforge's by default, driven by `klipper/ad5x/extras/ifs.py`; Klipper with `ifs-klipper.enable` | same (`FLASHED_IFS`) | `ad5x-flash-ifs` |
-| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/ad5x/extras/ad5x_weight.py` | | |
+| Bed weighing board (load cells) | not known | `/dev/ttyS7`, 9600 baud | stock, never flashed; not a Klipper MCU, driven by `klipper/common/extras/ad5x_weight.py` | | |
 
 `klipper/mcu-dicts/FLASHED` and `FLASHED_IFS` name the firmware version
 an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
@@ -174,16 +174,16 @@ an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 
 | Path | What |
 |---|---|
-| `buildroot/` | Buildroot external tree: both defconfigs, board files (overlays, post-build scripts), packages (`ad5x-system`, `ad5x-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
+| `buildroot/` | Buildroot external tree: the defconfigs, board files (overlays, post-build scripts), packages (`kiln-system`, `ad5x-system`, `kiln-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
 | `buildroot/package/kiln-system/`, `flashforge-x2600/`, `ad5x-system/` | The main OS's own scripts (`init.d/`, `bin/`, `lib/`, `src/`): every printer's, Flashforge's X2600 printers', the AD5X's ([layers.md](layers.md)) |
 | `buildroot/package/kiln-recovery/`, `flashforge-x2600-recovery/` | The recovery OS's own scripts and SWUpdate files: every printer's, Flashforge's X2600 printers' ([layers.md](layers.md)) |
-| `klipper/` | Kiln's Klipper side: `ad5x.cfg` (factory config), `ifs.cfg`, `setup.cfg`, `macros/`, `extras/` (Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
+| `klipper/` | Kiln's Klipper side: a folder per printer (`ad5x/`: `ad5x.cfg`, the factory config, `ifs.cfg`, `setup.cfg`, `macros/`, `extras/`), `common/` (every printer's macros and Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
 | `moonraker/` | Kiln's Moonraker components and default config |
 | `kernel-ingenic66/` | Kiln's 6.6 kernel and `chainload.ko` |
 | `kernel-mainline/` | The opt-in 7.3 kernel |
 | `recovery-ui/` | The recovery OS's touch UI (C, LVGL) |
 | `translations/` | Translator kits |
-| `orca/` | Pointer to the OrcaSlicer profiles in [kiln-orca](https://github.com/djvalic/kiln-orca) ([orcaslicer.md](orcaslicer.md)) |
+| `orca/` | Pointer to the OrcaSlicer profiles in [kiln-orca](https://github.com/kilnos-labs/kiln-orca) ([orcaslicer.md](orcaslicer.md)) |
 | `tools/` | Build, release and install scripts, the runtime Python tools the image installs, and the tests (`tools/test_*`). [CONTRIBUTING.md](../CONTRIBUTING.md) says which are public. |
 | `tools/install/` | The first-install script from stock (USB stick or SSH) |
 | `docs/` | Documentation. [Index](README.md) |

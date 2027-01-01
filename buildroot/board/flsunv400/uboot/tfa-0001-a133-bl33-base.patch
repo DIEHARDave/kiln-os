@@ -1,0 +1,18 @@
+diff --git a/plat/allwinner/common/include/platform_def.h b/plat/allwinner/common/include/platform_def.h
+index c9d075a..91c18a6 100644
+--- a/plat/allwinner/common/include/platform_def.h
++++ b/plat/allwinner/common/include/platform_def.h
+@@ -15,10 +15,10 @@
+ 
+ #ifdef SUNXI_BL31_IN_DRAM
+ 
+-#define BL31_BASE			SUNXI_DRAM_BASE
+-#define BL31_LIMIT			(SUNXI_DRAM_BASE + 0x40000)
++#define BL31_BASE			(SUNXI_DRAM_BASE + 0x08001000)
++#define BL31_LIMIT			(SUNXI_DRAM_BASE + 0x08001000 + 0x3f000)
+ 
+-#define MAX_XLAT_TABLES			4
++#define MAX_XLAT_TABLES			8
+ #define PLAT_VIRT_ADDR_SPACE_SIZE	(1ULL << 32)
+ 
+ #define SUNXI_BL33_VIRT_BASE		PRELOADED_BL33_BASE

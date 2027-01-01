@@ -1,0 +1,405 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 28 Dec 2026 12:30:00 -0700
+Subject: [PATCH] filament: the page's materials heat the nozzle alone
+
+Loading, unloading and purging need a hot nozzle, not a hot bed. A material on
+the Filament page set the bed and the chamber too; now it sets the nozzle and
+shows its temperature alone. The Preheat widget and the heater pages keep
+heating the bed (Settings, "Material presets heat the bed and chamber").
+
+Upstream-Status: Pending
+---
+ src/ui/filament/ui_panel_filament.cpp          | 63 +++++++-------------------
+ tests/unit/test_filament_panel_chamber.cpp     |  4 +-
+ tests/unit/test_filament_panel_target_tool.cpp | 23 +++++++++-
+ tests/unit/test_filament_preset_mark.cpp       | 23 ++++------
+ tests/unit/test_material_preheat_actions.cpp   | 36 +++++++++------
+ ui_xml/components/filament_material_group.xml  | 16 +++----
+ 6 files changed, 79 insertions(+), 86 deletions(-)
+
+diff --git a/src/ui/filament/ui_panel_filament.cpp b/src/ui/filament/ui_panel_filament.cpp
+index c12cf9e..42438d5 100644
+--- a/src/ui/filament/ui_panel_filament.cpp
++++ b/src/ui/filament/ui_panel_filament.cpp
+@@ -1102,15 +1102,18 @@ void FilamentPanel::apply_spool_preset_checked() {
+ }
+ 
+ void FilamentPanel::check_and_auto_select_preset() {
+-    // Check if both nozzle and bed targets match any preset, by the temps the
++    // Check if the nozzle target matches any preset, by the temperature the
+     // preset sends: a branded slot's are its product's, so its CHECKED highlight
+     // survives the live temperature observer round-tripping the target.
+-    int matching_preset = -1;
+-    for (int i = 0; i < kPresetCount; i++) {
+-        const auto temps = helix::presets::slot_temps(i);
+-        if (temps && nozzle_target_ == temps->nozzle && bed_target_ == temps->bed) {
++    // Several slots can share a temperature: the tapped one stays while it matches.
++    const auto matches = [this](int slot) {
++        const auto temps = helix::presets::slot_temps(slot);
++        return temps && nozzle_target_ == temps->nozzle;
++    };
++    int matching_preset = matches(selected_material_) ? selected_material_ : -1;
++    for (int i = 0; i < kPresetCount && matching_preset < 0; i++) {
++        if (matches(i)) {
+             matching_preset = i;
+-            break;
+         }
+     }
+ 
+@@ -1339,30 +1342,11 @@ void FilamentPanel::handle_preset_button(int material_id) {
+     }
+ }
+ 
++// Loading, unloading and purging need a hot nozzle, not a hot bed: a material
++// here heats the nozzle alone. Preheating the bed for a print is the Preheat
++// widget's and the heater pages'.
+ void FilamentPanel::send_preset_targets() {
+     send_nozzle_target();
+-    auto* c = get_temperature_controller();
+-    if (!c) {
+-        return;
+-    }
+-    // With "Material presets heat the bed and chamber" off, a preset heats the
+-    // nozzle alone.
+-    const auto targets =
+-        helix::presets::heater_targets(bed_target_, deci_to_degrees(chamber_target_));
+-    if (targets.bed) {
+-        c->set_target(helix::HeaterType::Bed, static_cast<double>(*targets.bed),
+-                      {.toast = true, .on_success = [target = *targets.bed]() {
+-                           NOTIFY_SUCCESS(lv_tr("Bed target set to {}"),
+-                                          helix::units::format_display_temp(target));
+-                       }});
+-    }
+-    if (targets.chamber) {
+-        c->set_target(helix::HeaterType::Chamber, static_cast<double>(*targets.chamber),
+-                      {.toast = true, .on_success = [target = *targets.chamber]() {
+-                           NOTIFY_SUCCESS(lv_tr("Chamber target set to {}"),
+-                                          helix::units::format_display_temp(target));
+-                       }});
+-    }
+ }
+ 
+ void FilamentPanel::reassign_preset(int slot, const std::string& material) {
+@@ -2431,7 +2415,6 @@ void FilamentPanel::handle_spool_preset_button() {
+ 
+     const auto& mat = cached_active_material_->material_info;
+     nozzle_target_ = mat.nozzle_recommended();
+-    bed_target_ = mat.bed_temp;
+ 
+     // Deselect all fixed presets
+     selected_material_ = -1;
+@@ -2450,16 +2433,8 @@ void FilamentPanel::handle_spool_preset_button() {
+         api_, plan,
+         [this]() {
+             send_nozzle_target();
+-            const auto bed = helix::presets::heater_targets(bed_target_).bed;
+-            if (auto* c = get_temperature_controller(); c && bed) {
+-                c->set_target(helix::HeaterType::Bed, static_cast<double>(*bed),
+-                              {.toast = true, .on_success = [t = *bed]() {
+-                                   NOTIFY_SUCCESS(lv_tr("Bed target set to {}"),
+-                                                  helix::units::format_display_temp(t));
+-                               }});
+-            }
+-            spdlog::info("[{}] Spool preset applied: {} (nozzle={}°C, bed={}°C)", get_name(),
+-                         cached_active_material_->display_name, nozzle_target_, bed_target_);
++            spdlog::info("[{}] Spool preset applied: {} (nozzle={}°C)", get_name(),
++                         cached_active_material_->display_name, nozzle_target_);
+         },
+         "[FilamentPanel]", hw);
+ }
+@@ -2589,12 +2564,6 @@ void FilamentPanel::set_material(int material_id) {
+ 
+     selected_material_ = material_id;
+     nozzle_target_ = temps->nozzle;
+-    bed_target_ = temps->bed;
+-
+-    // The material's chamber temperature, 0 when it needs none or the printer
+-    // has no chamber heater.
+-    chamber_target_ = helix::temperature_rules::degrees_to_deci(
+-        helix::presets::chamber_request(temps->chamber, printer_state_.temperature_state()));
+ 
+     lv_subject_set_int(&material_selected_subject_, selected_material_);
+     update_preset_buttons_visual();
+@@ -2602,8 +2571,8 @@ void FilamentPanel::set_material(int material_id) {
+     update_material_temp_display();
+     update_status();
+ 
+-    spdlog::info("[{}] Material set: {} (nozzle={}°C, bed={}°C, chamber={}°C)", get_name(),
+-                 helix::presets::name(material_id), nozzle_target_, bed_target_, temps->chamber);
++    spdlog::info("[{}] Material set: {} (nozzle={}°C)", get_name(),
++                 helix::presets::name(material_id), nozzle_target_);
+ }
+ 
+ bool FilamentPanel::is_extrusion_allowed() const {
+diff --git a/tests/unit/test_filament_panel_chamber.cpp b/tests/unit/test_filament_panel_chamber.cpp
+index 5b1e166..fcc6552 100644
+--- a/tests/unit/test_filament_panel_chamber.cpp
++++ b/tests/unit/test_filament_panel_chamber.cpp
+@@ -247,8 +247,8 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+                    {"heater_generic ptc_heater", "extruder", "heater_bed"});
+         h.panel->set_material(slot);
+ 
+-        CHECK(TA::chamber_target(*h.panel) ==
+-              helix::temperature_rules::degrees_to_deci(material->chamber_temp_c));
++        // Filament needs the nozzle alone: a material here leaves the chamber be.
++        CHECK(TA::chamber_target(*h.panel) == 0);
+     }
+     SECTION("never a heater the printer is set not to use") {
+         h.discover("none", {"heater_generic chamber", "extruder", "heater_bed"});
+diff --git a/tests/unit/test_filament_panel_target_tool.cpp b/tests/unit/test_filament_panel_target_tool.cpp
+index 7015ee6..8d0ef0f 100644
+--- a/tests/unit/test_filament_panel_target_tool.cpp
++++ b/tests/unit/test_filament_panel_target_tool.cpp
+@@ -26,6 +26,7 @@
+ #include "material_settings_manager.h"
+ #include "moonraker_api.h"
+ #include "moonraker_client_mock.h"
++#include "preset_materials.h"
+ #include "printer_discovery.h"
+ #include "printer_state.h"
+ #include "printer_temperature_state.h"
+@@ -171,10 +172,30 @@ TEST_CASE_METHOD(LVGLUITestFixture, "Filament panel: a material preset heats the
+     TA::handle_preset_button(*h.panel, 0);
+     helix::ui::UpdateQueue::instance().drain();
+     CHECK(h.sent("HEATER=extruder2 TARGET="));
+-    CHECK(h.sent("HEATER=heater_bed TARGET="));
++    CHECK_FALSE(h.sent("HEATER=heater_bed"));
+     CHECK_FALSE(h.sent("HEATER=extruder1 "));
+ }
+ 
++TEST_CASE_METHOD(LVGLUITestFixture,
++                 "Filament panel: of two slots with one temperature the tapped one is marked",
++                 "[filament][preset]") {
++    TargetToolHarness h(*this);
++    h.panel->reassign_preset(2, helix::presets::name(0));
++    REQUIRE(helix::presets::slot_temps(2)->nozzle == helix::presets::slot_temps(0)->nozzle);
++    TA::handle_preset_button(*h.panel, 2);
++    const double target = helix::presets::slot_temps(2)->nozzle;
++    h.state.update_from_status({{"extruder1", {{"target", target}}}});
++    helix::ui::UpdateQueue::instance().drain();
++    h.fx.process_lvgl(20);
++    CHECK(h.panel->get_material() == 2);
++    // Another temperature unmarks it
++    h.state.update_from_status({{"extruder1", {{"target", 0.0}}}});
++    helix::ui::UpdateQueue::instance().drain();
++    h.fx.process_lvgl(20);
++    CHECK(h.panel->get_material() == -1);
++    h.panel->reset_presets_to_defaults();
++}
++
+ TEST_CASE_METHOD(LVGLUITestFixture, "Filament panel: a tool change moves the selection",
+                  "[filament][target_tool]") {
+     TargetToolHarness h(*this);
+diff --git a/tests/unit/test_filament_preset_mark.cpp b/tests/unit/test_filament_preset_mark.cpp
+index 3cbef64..a344e7a 100644
+--- a/tests/unit/test_filament_preset_mark.cpp
++++ b/tests/unit/test_filament_preset_mark.cpp
+@@ -433,9 +433,9 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+                    << m.area(full).x2 << " '" << lv_label_get_text(full) << "'");
+     if (with_macro) {
+         CHECK(MarkHarness::mark_place(abs, "preset") == "temps");
+-        // The full line does not fit beside the mark, so the nozzle alone shows.
+-        CHECK(lv_obj_is_hidden(full));
+-        const lv_area_t shown = m.area(nozzle);
++        // The line is the nozzle's alone, and fits beside the mark.
++        CHECK_FALSE(lv_obj_is_hidden(full));
++        const lv_area_t shown = m.area(full);
+         CHECK(shown.x1 > m.area(m.under(abs, "preset_macro_mark_temps")).x2);
+         CHECK(shown.x2 < button.x2);
+     } else {
+@@ -502,12 +502,12 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     lv_obj_t* abs = m.shown("preset_abs");
+     lv_obj_t* full = m.under(abs, "preset_temps");
+     lv_obj_t* nozzle = m.under(abs, "preset_nozzle_temp");
+-    // Marked and narrow, the mark sits before the nozzle line alone; unmarked,
+-    // the button shows the nozzle-and-bed line.
++    // Marked and narrow, the mark sits before the temperature line, the
++    // nozzle's alone with it or without.
+     const auto expect_marked = [&](bool marked) {
+         CHECK(MarkHarness::mark_place(abs, "preset") == (marked ? "temps" : "none"));
+-        CHECK(lv_obj_is_hidden(full) == marked);
+-        CHECK(lv_obj_is_hidden(nozzle) != marked);
++        CHECK_FALSE(lv_obj_is_hidden(full));
++        CHECK(lv_obj_is_hidden(nozzle));
+     };
+     // The first state is reached: an unmarked button, or a marked narrow one.
+     REQUIRE(MarkHarness::mark_place(abs, "preset") == (set ? "none" : "temps"));
+@@ -532,13 +532,10 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     lv_obj_t* abs = m.shown("preset_abs");
+     lv_obj_t* full = m.under(abs, "preset_temps");
+     lv_obj_t* nozzle = m.under(abs, "preset_nozzle_temp");
+-    // ABS/ASA's own temperatures are too long for the button, so the nozzle
+-    // line alone shows.
+-    REQUIRE(lv_obj_is_hidden(full));
+-    REQUIRE_FALSE(lv_obj_is_hidden(nozzle));
++    // The line is the nozzle's alone here, and fits from the start.
++    REQUIRE_FALSE(lv_obj_is_hidden(full));
++    REQUIRE(lv_obj_is_hidden(nozzle));
+ 
+-    // The new temperatures fit, and the nozzle line keeps its width, so no
+-    // widget that shows resizes and the hidden line cannot.
+     filament::MaterialOverride shorter = abs_override(std::nullopt);
+     shorter.nozzle_min = 200;
+     shorter.nozzle_max = 220;
+diff --git a/tests/unit/test_material_preheat_actions.cpp b/tests/unit/test_material_preheat_actions.cpp
+index 31f0b19..825f3c5 100644
+--- a/tests/unit/test_material_preheat_actions.cpp
++++ b/tests/unit/test_material_preheat_actions.cpp
+@@ -132,6 +132,14 @@ void press(PreheatAction action, Harness& h) {
+ const Scripts kAbsTargets{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250",
+                           "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=105"};
+ 
++/// What @p action sends of @p both: the Filament page's materials heat the
++/// nozzle alone, the Preheat widget and the heater pages the bed as well.
++Scripts targets_of(PreheatAction action, const Scripts& both = kAbsTargets) {
++    const bool filament_page =
++        action == PreheatAction::FILAMENT_PRESET || action == PreheatAction::SPOOL_PRESET;
++    return filament_page ? Scripts{both.front()} : both;
++}
++
+ } // namespace
+ 
+ TEST_CASE_METHOD(LVGLUITestFixture, "The generic ABS preset runs ASA's macro while ABS names none",
+@@ -194,7 +202,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+ 
+     press(action, h);
+ 
+-    Scripts expected = kAbsTargets;
++    Scripts expected = targets_of(action);
+     expected.push_back("HEAT_ABS");
+     CHECK(h.client.gcode_script_history() == expected);
+ }
+@@ -216,7 +224,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+ 
+     press(action, h);
+ 
+-    CHECK(h.client.gcode_script_history() == kAbsTargets);
++    CHECK(h.client.gcode_script_history() == targets_of(action));
+ }
+ 
+ TEST_CASE_METHOD(LVGLUITestFixture,
+@@ -242,7 +250,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+ 
+     press(action, h);
+ 
+-    CHECK(h.client.gcode_script_history() == kAbsTargets);
++    CHECK(h.client.gcode_script_history() == targets_of(action));
+     CHECK(notices.count("Macro skipped while a job holds the printer") == 1);
+ }
+ 
+@@ -269,7 +277,7 @@ TEST_CASE_METHOD(LVGLUITestFixture, "Material presets heat the bed only while th
+     // On (the default), the nozzle and the bed; off, the nozzle alone: the bed
+     // is left as it is, never turned off.
+     const Scripts nozzle_only{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250"};
+-    CHECK(h.client.gcode_script_history() == (heat_bed ? kAbsTargets : nozzle_only));
++    CHECK(h.client.gcode_script_history() == (heat_bed ? targets_of(action) : nozzle_only));
+     sm.set_material_presets_heat_bed_and_chamber(saved);
+ }
+ 
+@@ -384,9 +392,10 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+ 
+     press(action, h);
+ 
+-    CHECK(h.client.gcode_script_history() ==
+-          Scripts{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=255",
+-                  "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=95", "HEAT_ASA"});
++    Scripts expected = targets_of(action, {"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=255",
++                                           "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=95"});
++    expected.push_back("HEAT_ASA");
++    CHECK(h.client.gcode_script_history() == expected);
+ }
+ 
+ TEST_CASE_METHOD(LVGLUITestFixture, "Home preheat uses the reassigned material's targets and macro",
+@@ -429,7 +438,7 @@ TEST_CASE_METHOD(LVGLUITestFixture, "Spool preheat resolves a case-insensitive m
+ }
+ 
+ TEST_CASE_METHOD(LVGLUITestFixture,
+-                 "Filament material preheat includes its discovered chamber before the macro",
++                 "Filament material preheat heats the nozzle alone before the macro, chamber or not",
+                  "[material_preheat][preheat][chamber]") {
+     MaterialSettingsScope settings;
+     Harness h;
+@@ -445,9 +454,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     PanelAccess::handle_preset_button(*h.panel, 2);
+ 
+     CHECK(h.client.gcode_script_history() ==
+-          Scripts{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250",
+-                  "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=105",
+-                  "SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=45", "HEAT_ABS"});
++          Scripts{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250", "HEAT_ABS"});
+ }
+ 
+ TEST_CASE_METHOD(LVGLUITestFixture,
+@@ -481,7 +488,7 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+                             "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=105",
+                             "SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=45"};
+     const Scripts nozzle_only{"SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250"};
+-    CHECK(h.client.gcode_script_history() == (heat_bed_and_chamber ? all_three : nozzle_only));
++    CHECK(h.client.gcode_script_history() == (heat_bed_and_chamber ? targets_of(action, all_three) : nozzle_only));
+     sm.set_material_presets_heat_bed_and_chamber(saved);
+ }
+ 
+@@ -1029,9 +1036,8 @@ TEST_CASE_METHOD(LVGLUITestFixture,
+     PanelAccess::handle_preset_button(*h.panel, 0);
+     helix::ui::UpdateQueue::instance().drain();
+ 
+-    // The bed half still applies; the nozzle half never reached the printer.
+-    CHECK(h.client.gcode_script_history() ==
+-          Scripts{"SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60"});
++    // The nozzle never reached the printer, and this page sends nothing else.
++    CHECK(h.client.gcode_script_history().empty());
+     CHECK(shown_nozzle_target(h) == 0);
+     helix::AmsState::instance().clear_backends();
+ }
+diff --git a/ui_xml/components/filament_material_group.xml b/ui_xml/components/filament_material_group.xml
+index 34e77ec..182c67e 100644
+--- a/ui_xml/components/filament_material_group.xml
++++ b/ui_xml/components/filament_material_group.xml
+@@ -33,16 +33,16 @@
+       <lv_obj name="spool_preset_row"
+               width="100%" height="content" style_pad_all="0" scrollable="false" flex_flow="row"
+               style_pad_gap="#space_xs">
+-        <filament_preset_button name="preset_pla" slot="0" callback="on_filament_preset_pla">
++        <filament_preset_button name="preset_pla" slot="0" temp_line="nozzle_temp" callback="on_filament_preset_pla">
+           <event_cb trigger="long_pressed" callback="on_filament_preset_pla_hold"/>
+         </filament_preset_button>
+-        <filament_preset_button name="preset_petg" slot="1" callback="on_filament_preset_petg">
++        <filament_preset_button name="preset_petg" slot="1" temp_line="nozzle_temp" callback="on_filament_preset_petg">
+           <event_cb trigger="long_pressed" callback="on_filament_preset_petg_hold"/>
+         </filament_preset_button>
+-        <filament_preset_button name="preset_abs" slot="2" callback="on_filament_preset_abs">
++        <filament_preset_button name="preset_abs" slot="2" temp_line="nozzle_temp" callback="on_filament_preset_abs">
+           <event_cb trigger="long_pressed" callback="on_filament_preset_abs_hold"/>
+         </filament_preset_button>
+-        <filament_preset_button name="preset_tpu" slot="3" callback="on_filament_preset_tpu">
++        <filament_preset_button name="preset_tpu" slot="3" temp_line="nozzle_temp" callback="on_filament_preset_tpu">
+           <event_cb trigger="long_pressed" callback="on_filament_preset_tpu_hold"/>
+         </filament_preset_button>
+         <filament_spool_preset_button/>
+@@ -56,13 +56,13 @@
+         <lv_obj width="100%"
+                 height="content" style_pad_all="0" scrollable="false" flex_flow="row" style_flex_cross_place="center"
+                 style_pad_gap="#space_md">
+-          <filament_preset_button name="preset_pla" slot="0" callback="on_filament_preset_pla">
++          <filament_preset_button name="preset_pla" slot="0" temp_line="nozzle_temp" callback="on_filament_preset_pla">
+             <event_cb trigger="long_pressed" callback="on_filament_preset_pla_hold"/>
+           </filament_preset_button>
+-          <filament_preset_button name="preset_petg" slot="1" callback="on_filament_preset_petg">
++          <filament_preset_button name="preset_petg" slot="1" temp_line="nozzle_temp" callback="on_filament_preset_petg">
+             <event_cb trigger="long_pressed" callback="on_filament_preset_petg_hold"/>
+           </filament_preset_button>
+-          <filament_preset_button name="preset_abs" slot="2" callback="on_filament_preset_abs">
++          <filament_preset_button name="preset_abs" slot="2" temp_line="nozzle_temp" callback="on_filament_preset_abs">
+             <event_cb trigger="long_pressed" callback="on_filament_preset_abs_hold"/>
+           </filament_preset_button>
+         </lv_obj>
+@@ -71,7 +71,7 @@
+         <lv_obj name="spool_preset_row"
+                 width="100%" height="content" style_pad_all="0" scrollable="false" flex_flow="row"
+                 style_flex_cross_place="center" style_pad_gap="#space_md">
+-          <filament_preset_button name="preset_tpu" slot="3" callback="on_filament_preset_tpu">
++          <filament_preset_button name="preset_tpu" slot="3" temp_line="nozzle_temp" callback="on_filament_preset_tpu">
+             <event_cb trigger="long_pressed" callback="on_filament_preset_tpu_hold"/>
+           </filament_preset_button>
+           <lv_obj name="spool_preset_cell"

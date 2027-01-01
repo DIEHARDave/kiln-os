@@ -1,0 +1,60 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# probe-features: the FLSUN T1's "runtime" features (device.toml) found
+# now, for Moonraker's kiln_os and Klipper's plugin manager
+# (docs/devices.md, "Features found at start"). Installed as
+# /usr/lib/kiln/device/probe-features by board/flsunt1/post-build.sh; run
+# at every start by S60t1-features (after S60kiln-flsun-mcu, before Klipper
+# and Moonraker) and by udev when a video4linux node comes or goes
+# (63-kiln-camera-feature.rules), as on the Neptune 4 Max.
+#
+# camera: a USB camera is an add-on. True when a UVC camera's capture node
+# is there, by the test S64ad5x-camera uses to start ustreamer for it
+# (the same as board/neptune4max/probe-features: /sys/class/video4linux/
+# video*, index 0, driver uvcvideo, not a vendor:product in CAMERA_IGNORE).
+# The feature is the hardware: /data/ad5x/camera.conf CAMERA=off doesn't
+# change it.
+#
+# motion.accelerometer: the T1 Pro's ADXL345 answers only with Kiln's
+# mainboard firmware; FLSun's stock firmware has no driver for it. True
+# when kiln-flsun-mcu linked /run/kiln/t1-mcu.cfg to t1-mcu-kiln.cfg (the
+# config with [adxl345]) for the firmware on the board at this start.
+# Flashing takes a power cycle, so the start is the only time it changes.
+#   /run/kiln/device-features.json  {"camera": B, "motion.accelerometer": B}
+# Nothing else is read or written. KILN_PROBE_ROOT prefixes the paths
+# (tests).
+
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ROOT=${KILN_PROBE_ROOT:-}
+RUN=$ROOT/run/kiln
+# as in S64ad5x-camera
+CAMERA_IGNORE="0bda:d565"
+
+camera() {	# true when a UVC camera's capture node is there
+	for v in "$ROOT"/sys/class/video4linux/video*; do
+		[ -e "$v" ] || continue
+		[ "$(cat "$v/index" 2>/dev/null)" = 0 ] || continue
+		drv=$(basename "$(readlink -f "$v/device/driver")" 2>/dev/null)
+		[ "$drv" = uvcvideo ] || continue
+		usb=$(dirname "$(readlink -f "$v/device")")
+		ids="$(cat "$usb/idVendor" 2>/dev/null):$(cat "$usb/idProduct" 2>/dev/null)"
+		case " $CAMERA_IGNORE " in *" $ids "*) continue ;; esac
+		echo true
+		return
+	done
+	echo false
+}
+
+accelerometer() {	# true when Kiln's mainboard firmware runs
+	case "$(readlink "$RUN/t1-mcu.cfg" 2>/dev/null)" in
+	*/t1-mcu-kiln.cfg) echo true ;;
+	*) echo false ;;
+	esac
+}
+
+mkdir -p "$RUN"
+# a file of its own per run: udev may run two at once (video0, video1)
+tmp=$RUN/device-features.json.$$
+printf '{"camera": %s, "motion.accelerometer": %s}\n' "$(camera)" "$(accelerometer)" > "$tmp" &&
+	mv -f "$tmp" "$RUN/device-features.json" || rm -f "$tmp"

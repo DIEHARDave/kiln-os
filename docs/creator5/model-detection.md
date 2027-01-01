@@ -32,7 +32,7 @@ main board until a power cycle). Nothing found means the Creator 5 with no extra
 
 | Signal | Where | Kept by a Kiln install | What it says | Used |
 |---|---|---|---|---|
-| Stock's machine name, `MACHINE=` in `app_startup.sh` | `usershare` partition (p6), stock's `/usr/prog` | Yes: Kiln installs write the kernel and root slots and the `ota` flag; `usershare` is only read (and Kiln's own `kiln-stock-backup/` written there, as on the AD5X: [../data-layout.md](../data-layout.md)) | `Creator5Pro` (with `PID=0029`) on the tested Pro. **Not seen on a Creator 5 yet**: stock's update file for the Pro is `Creator5Pro-*.tgz`, so whether a Creator 5's stock says `Creator5` or also `Creator5Pro` is open | Layer 2 |
+| Stock's machine name, `MACHINE=` in `app_startup.sh` | `usershare` partition (p6), stock's `/usr/prog` | Yes: Kiln installs write the kernel and root slots and the `ota` flag; on `usershare` Kiln only adds its own `kiln-stock-backup/`, as on the AD5X ([../data-layout.md](../data-layout.md)), and the file `Update` that arms Flashforge's board update ([board-firmware.md](board-firmware.md) section 5.6) | `Creator5Pro` (with `PID=0029`) on the tested Pro. **Not seen on a Creator 5 yet**: stock's update file for the Pro is `Creator5Pro-*.tgz`, so whether a Creator 5's stock says `Creator5` or also `Creator5Pro` is open | Layer 2 |
 | Stock's Klipper config | `userdata` (p7): stock's `/usr/data/config`, Kiln's `/data/config` | Yes: Kiln leaves stock's files in `/data` alone | The Pro's `printer.base.cfg` has `[gcode_button frontDoor]`, `[gcode_button topDoor]`, `[heater_generic chamber_heater]` and the chamber fans. It is the firmware's config, not a check of the hardware, and zMod or the owner may have edited it | Layer 3, door buttons only, as evidence for the Pro |
 | The owner's choice | `/data/ad5x/model.conf` | Yes | Whatever the owner sets: the only way to say an extra was added or removed | Layer 1 |
 | Door switches through Klipper | Main board PE0, heater board PC2 | | Present or not, once it is known how a missing enclosure reads | Later (below) |
@@ -80,8 +80,10 @@ kiln-model set enclosure yes       # an enclosure added to a Creator 5
 kiln-model set chamber_heater no   # a Pro without its heater; auto: follow the model
 ```
 
-`set` writes `/data/ad5x/model.conf` and applies at the next start (or
-`/etc/init.d/S05kiln-model restart`, then restart Klipper, Moonraker and HelixScreen).
+`set` writes `/data/ad5x/model.conf` and applies at the next start: restart the printer. Don't run
+`/etc/init.d/S05kiln-model restart` instead: it also clears the probe and level board includes
+that `S60kiln-boards-wake` put in `/run/kiln/klipper` at this start, and Klipper doesn't start
+without the probe's.
 
 ## What it writes
 
@@ -121,19 +123,20 @@ gives `KILN_PRINTER=creator5` for both (`device.json`'s id).
 accepts a pattern that matches nothing, so on a Creator 5 it includes nothing and on a Pro
 `enclosure.cfg`, which includes `creator5-pro.cfg`. The Creator 5 image installs its Klipper
 config in `/usr/share/kiln/klipper/creator5/` (`klipper.mk`'s per-device step; the path
-`kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests), so on a Pro the include is written;
-Kiln's Klipper itself stays off on a Creator 5. The chamber heater has no Klipper
-file yet: it stays off on the stock main board ([klipper.md](klipper.md)).
+`kiln-model` names, `KILN_C5_KLIPPER_DIR` in its tests), so on a Pro the include is written.
+Klipper itself starts once the boards run Kiln's firmware ([board-firmware.md](board-firmware.md)
+section 5.6). The chamber heater has no Klipper file yet: it is commented out in `creator5-pro.cfg`,
+not tested on Kiln's main board firmware ([klipper.md](klipper.md)).
 
-**Moonraker's `kiln_os`** (to be added): a `model` field in `machine.kiln_os.info`, the contents
-of `/run/kiln/model.json` (`printer`, `model`, `source`, `extras`), null where the file is
-missing (the AD5X, or a start before `S05kiln-model`). Clients show the Pro's chamber controls
+**Moonraker's `kiln_os`**: a `model` field in `machine.kiln_os.info`, the contents of
+`/run/kiln/model.json` (`printer`, `model`, `source`, `extras`), left out where the file is
+missing and always on the AD5X. Clients show the Pro's chamber controls
 from `extras`, not from the model name.
 
 ## Later: confirmation through Klipper
 
-Once the main board runs Kiln's own firmware, which shuts down on a bad reading instead of
-hanging, Klipper can check what files can't:
+The main board now runs Kiln's own firmware, which shuts down on a bad reading instead of
+hanging, so Klipper could check what files can't. That isn't built yet:
 
 - the door switches, once it is known how a printer without the enclosure reads PE0 and the
   heater board's PC2;

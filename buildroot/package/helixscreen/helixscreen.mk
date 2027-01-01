@@ -53,20 +53,44 @@ HELIXSCREEN_POST_EXTRACT_HOOKS += HELIXSCREEN_GIT_INIT
 # IFS firmware switch). Upstream's unified MIPS target also serves the K1.
 # CROSS_COMPILE is a bare prefix (host/bin is on PATH): libnl's configure
 # derives --host from it.
-HELIXSCREEN_CFLAGS = -march=mips32r5 -mnan=2008 -mfp64 \
+# armv7 (BR2_arm: the Adventurer 5M, the FLSUN T1 and V400): upstream's Buildroot armv7 target
+# (PLATFORM_TARGET=ad5m-br: dynamic glibc and no host -L path, which
+# Buildroot's compiler wrapper refuses; the plain armv7 target adds one)
+# with the unified armv7 target's flags (HELIX_PLATFORM_ARMV7) and font
+# tiers (micro and tiny for the T1's 480x272 panel). HELIX_HAS_IFS=1: ad5m-br has 0, but Kiln's patches use the IFS
+# backend unconditionally (the AD5X wizard, 0001); it stays idle on a
+# printer without an IFS. HELIX_HAS_LABEL_PRINTER=1: ad5m-br has 0, but
+# helixscreen 1.2.0-beta.1's web_setup_labels.cpp calls the label printer
+# code with no gate, so the link fails without it.
+ifeq ($(BR2_arm),y)
+HELIXSCREEN_PLATFORM = ad5m-br
+HELIXSCREEN_ARCH_CFLAGS = -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard \
+	-mtune=cortex-a7 -DHELIX_PLATFORM_ARMV7
+HELIXSCREEN_ARCH_OPTS = TARGET_ARCH=armv7-a \
+	FONT_TIERS="micro tiny medium large" HELIX_HAS_IFS=1 \
+	HELIX_HAS_LABEL_PRINTER=1
+HELIXSCREEN_ASSET = armv7
+else
+HELIXSCREEN_PLATFORM = mips
+HELIXSCREEN_ARCH_CFLAGS = -march=mips32r5 -mnan=2008 -mfp64 -DHELIX_PLATFORM_MIPS
+HELIXSCREEN_ARCH_OPTS = TARGET_ARCH=mips32r5
+HELIXSCREEN_ASSET = mips
+endif
+
+HELIXSCREEN_CFLAGS = $(HELIXSCREEN_ARCH_CFLAGS) \
 	-D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64 \
 	-Os -flto=auto -ffunction-sections -fdata-sections \
 	-fno-omit-frame-pointer -funwind-tables -fmerge-all-constants -fno-ident \
 	-Wno-error=conversion -Wno-error=sign-conversion \
-	-DHELIX_RELEASE_BUILD -DHELIX_PLATFORM_MIPS -DHELIX_KILN \
+	-DHELIX_RELEASE_BUILD -DHELIX_KILN \
 	-DHELIX_KILN_$(call UPPERCASE,$(call qstrip,$(BR2_KILN_PRINTER))) \
 	-I$(STAGING_DIR)/usr/include/libdrm -DHELIX_NO_LIBINPUT
 
 HELIXSCREEN_MAKE_OPTS = \
-	PLATFORM_TARGET=mips \
+	PLATFORM_TARGET=$(HELIXSCREEN_PLATFORM) \
+	$(HELIXSCREEN_ARCH_OPTS) \
 	CROSS_COMPILE=$(GNU_TARGET_NAME)- \
 	TARGET_TRIPLE=$(GNU_TARGET_NAME) \
-	TARGET_ARCH=mips32r5 \
 	TARGET_CFLAGS="$(HELIXSCREEN_CFLAGS)" \
 	TARGET_LDFLAGS="-Wl,--gc-sections -Wl,-O2 -Wl,--as-needed -flto=auto" \
 	STRIP_BINARY=no \
@@ -80,6 +104,16 @@ HELIXSCREEN_MAKE_OPTS = \
 	SPDLOG_SYSTEM_HEADER_PATHS= \
 	SKIP_OPTIONAL_DEPS=1 \
 	NO_COLOR=1
+
+# A printer whose image has a sound card and aplay (the V400's codec):
+# HelixScreen's PCM pipe sound backend, which streams to a player started
+# only for a burst of sound (patch 0172; upstream builds it into its MIPS
+# target only). S70helixscreen names the player (HELIX_PCM_PLAYER), so the
+# screen follows the printer's chosen output. Not its ALSA backend: that
+# keeps the card open for as long as the screen runs.
+ifeq ($(BR2_PACKAGE_ALSA_UTILS_APLAY),y)
+HELIXSCREEN_MAKE_OPTS += HELIX_PCM_PIPE=yes
+endif
 
 # CC and CXX in the environment (not on the command line): the host's
 # compilers for upstream's host-side checks. Without them, from 1.2.0-beta.1
@@ -110,6 +144,14 @@ HELIXSCREEN_INSTDIR = $(TARGET_DIR)/usr/lib/helixscreen
 ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),creator5)
 HELIXSCREEN_PRINTER_IMAGES = flashforge-creator-5*
 HELIXSCREEN_UNIT_IMAGES = none
+else ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),ad5m)
+HELIXSCREEN_PRINTER_IMAGES = flashforge-adventurer-5m*
+else ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),flsunt1)
+HELIXSCREEN_PRINTER_IMAGES = flsun-t1*
+HELIXSCREEN_UNIT_IMAGES = none
+else ifeq ($(call qstrip,$(BR2_KILN_PRINTER)),flsunv400)
+HELIXSCREEN_PRINTER_IMAGES = flsun-delta*
+HELIXSCREEN_UNIT_IMAGES = none
 else
 HELIXSCREEN_PRINTER_IMAGES = flashforge-adventurer-5x*
 HELIXSCREEN_UNIT_IMAGES = ad5x_ifs
@@ -117,7 +159,7 @@ endif
 
 define HELIXSCREEN_INSTALL_TARGET_CMDS
 	rm -rf $(HELIXSCREEN_INSTDIR)
-	$(INSTALL) -D -m 0755 $(@D)/build/mips/bin/helix-screen \
+	$(INSTALL) -D -m 0755 $(@D)/build/$(HELIXSCREEN_PLATFORM)/bin/helix-screen \
 		$(HELIXSCREEN_INSTDIR)/bin/helix-screen
 	cp -a $(@D)/ui_xml $(@D)/config $(HELIXSCREEN_INSTDIR)/
 	find $(HELIXSCREEN_INSTDIR)/ui_xml \( -name '*.c' -o -name '*.h' \) -delete
@@ -171,9 +213,9 @@ define HELIXSCREEN_INSTALL_TARGET_CMDS
 	rm -f $(HELIXSCREEN_INSTDIR)/assets/images/helixscreen-logo-3d-*.png
 	ln -sf ../lib/helixscreen/bin/helix-screen $(TARGET_DIR)/usr/bin/helix-screen
 	# What HelixScreen's update checker expects of an install (asset_name as
-	# its platform key: mips). Without it, each start tried to write one into
+	# its platform key: mips, armv7). Without it, each start tried to write one into
 	# the read-only /usr and logged two lines; updates come with Kiln OS.
-	printf '{"project_name": "helixscreen", "project_owner": "prestonbrown", "version": "%s", "asset_name": "helixscreen-mips.zip"}\n' \
+	printf '{"project_name": "helixscreen", "project_owner": "prestonbrown", "version": "%s", "asset_name": "helixscreen-$(HELIXSCREEN_ASSET).zip"}\n' \
 		'$(HELIXSCREEN_VERSION)' > $(HELIXSCREEN_INSTDIR)/release_info.json
 endef
 

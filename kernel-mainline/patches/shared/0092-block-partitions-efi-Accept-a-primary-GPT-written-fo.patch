@@ -1,0 +1,127 @@
+From a777315e0ff3900310ff6655048dfb2a037252c4 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 04:47:31 -0500
+Subject: [PATCH] block: partitions: efi: Accept a primary GPT written for a
+ larger device
+
+A device written from a whole-device image made on a larger one keeps
+that device's primary GPT: last_usable_lba and alternate_lba point past
+its last LBA, while every partition lies within it. One such board is a
+Flashforge AD5X with a 7.1 GiB ST74IH eMMC (14942208 sectors) whose
+header claims LBA 15065087 for both. is_gpt_valid() rejects the header
+for its last_usable_lba, no partition is found and the root file system
+cannot be mounted. The vendor's 5.10 kernel only logs that check, so it
+uses the primary GPT ("Alternate GPT is invalid, using primary GPT.").
+
+Accept such a primary header when every entry with a type GUID starts
+at or after first_usable_lba and ends at or before the last LBA, limit
+last_usable_lba to the last LBA in the copy in memory, and warn once
+with the values. The alternate header and every other check stay as
+they are: an entry beyond the end of the device, a bad header or entry
+array CRC and a wrong my_lba still reject the header. An alternate_lba
+beyond the device is read as before and found invalid, so
+find_valid_gpt() uses the primary GPT, as the 5.10 kernel does.
+
+Nothing is written to the device.
+
+Signed-off-by: djvalic <djvalic@users.noreply.github.com>
+---
+ block/partitions/efi.c | 61 +++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 57 insertions(+), 4 deletions(-)
+
+diff --git a/block/partitions/efi.c b/block/partitions/efi.c
+index 9865d59..efdfc6f 100644
+--- a/block/partitions/efi.c
++++ b/block/partitions/efi.c
+@@ -321,6 +321,34 @@ static gpt_header *alloc_read_gpt_header(struct parsed_partitions *state,
+ 	return gpt;
+ }
+ 
++/**
++ * gpt_ptes_fit() - tests that every used PTE lies within the usable area
++ * @gpt: GPT header
++ * @ptes: its PTEs
++ * @lastlba: last lba of the disk
++ *
++ * Description: returns true if every PTE with a type GUID starts at or after
++ * the header's first_usable_lba, ends at or before @lastlba and does not
++ * end before it starts.
++ */
++static bool gpt_ptes_fit(const gpt_header *gpt, const gpt_entry *ptes,
++			 u64 lastlba)
++{
++	u64 first_usable = le64_to_cpu(gpt->first_usable_lba);
++	u32 i;
++
++	for (i = 0; i < le32_to_cpu(gpt->num_partition_entries); i++) {
++		u64 start = le64_to_cpu(ptes[i].starting_lba);
++		u64 end = le64_to_cpu(ptes[i].ending_lba);
++
++		if (!efi_guidcmp(ptes[i].partition_type_guid, NULL_GUID))
++			continue;
++		if (start < first_usable || end < start || end > lastlba)
++			return false;
++	}
++	return true;
++}
++
+ /**
+  * is_gpt_valid() - tests one GPT header and PTEs for validity
+  * @state: disk parsed partitions
+@@ -336,6 +364,7 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
+ {
+ 	u32 crc, origcrc;
+ 	u64 lastlba, pt_size;
++	bool beyond_disk = false;
+ 
+ 	if (!ptes)
+ 		return 0;
+@@ -400,10 +429,19 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
+ 		goto fail;
+ 	}
+ 	if (le64_to_cpu((*gpt)->last_usable_lba) > lastlba) {
+-		pr_debug("GPT: last_usable_lba incorrect: %lld > %lld\n",
+-			 (unsigned long long)le64_to_cpu((*gpt)->last_usable_lba),
+-			 (unsigned long long)lastlba);
+-		goto fail;
++		/*
++		 * Some eMMC devices come with a primary GPT written for a
++		 * larger device of the same family. Such a header is still
++		 * usable when its partitions are all on this device; that is
++		 * checked once the entries have been read.
++		 */
++		if (lba != GPT_PRIMARY_PARTITION_TABLE_LBA) {
++			pr_debug("GPT: last_usable_lba incorrect: %lld > %lld\n",
++				 (unsigned long long)le64_to_cpu((*gpt)->last_usable_lba),
++				 (unsigned long long)lastlba);
++			goto fail;
++		}
++		beyond_disk = true;
+ 	}
+ 	if (le64_to_cpu((*gpt)->last_usable_lba) < le64_to_cpu((*gpt)->first_usable_lba)) {
+ 		pr_debug("GPT: last_usable_lba incorrect: %lld > %lld\n",
+@@ -437,6 +475,21 @@ static int is_gpt_valid(struct parsed_partitions *state, u64 lba,
+ 		goto fail_ptes;
+ 	}
+ 
++	if (beyond_disk) {
++		if (!gpt_ptes_fit(*gpt, *ptes, lastlba)) {
++			pr_debug("GPT: a partition is outside LBAs %llu-%llu\n",
++				 (unsigned long long)le64_to_cpu((*gpt)->first_usable_lba),
++				 (unsigned long long)lastlba);
++			goto fail_ptes;
++		}
++		pr_warn("%s: GPT header written for a larger disk (last_usable_lba %llu, alternate_lba %llu, last LBA %llu); all partitions fit, using it\n",
++			state->disk->disk_name,
++			(unsigned long long)le64_to_cpu((*gpt)->last_usable_lba),
++			(unsigned long long)le64_to_cpu((*gpt)->alternate_lba),
++			(unsigned long long)lastlba);
++		(*gpt)->last_usable_lba = cpu_to_le64(lastlba);
++	}
++
+ 	/* We're done, all's well */
+ 	return 1;
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,29 @@
+From c3ce9d7a097317fc216b36d4802479fa5c662ac9 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Thu, 24 Dec 2026 00:59:23 +0000
+Subject: [PATCH 24/26] dt-bindings: rtc: sun6i-a31-rtc: add the A100 RTC
+
+The A100/A133 RTC is the R329's: the day counter ("simplified timer"
+in Allwinner's sun50iw10 code), LOSC_CTRL with the external oscillator
+gate in bit 4, and the 32k fanout mux (RTC 32k, external crystal,
+24 MHz / 750) in LOSC_OUT_GATING. Add it with the R329 fallback.
+
+---
+ .../devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml         | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
+index f2b91186e..aabefbcf4 100644
+--- a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
++++ b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
+@@ -32,6 +32,7 @@ properties:
+       - items:
+           - enum:
+               - allwinner,sun20i-d1-rtc
++              - allwinner,sun50i-a100-rtc
+               - allwinner,sun55i-a523-rtc
+               - allwinner,sun60i-a733-rtc
+           - const: allwinner,sun50i-r329-rtc
+-- 
+2.53.0
+

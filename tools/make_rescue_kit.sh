@@ -6,7 +6,8 @@
 # usage: tools/make_rescue_kit.sh -b BOOTDIR -V VERSION -o OUT.zip
 #   -b BOOTDIR  the boot loader build's dist (buildroot/output-recovery/
 #               images/bootloader, or u-boot/build.sh's $O/dist): its
-#               spl-usb2.bin and u-boot.bin start Kiln's U-Boot over USB
+#               spl-usb2.bin and u-boot-usb2.bin (in the kit: u-boot.bin)
+#               start Kiln's U-Boot over USB
 #   -V VERSION  the release (for the folder name and the README)
 #   -o OUT.zip  the kit
 #
@@ -41,13 +42,15 @@ while getopts b:V:o: o; do
 	esac
 done
 [ -n "$BOOT" ] && [ -n "$VERSION" ] && [ -n "$OUT" ] || { sed -n '6,11p' "$0" >&2; exit 2; }
-for f in spl-usb2.bin u-boot.bin; do
-	[ -f "$BOOT/$f" ] || die "$BOOT/$f missing (a boot loader build from before the USB stage 2?)"
+for f in spl-usb2.bin u-boot-usb2.bin; do
+	[ -f "$BOOT/$f" ] || die "$BOOT/$f missing (a boot loader build from before the rescue pair?)"
 done
 # spl-usb2.bin: the SPL for stage 1 only (tag KILNUSB2 at 0x7F0)
 [ "$(dd if="$BOOT/spl-usb2.bin" bs=1 skip=$((0x7f0)) count=8 status=none)" = KILNUSB2 ] ||
 	die "$BOOT/spl-usb2.bin has no KILNUSB2 tag"
-grep -q "ums 0 mmc 0" "$BOOT/u-boot.bin" || die "$BOOT/u-boot.bin can't offer the eMMC over USB (ums)"
+# "0:0": the whole eMMC, also with a damaged partition table (patch 0063)
+grep -q "ums 0 mmc 0:0" "$BOOT/u-boot-usb2.bin" ||
+	die "$BOOT/u-boot-usb2.bin can't offer the whole eMMC over USB (ums 0 mmc 0:0)"
 command -v zip >/dev/null || die "zip not installed"
 
 PRE=$(python3 "$REPO/buildroot/board/common/kiln_device.py" get \
@@ -59,7 +62,8 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 K=$W/$NAME
 mkdir -p "$K/boot" "$K/tools" "$K/u-boot/tools" "$K/docs"
-cp "$BOOT/spl-usb2.bin" "$BOOT/u-boot.bin" "$K/boot/"
+cp "$BOOT/spl-usb2.bin" "$K/boot/"
+cp "$BOOT/u-boot-usb2.bin" "$K/boot/u-boot.bin"
 for f in ad5x_emmc_repair.py ad5x_emmc_image.py ad5x_usershare.py ad5x_netconsole.py; do
 	cp "$REPO/tools/$f" "$K/tools/"
 done

@@ -40,6 +40,9 @@
 # (kiln-mainboard-reset's) while it writes. One kiln-boards-flash at a
 # time ($RUN/boards-flash.lock).
 #
+# A write that is cut off leaves /data/ad5x/mcu/NAME.writing: until a later
+# write of that board is whole, kiln-boards-wake doesn't start it.
+#
 # Exit status: 0 done (detect: every board named waits in its boot
 # stage), 1 failed (or a board not waiting), 2 usage or not a Creator 5,
 # 3 another kiln-boards-flash runs.
@@ -49,6 +52,7 @@
 # Tests (tools/test_flash_iap.py): KILN_FLASH_IAP (the flasher command),
 # KILN_BOARDS_WAKE, KILN_BOARDS_FW (the bundle), KILN_BOARDS_LISTEN
 # (seconds, 24), KILN_PORT_HEATER/TOOLHEAD/LEVEL, KILN_MB_LOCK, KILN_RUN,
+# KILN_BOARDS_MARKS (the folder of the marks),
 # AD5X_LIB and KILN_DEVICE_JSON (lib/printer.sh).
 
 umask 022
@@ -59,6 +63,10 @@ BUNDLE=${KILN_BOARDS_FW:-/usr/share/kiln/mcu/creator5}
 LISTEN=${KILN_BOARDS_LISTEN:-24}
 RUN=${KILN_RUN:-/run/kiln}
 LOG=$RUN/boards-flash.log
+# NAME.writing here from before a board's first frame until it runs the new
+# firmware: kiln-boards-wake doesn't start a board that has one, so half a
+# program never runs. Without the folder (not on a printer) no marks
+MARKS=${KILN_BOARDS_MARKS-/data/ad5x/mcu}
 
 usage() {
 	cat >&2 <<EOF
@@ -243,6 +251,13 @@ trap 'rm -rf "$st"' EXIT
 for b in $boards; do
 	if [ "$cmd" = kiln ]; then f=$(kiln_file "$b"); else f=$(stock_file "$b"); fi
 	p=$(port_of "$b")
+	mark= marked=
+	if [ -n "$MARKS" ] && [ -d "$MARKS" ]; then
+		mark=$MARKS/$b.writing
+		[ ! -e "$mark" ] || marked=1	# from an earlier write
+		{ echo "$(date '+%F %T') $cmd" > "$mark" && sync && [ -s "$mark" ]; } 2>/dev/null ||
+			{ say "$b: can't write $mark: not flashed (a write that is cut off has to be known later)"; exit 1; }
+	fi
 	say "$b: writing $f on $p"
 	flasher "$b" --write "$src/$f" --listen "$LISTEN" > "$st/out" 2>&1
 	rc=$?
@@ -252,6 +267,7 @@ for b in $boards; do
 	case $rc in
 	0 | 3) ;;
 	2)
+		[ -z "$mark" ] || [ -n "$marked" ] || rm -f "$mark"
 		say "$b: not waiting in its boot stage, nothing written. Klipper off, power the printer off and on, then run $ME again"
 		exit 1 ;;
 	*)
@@ -263,7 +279,7 @@ for b in $boards; do
 	wl=3
 	[ $rc -eq 3 ] && wl=$LISTEN
 	rm -f "$st/$b"
-	$WAKE --board "$b" --port "$p" --listen "$wl" --state "$st" > "$st/wake" 2>&1
+	KILN_BOARDS_MARKS="" $WAKE --board "$b" --port "$p" --listen "$wl" --state "$st" > "$st/wake" 2>&1
 	cat "$st/wake" >> "$LOG"
 	status=$(sed -n 's/^status=//p' "$st/$b" 2>/dev/null)
 	got=$(sed -n 's/^version=//p' "$st/$b" 2>/dev/null)
@@ -277,6 +293,7 @@ for b in $boards; do
 		say "$b: runs '$got', not $version"
 		exit 1
 	fi
+	[ -z "$mark" ] || { rm -f "$mark"; sync; }
 	say "$b: done, runs ${got:-its application}"
 done
 say "all done:$boards"

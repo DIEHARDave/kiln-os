@@ -1,0 +1,703 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# kiln-emmc-install: put Kiln OS on the FLSUN T1's eMMC, or put a backup of
+# the eMMC back (return to FLSun's system). EXPERIMENTAL.
+#
+#   kiln-emmc-install install BUNDLE [--yes] [--no-backup]
+#                     [--backup-dir DIR] [--no-data]
+#   kiln-emmc-install restore IMAGE SHA256 [--yes]
+#   kiln-emmc-install status
+#
+# Runs only from Kiln OS on the microSD card: the eMMC can't be rewritten
+# while a system runs from it. The card is also the way back: with the
+# card in, the printer starts the card's U-Boot whatever the eMMC holds
+# (the loader in the eMMC's sectors 34 to 16383 picks the card first), so
+# a Kiln OS on the eMMC that doesn't start, or a half-written eMMC, is
+# fixed from the card. Keep the card.
+#
+# install: BUNDLE is flsunt1-emmc.tar from the build (board/flsunt1/
+# image/assemble.sh): uboot.img, boot-emmc.img (the kernel FIT with root
+# on the eMMC's slot A), boot.scr, flsunt1-system.ext4.xz with its
+# .sha256, kiln-version and SHA256SUMS. In order:
+#   1. checks: the card runs this, mmcblk0 is the eMMC and nothing on it
+#      is mounted, no print, the bundle's SHA256SUMS, FLSun's (or Kiln's)
+#      partition table on the eMMC (emmc-gpt.py), the system in the bundle:
+#      its sha256, and its device id is this printer's. From the USB
+#      installer also a Kiln microSD card of this printer in the slot (the
+#      way back; asked for, and checked again before step 3)
+#   2. a backup of the whole eMMC to the card (DIR, default
+#      /data/kiln-emmc-backup/<time>: mmcblk0.img.gz, its sha256 checked
+#      against the eMMC, the two boot areas) unless --no-backup. Then the
+#      print state again: a print started meanwhile stops it here, with
+#      nothing written
+#   3. the partition table: the card's layout (emmc-gpt.py). Sector 0
+#      and sectors 34 to 16383 (FLSun's loader) are never written; their
+#      sha256 is compared before and after
+#   4. U-Boot (p1), misc with the slot state slot A (p2), the kernel FIT
+#      (p3), KILNLOG (p4: boot.scr), the system into slot A (p5, checked
+#      against its sha256), slot B emptied (p6), KILNDATA (p7) with a copy
+#      of the card's /data (not with --no-data; Klipper and Moonraker are
+#      stopped while it is copied; a print that runs by then is waited for)
+#   5. slot A checked: its device id is this printer's
+# Then: switch off, take the card out, switch on: Kiln OS starts from the
+# eMMC. Log: /kiln/emmc-install.log (the card's KILNLOG).
+#
+# restore: writes IMAGE (a whole-eMMC image: .img, .img.gz or .img.xz, as
+# install's backup makes; a .img.gz in parts IMAGE.000, .001, ... as on a
+# FAT stick) back to the eMMC and checks the eMMC's sha256
+# against SHA256 (of the uncompressed image; the backup's mmcblk0.img.sha256
+# holds it). The image's sectors 0 to 16383 must match the eMMC's (the
+# loader is never written). Then the card out and FLSun's system starts.
+#
+# From step 2 on (restore: from checking the image on) it runs in the
+# background, and the terminal only shows its output: a lost SSH
+# connection or Ctrl-C doesn't stop it. The log goes on, and
+# /run/kiln-emmc-install.rc gets its exit status.
+#
+# Exit: 0 done, 3 refused (the reason on the last line), else failed.
+umask 022
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+EMMC=mmcblk0
+# Tests only (a loop device with FLSun's table on a build host): another
+# disk, and no checks that need the printer (eMMC type, running from the
+# card, print state, device id)
+TEST=
+[ -n "$KILN_EMMC_TEST_DISK" ] && EMMC=$KILN_EMMC_TEST_DISK TEST=1
+DEV=/dev/$EMMC
+# The USB installer (board/flsunt1/usb-install/init): runs this from the
+# system image on a USB stick, in RAM, with KILN_EMMC_INSTALLER=1. The
+# root is read-only there: work and log in /tmp. /tmp/kiln-emmc-writing
+# tells the installer that the eMMC was written to (a failure after that
+# leaves FLSun's system gone).
+INSTALLER=${KILN_EMMC_INSTALLER:-}
+WRITING=/tmp/kiln-emmc-writing
+LOG=${KILN_EMMC_LOG:-/kiln/emmc-install.log}
+# kiln-flsun-factory takes it too: only one of them may write the eMMC
+LOCK=/run/kiln-emmc-install.lock
+OUT=/run/kiln-emmc-install.out
+RCF=/run/kiln-emmc-install.rc
+DEVICE_ID=flsunt1
+# The disk GUID of a Kiln card for this printer (image/genimage.cfg)
+CARD_GUID=4b494c4e-0000-4b49-8000-4b494c4e0000
+LIB=/usr/lib/kiln
+[ -n "$TEST" ] && LIB=${KILN_EMMC_TEST_LIB:-$LIB}
+# The loader's sectors (34 to 16383) and the protective MBR (0): never written
+LOADER_FIRST=34
+LOADER_SECS=$((16384 - 34))
+
+say() {
+	echo "$*"
+	[ -d "$(dirname "$LOG")" ] && echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null
+}
+refuse() {
+	say "kiln-emmc-install: $*"
+	exit 3
+}
+fail() {
+	say "kiln-emmc-install: FAILED: $*"
+	exit 1
+}
+
+# sha256 of N sectors from FIRST on the eMMC
+secs_sha() {
+	dd if="$DEV" bs=512 skip="$1" count="$2" 2>/dev/null | sha256sum | cut -d' ' -f1
+}
+
+# the disk the running root is on
+root_disk() {
+	basename "$(dirname "$(readlink -f "/sys/dev/block/$(mountpoint -d /)")")"
+}
+
+# checks every mode shares: root, the card, the eMMC, nothing mounted
+common_checks() {
+	[ "$(id -u)" = 0 ] || refuse "run as root"
+	[ -b "$DEV" ] || refuse "no $DEV"
+	if [ -n "$TEST" ]; then
+		say "TEST: $DEV, no printer checks"
+		return 0
+	fi
+	[ "$(cat /sys/block/$EMMC/device/type 2>/dev/null)" = MMC ] ||
+		refuse "$DEV is not the eMMC"
+	rd=$(root_disk)
+	[ -n "$rd" ] && [ "$rd" != "$EMMC" ] ||
+		refuse "Kiln OS runs from the eMMC: run this from Kiln OS on the microSD card"
+	grep -q "^/dev/$EMMC" /proc/mounts &&
+		refuse "a partition of the eMMC is mounted: $(grep "^/dev/$EMMC" /proc/mounts | cut -d' ' -f1-2 | tr '\n' ' ')"
+	no_print
+}
+
+# print_state: Klipper's print state; "off" when Klipper isn't ready or
+# doesn't run (no print then), "unknown" when it runs and nothing answers
+print_state() {
+	python3 -c '
+import json, urllib.error, urllib.request
+try:
+    r = urllib.request.urlopen("http://127.0.0.1:7125/printer/objects/query?print_stats=state", timeout=5)
+    print(json.load(r)["result"]["status"]["print_stats"]["state"])
+except urllib.error.HTTPError:
+    print("off")
+except Exception:
+    print("unknown")
+' > /tmp/kiln-emmc-state.$$ 2>/dev/null
+	st=$(cat /tmp/kiln-emmc-state.$$ 2>/dev/null)
+	rm -f /tmp/kiln-emmc-state.$$
+	if [ "${st:-unknown}" = unknown ]; then
+		# shellcheck disable=SC2009 # busybox, no pgrep -f in every build
+		ps | grep -q '[k]lippy.py' && st=unknown || st=off
+	fi
+	echo "$st"
+}
+
+# no_print: refuse while a print runs or is paused. Before anything is
+# written only: the first check, and again after the long backup
+no_print() {
+	[ -n "$TEST$INSTALLER" ] && return 0
+	case "$(print_state)" in
+	printing|paused) refuse "a print is running or paused: wait until it has ended (nothing was written)" ;;
+	unknown) refuse "Klipper runs, but Moonraker doesn't say whether it prints: try again (nothing was written)" ;;
+	esac
+}
+
+# wait_print: the eMMC is half written, Klipper is about to be stopped:
+# never under a print, so wait for its end
+wait_print() {
+	n=0
+	while :; do
+		case "$(print_state)" in
+		printing|paused|unknown) ;;
+		*) return 0 ;;
+		esac
+		[ $((n % 60)) = 0 ] && say "p7: a print is running (or Klipper does not say): waiting for its end before Klipper stops"
+		n=$((n + 1))
+		sleep 10
+	done
+}
+
+# service SCRIPT start|stop: with the signals in_background ignores back to
+# normal, and without the lock (fd 9): the service would keep both
+service() {
+	python3 -c '
+import os, signal, sys
+for s in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGPIPE):
+    signal.signal(s, signal.SIG_DFL)
+os.execv(sys.argv[1], sys.argv[1:])' "/etc/init.d/$1" "$2" >/dev/null 2>&1 9>&-
+}
+
+# json_id FILE: the "id" of a device.json
+json_id() {
+	python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$1" 2>/dev/null
+}
+
+# system_ok DIR: DIR holds a system for this printer; else why not
+system_ok() {
+	for f in sbin/init boot/zImage boot/kiln-boot.scr boot/rv1109-flsun-t1pro.dtb etc/kiln/device.json; do
+		[ -e "$1/$f" ] || { echo "it has no /$f"; return 1; }
+	done
+	i=$(json_id "$1/etc/kiln/device.json")
+	[ "$i" = "$DEVICE_ID" ] || { echo "it is for ${i:-an unknown printer}, this printer is $DEVICE_ID"; return 1; }
+}
+
+# check_system: the bundle's system before anything is written: its sha256,
+# and its device id. On the card it is unpacked into the work folder for
+# that (as a sparse file); the USB installer runs from it
+check_system() {
+	want=$(cut -d' ' -f1 < "$W/b/flsunt1-system.ext4.sha256")
+	if [ -n "$INSTALLER" ]; then
+		f=/mnt/kiln-usb-install/flsunt1-system.ext4
+		[ "$(sha256sum < "$f" | cut -d' ' -f1)" = "$want" ] ||
+			refuse "the system on the stick is not the bundle's"
+		why=$(system_ok "") || refuse "the system on the stick: $why"
+		return 0
+	fi
+	say "checking the system in the bundle"
+	rm -f "$W/xz.rc"
+	{ xz -dc "$W/b/flsunt1-system.ext4.xz"; echo $? > "$W/xz.rc"; } | python3 -c '
+import hashlib, sys
+h, f = hashlib.sha256(), sys.stdin.buffer
+with open(sys.argv[1], "wb") as o:
+    while True:
+        b = f.read(1 << 20)
+        if not b:
+            break
+        h.update(b)
+        if b.count(0) == len(b):
+            o.seek(len(b), 1)
+        else:
+            o.write(b)
+    o.truncate()
+print(h.hexdigest())' "$W/system.ext4" > "$W/system.sha" 2>/dev/null ||
+		refuse "no room to unpack the system in $W (about 1 GB)"
+	[ "$(cat "$W/xz.rc" 2>/dev/null)" = 0 ] || refuse "the system in the bundle can't be unpacked (xz)"
+	[ "$(cat "$W/system.sha")" = "$want" ] || refuse "the system in the bundle does not match its sha256"
+	mkdir -p "$W/m"
+	mount -t ext4 -o ro,loop "$W/system.ext4" "$W/m" || refuse "the system in the bundle can't be mounted"
+	why=$(system_ok "$W/m") || { umount "$W/m"; refuse "the system in the bundle: $why"; }
+	umount "$W/m"
+	rm -f "$W/system.ext4"
+}
+
+# kiln_card: a Kiln OS card for this printer is in the microSD slot; else why not
+kiln_card() {
+	c=
+	for t in /sys/block/mmcblk*/device/type; do
+		[ "$(cat "$t" 2>/dev/null)" = SD ] && { t=${t%/device/type}; c=/dev/${t##*/}; break; }
+	done
+	[ -n "$c" ] || { echo "no microSD card is in the slot"; return 1; }
+	python3 -c '
+import sys, uuid
+with open(sys.argv[1], "rb") as f:
+    h = f.read(1024)[512:]
+sys.exit(0 if h[:8] == b"EFI PART" and str(uuid.UUID(bytes_le=h[56:72])) == sys.argv[2] else 1)' "$c" "$CARD_GUID" 2>/dev/null ||
+		{ echo "the microSD card is not a Kiln OS card for this printer"; return 1; }
+	mkdir -p "$W/m"
+	mount -t vfat -o ro "${c}p4" "$W/m" 2>/dev/null || { echo "the card's KILNLOG can't be read"; return 1; }
+	[ -f "$W/m/boot.scr" ] && ok=1 || ok=
+	umount "$W/m"
+	[ -n "$ok" ] || { echo "the card has no boot.scr: write it again"; return 1; }
+	why="the card has no system"
+	for n in 5 6; do
+		mount -t ext4 -o ro,noload "${c}p$n" "$W/m" 2>/dev/null || continue
+		why=$(system_ok "$W/m") && ok=2
+		umount "$W/m"
+		[ "$ok" = 2 ] && return 0
+	done
+	echo "the card's system: $why"
+	return 1
+}
+
+# require_card SECONDS (the USB installer): the Kiln card, the only way to
+# repair an install that fails half way; waits for it, else refuses
+require_card() {
+	[ -n "$INSTALLER" ] || return 0
+	last=
+	left=$1
+	while ! why=$(kiln_card); do
+		if [ "$why" != "$last" ]; then
+			say "Put a Kiln OS microSD card for this printer into the slot now: $why."
+			say "It is the way back if the install fails. Waiting $((left / 60)) minutes."
+			last=$why
+		fi
+		[ "$left" -gt 0 ] || refuse "no Kiln OS microSD card: $why (nothing was written)"
+		left=$((left - 5))
+		sleep 5
+	done
+	say "The Kiln OS microSD card is in: leave it in until this is done."
+}
+
+# show_out: what came into OUT since the last time
+show_out() {
+	size=$(wc -c < "$OUT")
+	[ "$size" -gt "$shown" ] || return 0
+	tail -c +$((shown + 1)) "$OUT" | head -c $((size - shown))
+	shown=$size
+}
+
+# in_background CMD: CMD in the background, its output shown until it ends
+# (Ctrl-C and a lost connection end only the showing). It gets no terminal,
+# and ignores the hang-up; the lock (fd 9) goes with it
+in_background() {
+	# the USB installer has no terminal to lose
+	[ -n "$INSTALLER" ] && { "$@"; exit; }
+	rm -f "$RCF"
+	: > "$OUT"
+	trap - EXIT
+	(
+		trap '' HUP INT QUIT PIPE
+		# shellcheck disable=SC2154 # r is set in the trap itself
+		trap 'r=$?; rm -rf "$W"; echo $r > "$RCF"' EXIT
+		"$@"
+	) </dev/null >>"$OUT" 2>&1 &
+	job=$!
+	exec 9>&-
+	echo "This goes on if the connection is lost or you press Ctrl-C. Its log: $LOG"
+	trap 'echo; echo "Still running in the background. Do not switch off. Its log: $LOG"; exit 0' INT TERM HUP
+	shown=0
+	# its exit status is there, or it was killed (a zombie until the wait)
+	while [ ! -e "$RCF" ] && ! grep -q '^State:.*Z' "/proc/$job/status" 2>/dev/null; do
+		show_out
+		sleep 1
+	done
+	wait $job
+	rc=$?
+	show_out
+	exit $rc
+}
+
+confirm() {
+	[ "$YES" = 1 ] && return 0
+	[ -t 0 ] || refuse "not a terminal: add --yes"
+	printf '%s\nType yes to go on: ' "$1"
+	read -r ans
+	[ "$ans" = yes ] || refuse "stopped, nothing written"
+}
+
+# fs_type DIR: the type of the file system DIR is on (/proc/mounts)
+fs_type() {
+	python3 -c '
+import os, sys
+d, best, t = os.path.realpath(sys.argv[1]), "", "?"
+for l in open("/proc/mounts"):
+    m, ty = l.split()[1], l.split()[2]
+    if (d == m or d.startswith(m.rstrip("/") + "/")) and len(m) >= len(best):
+        best, t = m, ty
+print(t)' "$1"
+}
+
+# put_gz FILE: stdin into FILE, or on FAT (files of at most 4 GiB) into
+# FILE.000, FILE.001, ... of 1 GiB each
+put_gz() {
+	case "$(fs_type "$(dirname "$1")")" in
+	vfat|msdos|fat)
+		python3 -c '
+import sys
+part, chunk, f = 1 << 30, 4 << 20, sys.stdin.buffer
+n, o, left = 0, None, 0
+while True:
+    b = f.read(chunk)
+    if not b:
+        break
+    while b:
+        if left == 0:
+            if o:
+                o.close()
+            o = open("%s.%03d" % (sys.argv[1], n), "wb")
+            n, left = n + 1, part
+        o.write(b[:left])
+        b, left = b[left:], left - len(b[:left])
+if o:
+    o.close()' "$1" ;;
+	*) cat > "$1" ;;
+	esac
+}
+
+# get_gz FILE: FILE, or its parts FILE.000, FILE.001, ... in order
+get_gz() {
+	if [ -f "$1" ]; then
+		cat "$1"
+	else
+		cat "$1".[0-9][0-9][0-9]
+	fi
+}
+
+# backup DIR: the whole eMMC to DIR/mmcblk0.img.gz, checked
+backup() {
+	b=$1
+	total=$(cat /sys/block/$EMMC/size)
+	need=$((total / 2048 * 6 / 10))
+	mkdir -p "$b" || refuse "can't make $b"
+	free=$(df -m "$b" 2>/dev/null | awk 'NR==2 {print $4}')
+	[ -n "$free" ] && [ "$free" -gt "$need" ] ||
+		{ rmdir "$b" 2>/dev/null; refuse "not enough room for the backup in $b (${free:-?} MiB free, about $need MiB needed): use --backup-dir or --no-backup"; }
+	say "backup: the whole eMMC ($((total / 2048)) MiB) to $b (about 40 minutes)"
+	f=/tmp/kiln-emmc-sha.$$
+	rm -f "$f"
+	mkfifo "$f" || fail "mkfifo"
+	sha256sum < "$f" | cut -d' ' -f1 > "$b/stream.sha" &
+	dd if="$DEV" bs=4M 2>/dev/null | tee "$f" | gzip -1 | put_gz "$b/mmcblk0.img.gz" ||
+		{ rm -f "$f"; fail "backup: reading the eMMC or writing $b failed"; }
+	wait
+	rm -f "$f"
+	sum=$(cat "$b/stream.sha")
+	rm -f "$b/stream.sha"
+	echo "$sum  mmcblk0.img" > "$b/mmcblk0.img.sha256"
+	for a in mmcblk0boot0 mmcblk0boot1; do
+		[ -b "/dev/$a" ] && dd if="/dev/$a" of="$b/$a.img" bs=1M 2>/dev/null
+	done
+	say "backup: checking it (about 15 minutes)"
+	chk=$(get_gz "$b/mmcblk0.img.gz" | gzip -dc | sha256sum | cut -d' ' -f1)
+	[ "$chk" = "$sum" ] || fail "backup: the backup does not read back as written"
+	dev_sum=$(sha256sum < "$DEV" | cut -d' ' -f1)
+	[ "$dev_sum" = "$sum" ] || fail "backup: the eMMC changed while it was copied"
+	(cd "$b" && sha256sum mmcblk0.img.gz* mmcblk0boot*.img > SHA256SUMS 2>/dev/null)
+	cat > "$b/README.txt" <<TXT
+Backup of the FLSUN T1's eMMC, made by kiln-emmc-install on $(date '+%F %T')
+before Kiln OS was put on it. It holds FLSun's system (and whatever was
+installed on it): never publish it.
+
+mmcblk0.img.gz        the whole eMMC (gzip; on a FAT stick in 1 GiB parts
+                      mmcblk0.img.gz.000, .001, ...: restore takes the
+                      name without the number); mmcblk0.img.sha256 is the
+                      sha256 of the uncompressed image
+mmcblk0boot*.img      the eMMC's two boot areas (not written by the install)
+
+To put it back, from Kiln OS on the microSD card:
+  kiln-emmc-install restore $b/mmcblk0.img.gz $sum
+Copy this folder off the card too (to a PC): it is the only copy.
+TXT
+	say "backup: done, sha256 $sum"
+}
+
+# write_part N FILE: FILE into partition N, then compare
+write_part() {
+	p=$DEV"p$1"
+	sz=$(wc -c < "$2")
+	dd if="$2" of="$p" bs=1M conv=fsync 2>/dev/null || fail "writing $2 to $p failed"
+	cmp -n "$sz" "$2" "$p" >/dev/null || fail "$p does not read back as $2"
+}
+
+# stream_stat: "BYTES SHA256" of stdin (busybox wc -c counts in 32 bits)
+stream_stat() {
+	python3 -c '
+import hashlib, sys
+h, n, f = hashlib.sha256(), 0, sys.stdin.buffer
+while True:
+    b = f.read(4 << 20)
+    if not b:
+        break
+    h.update(b)
+    n += len(b)
+print(n, h.hexdigest())'
+}
+
+part_size() {
+	echo $(($(cat /sys/class/block/${EMMC}p$1/size) * 512))
+}
+
+# the kernel reads the eMMC's partition table again (BLKRRPART)
+reread() {
+	sync
+	partprobe "$DEV" 2>/dev/null ||
+		python3 -c 'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDONLY); fcntl.ioctl(fd, 0x125f)' "$DEV" ||
+		say "the kernel did not read the new partition table"
+	sleep 2
+}
+
+do_install() {
+	BUNDLE=$1
+	[ -f "$BUNDLE" ] || refuse "no bundle file $BUNDLE (flsunt1-emmc.tar from the build)"
+	common_checks
+	total=$(cat /sys/block/$EMMC/size)
+
+	W=/data/.kiln-emmc-install
+	[ -n "$INSTALLER" ] && W=/tmp/kiln-emmc-install
+	rm -rf "$W" "$WRITING"
+	mkdir -p "$W/b" || fail "can't make $W"
+	trap 'rm -rf "$W"' EXIT
+	tar -xf "$BUNDLE" -C "$W/b" || refuse "$BUNDLE is not a tar file"
+	for f in uboot.img boot-emmc.img boot.scr flsunt1-system.ext4.xz \
+		flsunt1-system.ext4.sha256 kiln-version SHA256SUMS; do
+		[ -f "$W/b/$f" ] || refuse "the bundle has no $f"
+	done
+	(cd "$W/b" && sha256sum -c SHA256SUMS >/dev/null 2>&1) ||
+		refuse "the bundle's files don't match its SHA256SUMS"
+	[ "$(wc -c < "$W/b/uboot.img")" -le 4194304 ] || refuse "uboot.img is larger than 4 MiB"
+	[ "$(wc -c < "$W/b/boot-emmc.img")" -le 33554432 ] || refuse "boot-emmc.img is larger than 32 MiB"
+	grep -aq 'Kiln T1: boot script' "$W/b/boot.scr" || refuse "boot.scr is not Kiln's boot script"
+	version=$(cat "$W/b/kiln-version")
+	check_system
+
+	dd if="$DEV" of="$W/head.bin" bs=512 count=34 2>/dev/null || fail "reading the eMMC failed"
+	python3 "$LIB/emmc-gpt.py" plan "$W/head.bin" "$total" "$W/gpt.bin" "$W/gpt-backup.bin" > "$W/plan.txt" ||
+		refuse "the eMMC's partition table is not one this knows (emmc-gpt.py)"
+	if python3 "$LIB/emmc-gpt.py" check "$W/head.bin" "$total"; then
+		was="Kiln OS"
+	else
+		was="FLSun's system"
+	fi
+
+	say "kiln-emmc-install: Kiln OS $version onto the eMMC (now: $was)"
+	confirm "This replaces $was on the eMMC with Kiln OS $version.
+$( [ "$NOBACKUP" = 1 ] && echo "NO backup is made (--no-backup)." || echo "A backup of the whole eMMC goes to ${BACKUP_DIR:-/data/kiln-emmc-backup/<time>} first.")
+$( [ "$NODATA" = 1 ] && echo "The eMMC's /data starts empty (--no-data)." || echo "The card's /data (your config) is copied to the eMMC.")
+Keep this microSD card: it is the way back."
+
+	in_background write_install
+}
+
+# steps 2 to 5 (in the background, but for the USB installer)
+write_install() {
+	require_card 1800
+	mbr=$(secs_sha 0 1)
+	loader=$(secs_sha $LOADER_FIRST $LOADER_SECS)
+
+	if [ "$NOBACKUP" != 1 ]; then
+		backup "${BACKUP_DIR:-/data/kiln-emmc-backup/$(date +%Y%m%d-%H%M%S)}"
+	fi
+
+	# nothing is written yet: the last look before it is (the backup took
+	# most of an hour)
+	no_print
+	require_card 600
+
+	# 3. the partition table: sectors 1-33 and the last 33
+	say "table: writing Kiln's partition table"
+	sed 's/^/  /' "$W/plan.txt"
+	: > "$WRITING"
+	dd if="$W/gpt.bin" of="$DEV" bs=512 seek=1 conv=fsync 2>/dev/null &&
+		dd if="$W/gpt-backup.bin" of="$DEV" bs=512 seek=$((total - 33)) conv=fsync 2>/dev/null ||
+		fail "writing the partition table failed (the card still starts: restore from the backup)"
+	reread
+	dd if="$DEV" of="$W/head2.bin" bs=512 count=34 2>/dev/null
+	python3 "$LIB/emmc-gpt.py" check "$W/head2.bin" "$total" ||
+		fail "the partition table does not read back as written"
+	[ "$(secs_sha 0 1)" = "$mbr" ] && [ "$(secs_sha $LOADER_FIRST $LOADER_SECS)" = "$loader" ] ||
+		fail "sector 0 or the loader changed: do NOT restart without the card in"
+	for n in 1 2 3 4 5 6 7; do
+		[ -b "${DEV}p$n" ] || fail "${DEV}p$n did not appear after the new table"
+	done
+	[ "$(part_size 4)" = $((131072 * 512)) ] && [ "$(part_size 5)" = $((2097152 * 512)) ] ||
+		fail "the kernel sees other partition sizes than written"
+
+	# 4. the contents
+	say "p1: U-Boot"
+	write_part 1 "$W/b/uboot.img"
+	say "p2: misc (empty; slot state: slot A)"
+	dd if=/dev/zero of="${DEV}p2" bs=1M count=4 conv=fsync 2>/dev/null || fail "clearing misc failed"
+	printf 'kiln_slot=a\n' > "$W/state"
+	dd if=/dev/zero bs=1 count=$((512 - $(wc -c < "$W/state"))) 2>/dev/null >> "$W/state"
+	dd if="$W/state" of="${DEV}p2" bs=512 seek=2048 count=1 conv=fsync 2>/dev/null ||
+		fail "writing the slot state failed"
+	say "p3: the kernel FIT"
+	write_part 3 "$W/b/boot-emmc.img"
+	say "p4: KILNLOG"
+	mkdosfs -n KILNLOG "${DEV}p4" >/dev/null 2>&1 || fail "making KILNLOG failed"
+	mkdir -p "$W/m"
+	mount -t vfat "${DEV}p4" "$W/m" || fail "mounting the new KILNLOG failed"
+	cp "$W/b/boot.scr" "$W/m/boot.scr" &&
+		{ [ ! -f /kiln/README.txt ] || cp /kiln/README.txt "$W/m/README.txt"; } ||
+		{ umount "$W/m"; fail "writing KILNLOG failed"; }
+	umount "$W/m" || fail "unmounting KILNLOG failed"
+	say "p5: the system into slot A"
+	# shellcheck disable=SC2046 # two words: size and sha256
+	set -- $(xz -dc "$W/b/flsunt1-system.ext4.xz" | stream_stat)
+	sz=$1
+	[ "$2" = "$want" ] || fail "the system in the bundle does not match its sha256"
+	[ "$sz" -le "$(part_size 5)" ] || fail "the system is larger than slot A"
+	# the pipe's status is dd's: xz's goes through a file (no pipefail)
+	rm -f "$W/xz.rc"
+	{ xz -dc "$W/b/flsunt1-system.ext4.xz"; echo $? > "$W/xz.rc"; } |
+		dd of="${DEV}p5" bs=4M conv=fsync 2>/dev/null || fail "writing slot A failed"
+	[ "$(cat "$W/xz.rc" 2>/dev/null)" = 0 ] || fail "unpacking the system for slot A failed (xz)"
+	got=$(head -c "$sz" "${DEV}p5" | sha256sum | cut -d' ' -f1)
+	[ "$got" = "$want" ] || fail "slot A does not read back as the system's sha256"
+	say "p6: slot B emptied"
+	dd if=/dev/zero of="${DEV}p6" bs=1M count=4 conv=fsync 2>/dev/null || fail "clearing slot B failed"
+	say "p7: KILNDATA"
+	mkfs.ext4 -F -q -L KILNDATA -m 1 "${DEV}p7" || fail "making KILNDATA failed"
+	if [ "$NODATA" != 1 ]; then
+		mount -t ext4 "${DEV}p7" "$W/m" || fail "mounting the new KILNDATA failed"
+		[ -n "$TEST" ] || wait_print
+		say "p7: copying the card's /data (Klipper and Moonraker stop meanwhile)"
+		service S62moonraker stop
+		service S61klipper stop
+		sync
+		ok=1
+		for e in /data/* /data/.[!.]*; do
+			[ -e "$e" ] || [ -L "$e" ] || continue
+			case "$e" in
+			/data/lost+found|/data/kiln-emmc-backup|/data/.kiln-emmc-install) continue ;;
+			esac
+			[ -n "$BACKUP_DIR" ] && [ "$e" = "$BACKUP_DIR" ] && continue
+			cp -a "$e" "$W/m/" || ok=0
+		done
+		sync
+		umount "$W/m"
+		service S61klipper start
+		service S62moonraker start
+		[ $ok = 1 ] || fail "copying /data to the eMMC failed"
+	fi
+
+	# 5. slot A: the printer's own system
+	mount -t ext4 -o ro "${DEV}p5" "$W/m" || fail "mounting slot A failed"
+	why=$(system_ok "$W/m") || { umount "$W/m"; fail "slot A: $why"; }
+	umount "$W/m"
+	[ "$(secs_sha 0 1)" = "$mbr" ] && [ "$(secs_sha $LOADER_FIRST $LOADER_SECS)" = "$loader" ] ||
+		fail "sector 0 or the loader changed: do NOT restart without the card in"
+	sync
+	say "kiln-emmc-install: done. Kiln OS $version is on the eMMC."
+	[ -n "$INSTALLER" ] && exit 0
+	say "Switch the printer off, take the microSD card out, switch it on: Kiln OS starts from the eMMC."
+	say "Keep the card: with it in, the printer starts from the card, whatever the eMMC holds."
+	exit 0
+}
+
+do_restore() {
+	IMG=$1 SUM=$2
+	[ -f "$IMG" ] || [ -f "$IMG.000" ] || refuse "no image $IMG"
+	case "$SUM" in
+	[0-9a-f]*) [ ${#SUM} = 64 ] || refuse "SHA256 must be the 64 hex digits of the uncompressed image" ;;
+	*) refuse "SHA256 must be the 64 hex digits of the uncompressed image" ;;
+	esac
+	common_checks
+	case "$IMG" in
+	*.gz) cat_img() { get_gz "$IMG" | gzip -dc; } ;;
+	*.xz) cat_img() { xz -dc "$IMG"; } ;;
+	*) cat_img() { cat "$IMG"; } ;;
+	esac
+	total=$(cat /sys/block/$EMMC/size)
+	# the image's start must match the eMMC's MBR and loader: never write those differently
+	# (tail, not dd skip=: busybox's dd counts a short read of a pipe as a block)
+	a=$(cat_img 2>/dev/null | head -c $((16384 * 512)) | tail -c +$((LOADER_FIRST * 512 + 1)) | sha256sum | cut -d' ' -f1)
+	b=$(secs_sha $LOADER_FIRST $LOADER_SECS)
+	[ "$a" = "$b" ] || refuse "the image's loader (sectors 34-16383) differs from the eMMC's: not writing it"
+	a=$(cat_img | head -c 512 | sha256sum | cut -d' ' -f1)
+	[ "$a" = "$(secs_sha 0 1)" ] || refuse "the image's sector 0 differs from the eMMC's: not writing it"
+	say "kiln-emmc-install: restoring $IMG to the eMMC"
+	confirm "This replaces everything on the eMMC (Kiln OS too) with $IMG."
+	W=/tmp/kiln-emmc-restore.$$
+	in_background write_restore
+}
+
+write_restore() {
+	say "restore: checking the image first (a few minutes)"
+	# shellcheck disable=SC2046 # two words: size and sha256
+	set -- $(cat_img | stream_stat)
+	[ "$1" = $((total * 512)) ] || refuse "the image is $1 bytes, the eMMC $((total * 512))"
+	[ "$2" = "$SUM" ] || refuse "the image's sha256 is $2, not $SUM"
+	no_print
+	say "restore: writing (about 10 minutes); sector 0 and the loader (34-16383) are the same in both and are skipped"
+	# the partition table (sectors 1-33), then everything from 8 MiB on
+	# (the backup table at the end included)
+	cat_img 2>/dev/null | head -c $((34 * 512)) | tail -c +513 | dd of="$DEV" bs=512 seek=1 conv=fsync 2>/dev/null &&
+		cat_img | tail -c +$((16384 * 512 + 1)) | dd of="$DEV" bs=4M seek=2 conv=fsync 2>/dev/null ||
+		fail "writing the eMMC failed: the card still starts, try again"
+	sync
+	say "restore: checking the eMMC"
+	got=$(sha256sum < "$DEV" | cut -d' ' -f1)
+	[ "$got" = "$SUM" ] || fail "the eMMC does not read back as the image ($got)"
+	reread
+	say "kiln-emmc-install: restored. Switch off, take the card out, switch on: the eMMC's system starts."
+	exit 0
+}
+
+do_status() {
+	total=$(cat /sys/block/$EMMC/size 2>/dev/null) || refuse "no eMMC"
+	t=/tmp/kiln-emmc-head.$$
+	dd if="$DEV" of="$t" bs=512 count=34 2>/dev/null
+	if python3 "$LIB/emmc-gpt.py" check "$t" "$total"; then
+		echo "eMMC: Kiln OS's partition table"
+	else
+		echo "eMMC: not Kiln OS's partition table (FLSun's system, or something else)"
+	fi
+	rm -f "$t"
+	echo "running from: /dev/$(root_disk)"
+	[ -f "$RCF" ] && echo "last install or restore: exit status $(cat "$RCF") ($LOG)"
+	echo "loader sectors 34-16383: sha256 $(secs_sha $LOADER_FIRST $LOADER_SECS)"
+	exit 0
+}
+
+YES=0 NOBACKUP=0 NODATA=0 BACKUP_DIR=
+cmd=$1
+[ $# -gt 0 ] && shift
+args=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--yes) YES=1 ;;
+	--no-backup) NOBACKUP=1 ;;
+	--no-data) NODATA=1 ;;
+	--backup-dir) shift; BACKUP_DIR=$1 ;;
+	-*) refuse "unknown option $1" ;;
+	*) args="$args $1" ;;
+	esac
+	shift
+done
+# shellcheck disable=SC2086 # the positional arguments, split on purpose
+set -- $args
+exec 9>"$LOCK"
+flock -n 9 || refuse "another kiln-emmc-install or kiln-flsun-factory is running"
+case "$cmd" in
+install) [ $# = 1 ] || refuse "usage: kiln-emmc-install install BUNDLE [--yes] [--no-backup] [--backup-dir DIR] [--no-data]"; do_install "$1" ;;
+restore) [ $# = 2 ] || refuse "usage: kiln-emmc-install restore IMAGE SHA256 [--yes]"; do_restore "$1" "$2" ;;
+status) do_status ;;
+*) refuse "usage: kiln-emmc-install install|restore|status (see the top of $0)" ;;
+esac

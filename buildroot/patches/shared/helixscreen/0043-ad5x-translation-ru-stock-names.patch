@@ -443,7 +443,7 @@ index 06f6ed0098..897b7fe2ca 100644
    ID (optional): ID (необязательно)
 -  IFS driver error: "Ошибка драйвера IFS"
 +  'IFS driver error': 'Ошибка драйвера IFS'
-+  'Input shaping against ringing': 'Компенсация вибраций против звона'
++  'Input shaping against ringing': 'Компенсация вибраций против ряби и звона'
 +  'Install {}?': 'Установить {}?'
 +  'INSTALLED': 'УСТАНОВЛЕННЫЕ'
 +  'Installing {}...': 'Установка {}...'
@@ -460,7 +460,7 @@ index 06f6ed0098..897b7fe2ca 100644
 +  'material not set': 'материал не указан'
 +  'Measure the shape of the bed': 'Измерение формы стола'
 +  'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.': 'Измеряет, как долго стол смещается при этой температуре. Занимает 20-35 минут; стол должен быть пустым и холоднее 40 °C.'
-+  'Move the trash bin the nozzle purges into': 'Переместить лоток, в который продувается сопло'
++  'Move the trash bin the nozzle purges into': 'Переместить лоток, в который сопло сбрасывает филамент'
 +  'Needs a newer Kiln OS': 'Нужна более новая Kiln OS'
 +  'New Patch': 'Ещё образец'
 +  'no backup': 'нет резерва'
@@ -475,7 +475,7 @@ index 06f6ed0098..897b7fe2ca 100644
 +  'not calibrated': 'не откалибровано'
 +  'Not calibrated yet: 3 s per degree the bed heats, at most 10 minutes': 'Ещё не откалибровано: 3 с на каждый градус нагрева стола, не более 10 минут'
 +  'Not tuned': 'Не настроено'
-+  'Nozzle changed to {}': 'Сопло изменено на {}'
++  'Nozzle changed to {}': 'Размер сопла изменён на {}'
 +  'Nozzle Size': 'Размер сопла'
 +  'PID tuning for the nozzle and the bed': 'Настройка PID сопла и стола'
 +  'Plugins can''t be changed during a print': 'Во время печати плагины изменить нельзя'
@@ -531,7 +531,7 @@ index 06f6ed0098..897b7fe2ca 100644
    Input shaping reduces ringing and ghosting artifacts caused by printer vibrations during fast movements.: Компенсация вибраций уменьшает артефакты звона и двоения, вызванные вибрациями принтера при быстрых перемещениях.
 -  Input shaping reduces vibration artifacts (ringing) in your prints.: Input Shaper уменьшает артефакты вибрации (эхо) в ваших отпечатках.
 +  Input shaping reduces vibration artifacts (ringing) in your prints.: Компенсация
-+    вибраций уменьшает артефакты вибрации (эхо) в ваших отпечатках.
++    вибраций уменьшает артефакты вибрации (звон) в ваших отпечатках.
    'Input: ': 'Вход: '
    InputShaper: InputShaper
    Insert a USB stick with the {} firmware file in its top folder.: 'Вставьте USB-накопитель с файлом прошивки {} в корневой папке.'
@@ -609,8 +609,8 @@ index 06f6ed0098..897b7fe2ca 100644
 +  'The heaters switch off and nothing is saved.': 'Нагреватели выключатся, ничего не сохранится.'
 +  'The IFS is busy': 'IFS занят'
 +  'The nozzle fitted to the printer': 'Сопло, установленное на принтере'
-+  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя.'
-+  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
++  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя.'
++  'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
 +  'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
 +  'The results so far, before Save': 'Результаты на данный момент, до сохранения'
 +  'The temperature to measure, from a cold bed': 'Температура для измерения, начиная с холодного стола'
@@ -756,7 +756,7 @@ index 06f6ed0098..897b7fe2ca 100644
 +  'Waiting for Klipper...': 'Ожидание Klipper...'
 +  'WARN': 'ВНИМАНИЕ'
 +  'When a spool runs out mid-print, the printer switches to a slot with the same material and colour and carries on.': 'Если катушка заканчивается во время печати, принтер переключается на слот с тем же материалом и цветом и продолжает печать.'
-+  'When there is a new version, Klipper restarts to load it.': 'Когда выходит новая версия, Klipper перезапускается, чтобы загрузить её.'
++  'When there is a new version, Klipper restarts to load it.': 'Если доступна новая версия, Klipper перезапустится, чтобы загрузить её.'
 +  'Which slot each tool of a print uses': 'Какой слот использует каждый инструмент печати'
 +  'Which spool auto-refill takes over with': 'Какой катушкой автозамена продолжает печать'
 +  'Working on {}...': 'Обработка {}...'
@@ -907,7 +907,7 @@ index 06f6ed0098..897b7fe2ca 100644
 +  'Ad5xTimezone': 'Ad5xTimezone'
 +  'Ad5xTrash': 'Ad5xTrash'
 +  'Ad5xZoffset': 'Ad5xZoffset'
-+  'After a cold start the bed keeps moving for minutes after it reaches its temperature. The print start waits this long before it checks Z; the purge counts toward it.': 'После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; продувка входит в это время.'
++  'After a cold start the bed keeps moving for minutes after it reaches its temperature. The print start waits this long before it checks Z; the purge counts toward it.': 'После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; прочистка входит в это время.'
 +  'All catalog plugins are installed': 'Все плагины из каталога установлены'
 +  'Any colour': 'Любой цвет'
 +  'Applying {}... Klipper restarts.': 'Применение {}... Klipper перезапускается.'

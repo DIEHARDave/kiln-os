@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Sun, 20 Dec 2026 17:13:13 +0000
+Subject: [PATCH 07/17] arm64: dts: flsun-speeder-pad: describe the AXP806,
+ read-only
+
+AXP806 on R_I2C at 0x36 with x-powers,self-working-mode, no interrupt
+and no regulators node: the driver writes only 0x00 to 0xff (already
+0x00), every rail registers with empty constraints, so nothing sets,
+enables or disables a rail. The fixed stand-in regulators stay.
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 41 +++++++++++++++++--
+ 1 file changed, 38 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index 57198eead..aa5b2c806 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -4,9 +4,11 @@
+  * DDR4, 16 GB eMMC, microSD, 1024x600 parallel RGB666 panel.
+  *
+  * Display test: the SPL has already switched on the AXP806 rails (DC-SW
+- * feeds the panel), so the PMIC is not described here and nothing changes
+- * them. PL7 (stock lcd_bl_en) is the panel enable; PD23 (PWM0) is driven
+- * as a plain GPIO, so the backlight is on/off until A100 PWM support exists.
++ * feeds the panel). The PMIC is described below for read-only use only:
++ * nothing in Linux sets, enables or disables its rails. The fixed
++ * regulators below still stand in for DCDC-E and DC-SW. PL7 (stock
++ * lcd_bl_en) is the panel enable; PD23 (PWM0) is driven as a plain GPIO,
++ * so the backlight is on/off until A100 PWM support exists.
+  */
+ 
+ /dts-v1/;
+@@ -161,6 +163,39 @@ i2c0_ph_pins: i2c0-ph-pins {
+ 	};
+ };
+ 
++/*
++ * AXP806 on R_I2C (stock kernel: twi6, device 6-0036), the only PMIC.
++ * Its rails were set before Linux starts; this node must not change them.
++ * - x-powers,self-working-mode: the driver writes 0x00 to register 0xff
++ *   (REG_ADDR_EXT), which the chip already holds. Without one of the mode
++ *   properties the driver writes 0x10 (slave mode) and the chip stops
++ *   answering on its normal register addresses.
++ * - No interrupts: only the regulator cell is registered, no interrupt
++ *   register is written, there is no power key input.
++ * - No regulators node: every rail registers with empty constraints, so
++ *   the regulator core can neither set a voltage nor switch a rail, the
++ *   unused-regulator cleanup skips them all, and the DCDC frequency
++ *   register is not written. Do not add cpu-supply for this PMIC.
++ * The driver installs a power-off handler that tries to set bit 7 of
++ * register 0x32, but 0x32 is not in the AXP806 regmap writeable table
++ * (drivers/mfd/axp20x.c axp806_writeable_ranges), so the write fails
++ * with -EIO: poweroff reads 0x32, waits 500 ms, then falls through to
++ * PSCI as before. The node does not make poweroff cut board power.
++ */
++&r_i2c0 {
++	status = "okay";
++
++	axp806: pmic@36 {
++		compatible = "x-powers,axp806";
++		reg = <0x36>;
++		x-powers,self-working-mode;
++	};
++};
++
++&r_i2c0_pins {
++	bias-pull-up;	/* PL0/PL1 pulled up, as the stock kernel sets them */
++};
++
+ / {
+ 	/* AP6212-type module (BCM43430A1): WL_REG_ON on PL5, switched as the
+ 	 * module's supply (mmc-pwrseq-simple's reset-gpios goes through

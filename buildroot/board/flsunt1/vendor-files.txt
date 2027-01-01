@@ -1,0 +1,20 @@
+# Vendor files this printer needs from its own stock system (docs/devices.md,
+# "Vendor files"). Nothing listed here is ever put in a repository, an image
+# or a download: Kiln's install copies each file from the printer itself
+# into /data/kiln/vendor/ and checks its hash. Like LineageOS's
+# proprietary-files.txt.
+#
+# One file per line, three fields separated by blanks:
+#   PATH-ON-THE-STOCK-SYSTEM  SHA256  WHY (the rest of the line)
+# Lines starting with # and empty lines are ignored.
+#
+# None for the T1 Pro's board (AP6212 Wi-Fi): Kiln's T1 image needs nothing from FLSun's system. The loaders are
+# the open rockchip-linux U-Boot with rkbin's Rockchip blobs (DDR init, SPL,
+# OP-TEE; board/flsunt1/uboot), the kernel is Rockchip's BSP built from
+# source (board/flsunt1/linux), and the Wi-Fi firmware is linux-firmware's
+# (AP6212). A board with an AIC8800D80 needs that chip's firmware, the
+# folder aic8800D80 of the printer's own FLSun system: the owner copies it
+# (docs/flsun/wifi.md), no hash is known here. The stock mainboard
+# firmware is not a vendor file either: kiln-flsun-mcu backs up each printer's
+# own flash into /kiln/mcu-backup before it flashes anything, and only that
+# backup can put it back.

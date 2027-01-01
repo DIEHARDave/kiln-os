@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the first start takes the Wi-Fi network over from
+# Snapmaker's system, so the printer is on the network without being set up
+# again. Once, and only when Kiln has none saved: S40ad5x-network makes
+# NetworkManager's connection from the copy right after this script. The
+# password is never printed.
+umask 077
+CONF=/data/ad5x/wpa_supplicant.conf
+DONE=/data/ad5x/wifi-from-stock
+STOCK=/oem/printer_data/gui/wpa_supplicant.conf
+case "$1" in
+start)
+	[ -e "$CONF" ] || [ -e "$DONE" ] || [ -e /run/kiln/data.degraded ] && exit 0
+	grep -q '^[[:space:]]*ssid=' "$STOCK" 2>/dev/null || exit 0
+	mkdir -p /data/ad5x
+	install -m 0600 "$STOCK" "$CONF" && : > "$DONE" &&
+		echo "u1-wifi: the network saved in Snapmaker's system taken over"
+	;;
+esac
+exit 0

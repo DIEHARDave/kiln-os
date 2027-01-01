@@ -1,0 +1,29 @@
+# Platform Allwinner A133: what every image for a printer with an A133
+# host has (the FLSUN V400's Speeder Pad today). tools/make_defconfig.py
+# puts it first in a defconfig whose fragment says "# platform: a133"
+# (docs/devices.md, "Platforms"). Only what follows from the chip and the
+# kernel it starts: the CPU, the toolchain and kernel headers, the host
+# tools its boot needs. The kernel (mainline, built by the board's
+# "kernel" stage) and U-Boot are the device's (board/<device>/).
+
+# The A133's Cortex-A53 cores run a 32-bit (ARMv7-A, hard float) system
+# in AArch32, as FLSun's own armhf system does, under an arm64 kernel
+BR2_arm=y
+BR2_cortex_a7=y
+BR2_ARM_FPU_NEON_VFPV4=y
+BR2_ARM_EABIHF=y
+
+# Toolchain: glibc, GCC 14, headers of Linux 6.12: glibc refuses to start
+# on a kernel older than the headers it was built with, and every kernel
+# this platform starts is newer (the V400's mainline kernel, the Pi 4's
+# Raspberry Pi kernel). FLSun's 4.9 kernel can't start this userland: only
+# a card whose boot.scr is from before boot script 3 still offers it, and
+# an update started on it fails twice and goes back to the old slot.
+# NetworkManager needs 5.4 or newer.
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_6_12=y
+BR2_GCC_VERSION_14_X=y
+
+# mkimage and dtc: the boot scripts (the board's post-build.sh and post-image.sh)
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y
+BR2_PACKAGE_HOST_DTC=y

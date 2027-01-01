@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# udhcpc hook (default.script runs every executable in default.script.d):
+# Wi-Fi routes get metric 100, so a wired connection on the same network
+# wins. default.script adds every interface's routes with metric 0, and the
+# first one listed takes the traffic: often Wi-Fi, the slower and weaker
+# link (Kiln prefers the cable when there is one).
+# shellcheck disable=SC2154 # interface, router, ip: set by udhcpc
+case "$1" in bound|renew) ;; *) exit 0 ;; esac
+case "$interface" in wlan*) ;; *) exit 0 ;; esac
+METRIC=100
+for gw in $router; do
+	ip route del default via "$gw" dev "$interface" 2>/dev/null
+	ip route add default via "$gw" dev "$interface" metric $METRIC 2>/dev/null
+done
+# The subnet route the kernel added for the address
+ip -4 route show dev "$interface" scope link proto kernel | while read -r net rest; do
+	ip route del "$net" dev "$interface" proto kernel scope link 2>/dev/null
+	ip route add "$net" dev "$interface" proto kernel scope link src "$ip" \
+		metric $METRIC 2>/dev/null
+done
+exit 0

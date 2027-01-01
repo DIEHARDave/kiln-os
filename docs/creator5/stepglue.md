@@ -6,10 +6,11 @@ targets: stage B of [mainboard-firmware.md](mainboard-firmware.md) (open-loop cu
 stepping), layer 5 ("Klipper glue") of its section 4.3, on SimpleFOC
 ([simplefoc.md](simplefoc.md)) for layers 2 and 3.
 
-**State: host simulation, Cortex-M7 build, and wired into the main board firmware as a build
-option (section 11); nothing has run on a GD32H7.** The glue talks to the GD32H7 chip layer and
+**State: it drives X, Y and Z on the printer (tested on one Creator 5 Pro). X and Y run stage C's
+closed loop on top of it ([stagec.md](stagec.md)), Z runs open loop.** The glue talks to the GD32H7 chip layer and
 the power stage driver (layer 1, MCU patch `creator5/0012`) through the narrow interface in
-section 7. The default main board build stays stage A, without motor control.
+section 7. Kiln's image carries this build (`mainboard-stageb.bin`, section 11);
+`tools/build_mcu.sh` without `--stage-b` builds only stage A, without motor control.
 
 Run it: `tools/test_creator5_stepglue.sh [csv dir]` (also run by
 `tools/test_creator5_simplefoc.sh`). It builds the glue on the host and runs its simulation on
@@ -119,11 +120,13 @@ at the time `t = sample + lead` from the queued crossings:
   at 1.2 A the stock motor reaches 24 V at about 460 mm/s, at 1.8 A (stock's run current) about
   370 mm/s. Past that point the current loop loses control and the phase current overshoots: 2.5 A
   peaks at 500 mm/s with 1.2 A set, before the fix. The glue now asks for no more current than
-  85 % of the bus can hold at the commanded speed (never less than the hold current), gives the
+  85 % of the bus can hold at the commanded speed (never less than 55 % of the run current, or the
+  hold current where that is lower: without a `hold_current` the hold current is the run current,
+  and a floor there would be no cut at all), gives the
   feed-forward at most 90 % of the bus and the current PIs only what it leaves (their output and
   integrator clamp there: no windup). The 500 mm/s move then peaks at 1.6 A. Periods where the
   current is cut this way are counted (`saturated` in the status) for the host to warn about.
-  Until stage C the config caps the speed below this point: `max_velocity` at most 90 % of the
+  For a motor in `mode: open_loop` the config caps the speed below this point: `max_velocity` at most 90 % of the
   top speed at the run current, over √2 for CoreXY (214.6 mm/s at 1.8 A on the 21.6 V the
   Creator 5's drive makes, section 11), checked by
   `creator5_motor` at config time ([klipper.md](klipper.md#speed-cap-until-closed-loop)). At
@@ -136,6 +139,9 @@ at the time `t = sample + lead` from the queued crossings:
   hold over 50 ms; back to run at once on the next step. The delay counts control periods since
   the step count last changed, not clock time (which wraps every 7.16 s and brought run current
   back for the delay once a wrap).
+- **Changing the currents at rest.** A motor at rest goes to a new hold current, up or down, over
+  50 ms without waiting for a step. A lower trip level takes effect 5 ms after the current target
+  is down to the new run current; before that the old current itself would trip it.
 - **Enable.** A channel is energized only with its enable pin set, its mode not off, and
   SimpleFOC's start-up done. It energizes at the current commanded position; like any stepper
   driver, the rotor snaps to the nearest equilibrium of that field (within two full steps).
@@ -191,10 +197,12 @@ Klipper shutdown at config time, never clamped silently.
 |---|---|
 | `config_motor oid=%c channel=%c microsteps=%hu pole_pairs=%c r_mohm=%u l_uh=%u ke_uvs=%u lead_us=%hi` | Binds power stage `channel` (0-2) to `oid`. Microsteps per full step (a power of two, 1-256), pole pairs (1-100), winding resistance (0.1-20 Ω), inductance (0.1-50 mH), back-EMF constant in µV·s/rad (= the torque constant, 0.001-2), lead (−2000 to +500 µs). A channel the board doesn't have, or configured twice, is refused |
 | `motor_set_current oid=%c run_ma=%hu hold_ma=%hu hold_delay_ms=%hu` | Run current (100 mA up to the board's limit for the channel: 2.0 A X/Y, 1.5 A Z; the host's `creator5_motor` caps Z at 1.2 A, since Z's trip is at most 2.0 A and 1.4 A open loop at 2 mm/s tripped it on 2026-12-12), hold (at most run), delay to hold (up to 60 s). Allowed at any time |
-| `motor_set_mode oid=%c mode=%c` | 0 off, 1 open loop (stage B), 2 angle loop (needs a sensor; refused on the printer until stage C). The first non-off mode builds SimpleFOC's objects and starts their start-up; changing between 1 and 2 later is refused |
+| `motor_set_mode oid=%c mode=%c` | 0 off, 1 open loop (stage B), 2 angle loop (needs a sensor: simulation only), 3 hybrid (stage C, [stagec.md](stagec.md)). The first non-off mode builds SimpleFOC's objects and starts their start-up; changing between 1 and 2 later is refused |
 | `motor_query oid=%c` → `motor_status oid=%c flags=%c fault=%c position=%i peak_ma=%hu loop_ticks=%u extrapolated=%hu saturated=%hu` | Status. Flags: 1 configured, 2 ready, 4 energized, 8 at hold, 128 fault. Position: steps counted from the step pin. Peak phase current, the longest control interrupt (all channels, in clock ticks), periods extrapolated, periods current-limited by the bus voltage, each since the last query. Works in shutdown |
 
-The firmware declares `STEPGLUE=1` (Klipper constant) for the host module to check, and the nine
+The firmware declares `STEPGLUE_CUT_BELOW_HOLD=1` since the voltage limit cuts below the hold
+current: without it `creator5_motor` holds with 1.0 A at most and says so in the console. It also
+declares `STEPGLUE=1` (Klipper constant) for the host module to check, and the nine
 pins as Klipper pin names. The order at config time: `config_motor`, `motor_set_current`,
 `motor_set_mode`; the Klipper stepper on `motor<N>_step`/`_dir` and `stepper_enable` on
 `motor<N>_enable` as usual. Klipper's `buildcommands.py` accepts the set (the test runs it).
@@ -248,7 +256,7 @@ compiles the glue's C that way, so a missing mark fails its link. Hard or soft f
 quantization, 20 kHz, the PWM one period late), through the hardware interface above: the model
 is the board.
 
-- **Steps:** Klipper's own host code at `klipper.mk`'s commit (`29d4ec2d`): `sim/stepgen.c`
+- **Steps:** Klipper's own host code (commit `29d4ec2d` for these results): `sim/stepgen.c`
   appends the moves to a `trapq` as the toolhead plans a move from rest to rest, generates steps
   with `itersolve` (cartesian kinematics, 0.0125 mm steps: 40 mm per turn, 16 microsteps, in
   5 ms flushes as Klipper's motion queue does) and compresses them with `stepcompress`
@@ -352,9 +360,10 @@ statistics, 66 instructions per motor) could go.
 ## 10. Open questions
 
 1. **Open loop's top speed on 24 V** (section 4): about 460 mm/s at 1.2 A, 370 mm/s at 1.8 A
-   before the current has to be cut; stock reaches 600 mm/s with FOC. Decided: cap the speed
-   until stage C (`max_velocity` 230 mm/s at 1.8 A, checked against the run current at config
-   time by `creator5_motor`, section 11); the host module logs `saturated` periods as a warning.
+   before the current has to be cut; stock reaches 600 mm/s with FOC. Done:
+   X and Y run stage C, with 600 mm/s per motor. A motor in `mode: open_loop` keeps the cap
+   (section 4), checked against the run current at config time by `creator5_motor`
+   (section 11); the host module logs `saturated` periods as a warning.
 2. **Lead on the hardware**: +75 µs assumes one period of PWM delay and the model's current loop;
    measure on the bench (step response against the commanded angle) and adjust `lead_us`.
 3. **The step timer's priority against the control interrupt**: done (patch 0023, 2026-12-12).
@@ -371,11 +380,11 @@ statistics, 66 instructions per motor) could go.
 
 ## 11. Wiring into the main board firmware (stage B build)
 
-**Built, not run.** `tools/build_mcu.sh --printer creator5 --stage-b` builds, next to the
+**Runs on the printer.** `tools/build_mcu.sh --printer creator5 --stage-b` builds, next to the
 default stage A image, `mainboard-stageb.bin` (and `.elf`, `.dict`): Klipper with the glue,
-SimpleFOC and the GD32H7 power stage driver. The default build (`mainboard.bin`) stays stage A,
-motor outputs held off, until stage B passes its bench tests
-([mainboard-firmware.md](mainboard-firmware.md), "Stage B status").
+SimpleFOC and the GD32H7 power stage driver. Kiln's image carries `mainboard-stageb.bin`,
+and `creator5-mcu` writes it to the main board. `mainboard.bin`, built in any case, is stage A,
+motor outputs held off ([mainboard-firmware.md](mainboard-firmware.md), "Stage B status").
 
 | Piece | Where | License |
 |---|---|---|
@@ -386,9 +395,8 @@ motor outputs held off, until stage B passes its bench tests
 | Build check | `tools/check_c5_mainboard_image.py --stage b` (stage A: `--stage a`, the default) | |
 | Host module | `klipper/creator5/extras/creator5_motor.py`, test `tools/test_creator5_motor.py` | GPLv3 |
 
-**How the build is put together.** `build_mcu.sh --stage-b` fetches SimpleFOC as
-`tools/test_creator5_simplefoc.sh --fetch-only` does (`firmware/builds/simplefoc`,
-`SIMPLEFOC_SRC=` picks another) and runs Klipper's `make` with `KILN_MOTOR_DIR` (this folder)
+**How the build is put together.** `build_mcu.sh --stage-b` fetches SimpleFOC with
+`tools/fetch_simplefoc.sh` (`firmware/builds/simplefoc`, `SIMPLEFOC_SRC=` picks another) and runs Klipper's `make` with `KILN_MOTOR_DIR` (this folder)
 and `SIMPLEFOC_DIR`. Patch 0012's `src/stm32/Makefile` then:
 
 - compiles `stepglue.c` and `stepglue_klipper.c` as Klipper compiles its own C (its flags, LTO,
@@ -420,9 +428,9 @@ after them (`tools/test_creator5_motor.py KLIPPY DICT`).
 | Interface item | On the GD32H7 |
 |---|---|
 | `stepglue_board` | 3 channels, 600 MHz clock (Klipper's DWT clock), 20 kHz, PWM delay 1 period, 24 V (not measured), run current at most 2.0/2.0/1.5 A, trip 2.5/2.5/2.0 A, highest winding voltage 21.6 V (below) |
-| channel → power stage | 0: TIMER3, PB6-PB9 (AF2); 1: TIMER7, PC6-PC9 (AF3); 2: TIMER1, PA0-PA3 (AF1). Timer channels 0 and 1 the inputs of phase A's bridge, 2 and 3 phase B's: **assumed**, `MOTOR_PROBE` checks it |
+| channel → power stage | 0: TIMER3, PB6-PB9 (AF2); 1: TIMER7, PC6-PC9 (AF3); 2: TIMER1, PA0-PA3 (AF1). Timer channels 0 and 1 the inputs of phase A's bridge, 2 and 3 phase B's: `MOTOR_PROBE` confirmed it on X, Y and Z (2026-12-09) |
 | `stepglue_hw_pwm_setup()` | The first call starts the whole power stage: the three PWM timers out of reset, edge aligned, 15,000 ticks (20 kHz), channels 0 and 2 in PWM mode 0, 1 and 3 in PWM mode 1, compare values preloaded, outputs disabled; TIMER4 (the sample timer); ADC0/ADC1 and their DMA; the interrupt. The four timers are started together, each PWM timer's counter set so its period ends 150 ticks after its channel's sample. The pins stay plain outputs, low |
-| `stepglue_hw_pwm_on()` | Zero volts: each winding a 2 µs forward and a 2 µs reverse window (written through, not preloaded), the four outputs enabled, then the four pins switched to the timer in one write of the port's mode register. Not before the channel's current zero is measured; a `motor_probe` of the channel ends first |
+| `stepglue_hw_pwm_on()` | Zero volts: each winding a 2.5 µs forward and a 2.5 µs reverse window (written through, not preloaded), the four outputs enabled, then the four pins switched to the timer in one write of the port's mode register. Not before the channel's current zero is measured; a `motor_probe` of the channel ends first |
 | `stepglue_hw_pwm_write()` | Each phase's voltage as a forward and a reverse window (below), preloaded (taken at the next period); ignored unless the channel is on |
 | `stepglue_hw_pwm_off()` | Output level low, then the four pins plain outputs in one write. GPIO registers only, any context; also from the shutdown handler. Stage A's `creator5_stage_off()` (boot, every shutdown, faults) still holds the timers in reset |
 | `stepglue_hw_sense()` | The channel's two currents in A from this period's samples, `(raw - zero) × 1.1 A / 4096`, each taken in its winding's forward window; a fault (nonzero) when a sample is within 64 counts of a rail, a DMA result is missing or out of step, the channel's zero is outside 8192 ± 1638, or the channel is asked to be on before its zero is measured |
@@ -501,9 +509,9 @@ ADC0/1 run 14 bit at HCLK / 6 (50 MHz), offset-only calibration (stock's `CALMOD
 code 0, all as stock. Stock also samples PA4/PA5 on ADC1's inserted sequence (TIMER4 CH1,
 32.5 %); what those are (bus voltage? a temperature?) is not known, so they aren't sampled. Stock
 runs TIMER2 like TIMER4, 120 ticks earlier; no ADC trigger uses it, so it isn't started.
-The DMA buffers are in cached RAM: each is one 32-byte cache line, invalidated before it is read,
-and marked "not written" (and cleaned) after, so a missing transfer shows as a fault instead of
-last period's value. With the X sample last, the Y and Z samples are 10 and 20 µs old when the
+The DMA buffers are in a 64-byte memory region that isn't cached, set up at start before the data
+cache is on (MCU patch 0014): no cache maintenance in the interrupt. Each result is marked "not
+written" after it is read, so a missing transfer shows as a fault instead of last period's value. With the X sample last, the Y and Z samples are 10 and 20 µs old when the
 control step runs. The duties it writes are taken when each timer's period ends; the earliest,
 Z's, is 30 µs after the interrupt.
 
@@ -517,7 +525,8 @@ checked by anything before the bench: a wrong scale reads the current wrong in p
 with it the trip level).
 
 **What is assumed, and how `MOTOR_PROBE` checks it without a scope.** Which timer channels form
-a bridge, which sense pin reads it, the amplifier's sign and the scale are assumptions. The
+a bridge, which sense pin reads it, the amplifier's sign and the scale were assumptions; on X, Y
+and Z of the tested printer all of them held (2026-12-09). The
 firmware's `motor_probe channel input window settle periods` puts one drive window at the end of
 the period on one input of a stopped channel (the other three high: that winding drives forward
 or backward, the other brakes), waits `settle` periods and sums both sense readings (raw minus
@@ -550,17 +559,20 @@ instruction anew and took 180 µs of the 50 µs period (the GD32H7's flash at 60
 instruction cache cold). So the control path runs from RAM: the functions marked `STEPGLUE_RAM`
 (the glue's control step, step path and switching, the board's interrupt, sense and PWM writes)
 go to Klipper's `.ramfunc` section, and the link script (patch 0012) puts SimpleFOC, the glue's
-C++ objects and libm there too, about 16 KiB copied at boot. A control step is then about 3.5 µs
+C++ objects and libm there too. Since MCU patch 0021 (2026-12-12) this code and Klipper's
+step path run from ITCM, about 27 KiB copied at boot ([foc-tuning-guide.md](foc-tuning-guide.md)
+section 5). A control step is then about 3.5 µs
 for one motor.
 
-**Diagnostics.** None are kept in the firmware. The records, the stall capture and the fault
+**Diagnostics.** None of stage B's are kept in the firmware (stage C has its own,
+[stagec.md](stagec.md) section 2). The records, the stall capture and the fault
 record used to find the stage B hangs were removed once those were fixed
 ([mainboard-firmware.md](mainboard-firmware.md), stage B status, 2026-12-09 and 12-10).
 
 **The host module** `creator5_motor.py`, one `[creator5_motor stepper_x]` section per motor:
 the channel from the stepper's `motor<N>_*` pins (step, dir and enable of one channel, enable
 not inverted), `run_current`, `hold_current` (above 0, at most run), `hold_delay`, `mode`
-(`open_loop` or `off`; the angle loop is refused until stage C), the motor constants and
+(`open_loop`, `hybrid` for stage C or `off`), the motor constants and
 `bus_voltage` as `creator5_mclib`'s, `lead`. At identify it asks the stepper for steps on both
 edges (as Klipper's TMC drivers do) and refuses a stepper that doesn't get them
 (`step_pulse_duration` set above 100 ns); after `config_stepper` it sends `config_motor`,
@@ -569,9 +581,8 @@ edges (as Klipper's TMC drivers do) and refuses a stepper that doesn't get them
 speed cap ([klipper.md](klipper.md#speed-cap-until-closed-loop)) at config time and for
 `MOTOR_SET_CURRENT`, reads `motor_status` once a second (logging current cut by the bus voltage,
 at most once a minute) and reports it in its status and with `MOTOR_STATUS STEPPER=...`, and
-runs `MOTOR_PROBE` (above). The
-draft `creator5.cfg` still runs on the stock firmware with `creator5_mclib`; a config for Kiln's
-firmware comes with the bench tests.
+runs `MOTOR_PROBE` (above).
+`creator5.cfg` is written for this firmware; Flashforge's main board firmware doesn't take it.
 
 ## 12. Ripple on the printer
 
@@ -596,13 +607,13 @@ Flashforge's firmware.
 
 4× (mostly the motor's detent) is stock's; 2× is at or below stock's from 80 mm/s up; 1× and 3×
 are 2 to 7 times stock's below 140 mm/s, and make the difference (60 mm/s: 35 % over stock in
-all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset or gain mismatch
-makes (section 4, sense offset learning). Motor A alone is rougher than B at most speeds (2×:
+all; 140 and 160 mm/s: under it). A 1× ripple is what a phase current offset
+makes (section 4, sense offset learning); a gain mismatch between the phases makes 2×. Motor A alone is rougher than B at most speeds (2×:
 1047 against 404 at 40 mm/s, 1423 against 470 at 140): the correction is per motor. x-140 run
 twice: within 3 %.
 
 **The correction.** On the open loop's commanded electrical angle θ the firmware adds
-Σ c_k cos(kθ) + s_k sin(kθ), k = 1 to 4 (`ripple_1` to `ripple_4`, mrad electrical, within 300;
+Σ c_k cos(kθ) + s_k sin(kθ), k = 1 to 8 (`ripple_1` to `ripple_8`, mrad electrical, within 300;
 `MOTOR_RIPPLE` sets them live). Each term is found from the vibration's magnitude alone: the
 band level at the terms in use, and with that term moved by +a, -a and +ja (a = 20 mrad), fits
 |H + cG|² and gives the c that cancels it (stepglue_sim's test R checks the solve on the
@@ -638,30 +649,32 @@ can differ by direction (`mm/s: cos, sin / cos, sin`, forward / reverse, forward
 position counting up): the firmware takes the commanded speed's sign, blends the two linearly
 below 6 Hz electrical (their mean at rest, so a reversal has no step), and the host maps forward
 and reverse onto the firmware's directions through the dir pin's inversion.
-`MOTOR_RIPPLE STEPPER= HARMONIC=k SCHEDULE='50: c, s; 100: c, s'` sets one live; `HARMONIC=k
+`MOTOR_RIPPLE STEPPER= HARMONIC=k SCHEDULE='50: c, s | 100: c, s'` sets one live; `HARMONIC=k
 COS= SIN=` goes back to a constant.
 
 **MOTOR_RIPPLE_CALIBRATE** (`klipper/creator5/extras/creator5_ripple_calibrate.py`) does the
 whole of it on the printer, for stepper_x and stepper_y (or `STEPPER=`): X, Y and Z homed, no
-tool on the carriage, the bed lowered to Z 100 (`Z=`, never raised), open loop. At each speed
-(`SPEEDS=`, motor mm/s, default 15, 30, 60, 100, 150, 200) one motor alone runs its diagonal.
+tool on the carriage, the bed lowered to Z 100 (`Z=`, never raised), open loop or hybrid. At each speed
+(`SPEEDS=`, motor mm/s, default 15, 30, 60, 100, 150, 200; hybrid motors, as shipped, 15, 30, 60,
+90, below the speed their loop closes at) one motor alone runs its diagonal.
 The measurement is coherent: the motor's electrical angle at each accelerometer sample comes
 from the toolhead's move history (motion_report's trapq), and each harmonic's phasor is taken
 over whole turns of the cruise (a Hann window over them: plain whole turns, missing by up to a
 sample at the ends, leak 0.1 % of each harmonic into the others), three passes each way,
 averaged per direction; the noise is read at k ± 0.5. Three captures (as is, +a cos, +a sin
-for every harmonic at once, a = 20 mrad) give each harmonic's response, and a least-squares
-step over both directions and the three axes; a fourth capture keeps it only if the harmonic
-fell by 20 % or more (as OpenCreator keep a change). A harmonic too weak to measure (under
-3 times the noise) or above 40 % of the sample rate takes the slower speed's terms. `PASSES=`
-rounds (default 2). The terms stay in use and SAVE_CONFIG writes `ripple_1` to `ripple_4`,
-each by speed. **MOTOR_RIPPLE_MEASURE** reports the same phasors as displacement (nm, a / (2π
+for every harmonic at once, a = 10 mrad, up to 40 below 60 mm/s) give each harmonic's response,
+and a least-squares step per direction over the three axes; a fourth capture keeps it only if the harmonic
+fell by 20 % or more (as OpenCreator keep a change). A harmonic under
+3 times the noise keeps the terms it has; one above 40 % of the sample rate takes the slower
+speed's. `PASSES=` rounds (default 3). The terms stay in use and SAVE_CONFIG writes `ripple_1` to `ripple_8`,
+each by speed, and `sense_offset`. **MOTOR_RIPPLE_MEASURE** reports the same phasors as displacement (nm, a / (2π
 k fe)²) per harmonic, direction and speed, summed as OpenCreator do (h2 to h8, both directions,
 all speeds). `STEPPER=stepper_z` calibrates Z on its own (not mixed with X/Y): the head parks at
 X 5 Y 5 (or `X=`/`Y=`) after the bed goes to `Z=`, the bed then runs up to 20 mm down and back
 from there (never above `Z=`, within the Z range), at 2, 3, 5, 7, 10 and 15 mm/s by default
 (checked against `max_z_velocity`); `SWEEP=1` is X/Y only. Since the 750-tick minimum window
-(section 11) Z without terms is at stock's vibration, so Z needs no terms for now.
+(section 11) Z without terms is at stock's vibration; `creator5.cfg` ships terms for Z all the same, found
+with an accelerometer on the bed ([ripple-calibration.md](ripple-calibration.md)).
 Test: `tools/test_creator5_ripple_calibrate.py`.
 
 **R4 (2026-12-11), MOTOR_RIPPLE_CALIBRATE from no terms, defaults (about 25 min):**

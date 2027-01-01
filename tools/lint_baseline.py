@@ -43,7 +43,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(REPO, "tools", "lint-baseline.json")
 SHEBANG_RE = re.compile(rb"^#!\s*(/bin/sh|/bin/bash|/usr/bin/env bash)\b")
-NO_WS_CHECK = (".patch", ".diff", ".png", ".jpg", ".gz", ".bin", ".hex",
+NO_WS_CHECK = (".patch", ".diff", ".png", ".jpg", ".ppm", ".gz", ".bin", ".hex",
                ".mid", ".raw", ".ico", ".woff2", ".ttf", ".dict")
 NO_WS_PATHS = ("recovery-ui/i18n/", "buildroot/package/kiln-rust-bin/files/")
 # tools/test_*/: frozen copies of old files (printer.sh.ca24253, ...) that

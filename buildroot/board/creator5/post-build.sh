@@ -22,16 +22,21 @@
 #   through the GD32's ROM boot loader; the one tool that drives BOOT0
 #   high, under the main board's lock. Its shared part, mainboard_isp.py,
 #   comes with the flashforge-x2600 package (/usr/lib/ad5x).
+# - Kiln OS updates (os-update): the installer the root agent's device mode
+#   runs for Moonraker's Update button; it stages the .swu for the recovery
+#   OS with ad5x-update (docs/creator5/recovery-os.md, "Updates").
 # - The small boards' waker (kiln-boards-wake/, docs/creator5/klipper.md):
 #   S60kiln-boards-wake starts the heater, toolhead and level boards from
 #   Flashforge's boot stage before S61klipper, when Klipper is on.
 # - The small boards' flasher (boards-flash/, docs/creator5/
 #   board-firmware.md section 5): kiln-boards-flash, by hand only, with
-#   ad5x-flash-iap (the flashforge-x2600 package's). Its firmware bundle,
-#   /usr/share/kiln/mcu/creator5, once klipper/mcu-dicts/FLASHED_CREATOR5
-#   names a build in klipper/mcu-firmware/creator5/ (none yet: the boards'
-#   firmware isn't flashed on a printer so far); checked against its
-#   SHA256SUMS here.
+#   ad5x-flash-iap (the flashforge-x2600 package's).
+# - The boards' firmware and its automatic update (boards-update/,
+#   docs/creator5/board-firmware.md, "The automatic update"): the build that
+#   klipper/mcu-dicts/FLASHED_CREATOR5 names, from
+#   klipper/mcu-firmware/creator5/, checked against its SHA256SUMS here, in
+#   /usr/share/kiln/mcu/creator5; creator5-mcu, which S60kiln-boards-wake runs
+#   before it wakes the boards; and its screens, turned for the panel.
 # - The Creator 5's Klipper config (klipper/creator5/, a draft) is
 #   klipper.mk's per-device step (KLIPPER_INSTALL_DEVICE_CONFIG,
 #   docs/devices.md "Klipper config"), not here: its .cfg files read-only
@@ -41,7 +46,7 @@
 #   first-boot files in /usr/share/kiln/defaults/creator5; extras/*.py in
 #   klippy/extras. S05ad5x-data copies the first-boot files on every
 #   printer (with the image's moonraker.conf); S05kiln-data adds stock's
-#   calibration. Kiln's Klipper stays off all the same (no klipper.enable).
+#   calibration. Klipper stays off until creator5-mcu creates klipper.enable.
 # The Creator 5 build's alone: the AD5X build never runs this script.
 set -e
 install -D -m 0644 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/device.toml" \
@@ -52,6 +57,16 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-model/S05kiln-mo
 	"$1/etc/init.d/S05kiln-model"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/probe-features/probe-features" \
 	"$1/usr/lib/kiln/device/probe-features"
+for f in boot-recovery return-stock; do
+	install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boot-recovery" \
+		"$1/usr/lib/kiln/device/$f"
+done
+# A second copy of the saved stock system on usershare, as on the AD5X: Return
+# to Flashforge firmware finds it when /data was wiped
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/bin/ad5x-stock-copy" \
+	"$1/usr/bin/ad5x-stock-copy"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/package/ad5x-system/init.d/S99ad5x-stock-copy" \
+	"$1/etc/init.d/S99ad5x-stock-copy"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/data-setup/S05kiln-data" \
 	"$1/etc/init.d/S05kiln-data"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/mainboard-reset/kiln-mainboard-reset" \
@@ -66,6 +81,12 @@ install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/kiln-boards-wake/S60k
 	"$1/etc/init.d/S60kiln-boards-wake"
 install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boards-flash/kiln-boards-flash" \
 	"$1/usr/bin/kiln-boards-flash"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/os-update" \
+	"$1/usr/lib/kiln/device/os-update"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/board/creator5/boards-update/creator5-mcu" \
+	"$1/usr/bin/creator5-mcu"
+install -D -m 0755 "$BR2_EXTERNAL_AD5X_PATH/../tools/mcu_version.py" \
+	"$1/usr/bin/kiln-mcu-version"
 KL="$BR2_EXTERNAL_AD5X_PATH/../klipper"
 rm -rf "$1/usr/share/kiln/mcu/creator5"
 if [ -f "$KL/mcu-dicts/FLASHED_CREATOR5" ]; then
@@ -74,6 +95,13 @@ if [ -f "$KL/mcu-dicts/FLASHED_CREATOR5" ]; then
 	(cd "$fw" && sha256sum -c --quiet SHA256SUMS)
 	install -d -m 0755 "$1/usr/share/kiln/mcu/creator5"
 	install -m 0644 "$fw/heaterboard.hex" "$fw/eboard.hex" \
-		"$fw/levelboard.hex" "$fw/SHA256SUMS" "$1/usr/share/kiln/mcu/creator5/"
+		"$fw/levelboard.hex" "$fw/mainboard-stageb.bin" "$fw/SHA256SUMS" \
+		"$fw/MAINBOARD_VERSION" "$1/usr/share/kiln/mcu/creator5/"
 	echo "$v" > "$1/usr/share/kiln/mcu/creator5/VERSION"
+	# The AD5X's board update screens, turned as the logo is. With the build
+	# machine's Python, as ad5x-system.mk does: Buildroot's own (first on
+	# PATH in this script) has no Pillow
+	PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vF "${HOST_DIR:-/nowhere}/" | tr '\n' ':') \
+		python3 "$BR2_EXTERNAL_AD5X_PATH/../tools/make_install_screens.py" --boards-turned \
+		"$1/usr/share/ad5x/screens" > /dev/null
 fi

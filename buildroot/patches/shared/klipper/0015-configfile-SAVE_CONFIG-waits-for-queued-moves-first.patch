@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Mon, 21 Dec 2026 12:00:00 +0000
+Subject: [PATCH] configfile: SAVE_CONFIG waits for queued moves first
+
+SAVE_CONFIG reads, checks and writes printer.cfg in the G-code handler,
+and the reactor runs nothing else meanwhile: 0.74 s on a Creator 5 Pro
+(X2600 host, eMMC). Klipper keeps only about 0.25 s of steps queued
+ahead, so a move still running then gets its next steps after their
+time, and the MCU shuts down with "Timer too close" just before the
+restart; the restart then stops at "Can not update MCU 'mcu' config as
+it is shutdown" until a FIRMWARE_RESTART. Seen 2026-12-21 with
+BED_MESH_CALIBRATE followed at once by SAVE_CONFIG: the Z lift after the
+last probe was still running.
+
+Wait for the queued moves first, as M400 does. Nothing moving, the same
+stall is harmless (heater updates allow seconds).
+---
+ klippy/configfile.py | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/klippy/configfile.py b/klippy/configfile.py
+--- a/klippy/configfile.py
++++ b/klippy/configfile.py
+@@ -351,6 +351,15 @@
+     def cmd_SAVE_CONFIG(self, gcmd):
+         if not self.fileconfig.sections():
+             return
++        # Kiln OS: let queued moves finish first (as M400). Reading,
++        # checking and writing the config below blocks the reactor, about
++        # 0.7 s on the X2600, longer than the steps queued ahead; a move
++        # still running (the lift after BED_MESH_CALIBRATE or a probe)
++        # then gets its next steps late and the MCU shuts down ("Timer too
++        # close") before the restart
++        toolhead = self.printer.lookup_object('toolhead', None)
++        if toolhead is not None:
++            toolhead.wait_moves()
+         # Create string containing autosave data
+         cfgrdr = ConfigFileReader()
+         autosave_data = cfgrdr.build_config_string(self.fileconfig)
+-- 
+2.56.0

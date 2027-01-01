@@ -1,0 +1,204 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 18:10:26 +0000
+Subject: [PATCH 16/17] usb: ehci: re-probe the controller when the async
+ schedule wedges
+
+On the Allwinner A133 (FLSun Speeder Pad) the EHCI now and then stops
+walking the async schedule: CMD_IAAD stays set, STS_IAA never comes and
+no transfer completes, while FRINDEX keeps counting. The IAA watchdog
+ends each IAA cycle, but nothing gets the schedule going again, so USB
+Ethernet, the camera and the printer MCU all stop.
+
+Count IAA watchdogs in a row that find IAAD still set; after five,
+re-probe the controller from a work item. Re-probing the EHCI alone is
+not enough there: its HCRESET never completes while the companion OHCI
+keeps the shared block (PHY clock, resets) up. So release the companion
+too (DT "companion" phandle, added for the Speeder Pad), wait 20 ms and
+attach the EHCI first, then the OHCI. The devices enumerate again at
+high speed.
+
+ehci_hcd.recover_wedge=0 turns it off. ehci_hcd.wedge_inject=1 (sysfs,
+writable) simulates the fault for testing.
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         |  2 +
+ drivers/usb/host/ehci-hcd.c                   | 74 +++++++++++++++++++
+ drivers/usb/host/ehci-q.c                     |  2 +-
+ drivers/usb/host/ehci-timer.c                 | 17 +++++
+ drivers/usb/host/ehci.h                       |  2 +
+ 5 files changed, 96 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index 8718e672b..e6c7d2a0a 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -170,6 +170,8 @@ &ohci0 {
+ };
+ 
+ &ehci1 {
++	/* lets the EHCI wedge recovery reset the whole USB1 block */
++	companion = <&ohci1>;
+ 	status = "okay";
+ };
+ 
+diff --git a/drivers/usb/host/ehci-hcd.c b/drivers/usb/host/ehci-hcd.c
+index 3c46bb18c..b8deb4f49 100644
+--- a/drivers/usb/host/ehci-hcd.c
++++ b/drivers/usb/host/ehci-hcd.c
+@@ -23,6 +23,7 @@
+ #include <linux/usb.h>
+ #include <linux/usb/hcd.h>
+ #include <linux/usb/otg.h>
++#include <linux/usb/of.h>
+ #include <linux/moduleparam.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/debugfs.h>
+@@ -89,6 +90,25 @@ MODULE_PARM_DESC (park, "park setting; 1-3 back-to-back async packets");
+ /* for flakey hardware, ignore overcurrent indicators */
+ static bool ignore_oc;
+ module_param (ignore_oc, bool, S_IRUGO);
++
++/*
++ * Some controllers (seen on the Allwinner A133) stop walking the async
++ * schedule now and then: CMD_IAAD stays set, STS_IAA never comes and no
++ * transfer completes, while FRINDEX keeps counting. Nothing inside the
++ * driver gets it going again, so after EHCI_IAA_STUCK_LIMIT IAA watchdogs
++ * in a row that find IAAD still set, re-probe the controller: its glue
++ * driver resets the hardware and the devices enumerate again.
++ */
++static bool recover_wedge = true;
++module_param(recover_wedge, bool, 0644);
++MODULE_PARM_DESC(recover_wedge, "re-probe the controller when the async schedule wedges");
++
++/* test hook: pretend the controller loses IAA until a recovery starts */
++static bool wedge_inject;
++module_param(wedge_inject, bool, 0644);
++MODULE_PARM_DESC(wedge_inject, "test: simulate a wedged async schedule");
++
++#define EHCI_IAA_STUCK_LIMIT	5
+ MODULE_PARM_DESC (ignore_oc, "ignore bogus hardware overcurrent indications");
+ 
+ #define	INTR_MASK (STS_IAA | STS_FATAL | STS_PCD | STS_ERR | STS_INT)
+@@ -303,6 +323,59 @@ static void start_unlink_intr(struct ehci_hcd *ehci, struct ehci_qh *qh);
+ static void end_unlink_intr(struct ehci_hcd *ehci, struct ehci_qh *qh);
+ static int ehci_port_power(struct ehci_hcd *ehci, int portnum, bool enable);
+ 
++struct ehci_reprobe_work {
++	struct work_struct	work;
++	struct device		*dev;
++};
++
++static void ehci_reprobe_fn(struct work_struct *work)
++{
++	struct ehci_reprobe_work *rw =
++		container_of(work, struct ehci_reprobe_work, work);
++	int ret;
++
++	struct device *companion = usb_of_get_companion_dev(rw->dev);
++	int cret = -ENODEV;
++
++	/*
++	 * Resetting the EHCI alone does not clear the wedge when it shares
++	 * its block (PHY, clocks, resets) with a companion OHCI, as on
++	 * Allwinner SoCs: HCRESET never completes. Take both off, so every
++	 * reset line and clock of the block drops, then bring the EHCI back
++	 * first so it owns the ports again.
++	 */
++	device_release_driver(rw->dev);
++	if (companion)
++		device_release_driver(companion);
++	msleep(20);
++	ret = device_attach(rw->dev);
++	if (companion) {
++		cret = device_attach(companion);
++		put_device(companion);
++	}
++	dev_warn(rw->dev, "EHCI re-probed after a wedged async schedule (%d, companion %d)\n",
++		 ret, cret);
++	put_device(rw->dev);
++	kfree(rw);
++}
++
++/* Called with ehci->lock held, from the IAA watchdog */
++static void ehci_recover_wedge(struct ehci_hcd *ehci)
++{
++	struct ehci_reprobe_work *rw;
++
++	if (ehci->wedge_recovering)
++		return;
++	rw = kzalloc(sizeof(*rw), GFP_ATOMIC);
++	if (!rw)
++		return;
++	ehci->wedge_recovering = 1;
++	wedge_inject = false;
++	rw->dev = get_device(ehci_to_hcd(ehci)->self.controller);
++	INIT_WORK(&rw->work, ehci_reprobe_fn);
++	queue_work(system_long_wq, &rw->work);
++}
++
+ #include "ehci-timer.c"
+ #include "ehci-hub.c"
+ #include "ehci-mem.c"
+@@ -786,6 +859,7 @@ static irqreturn_t ehci_irq (struct usb_hcd *hcd)
+ 			ehci_dbg(ehci, "IAA with IAAD still set?\n");
+ 		if (ehci->iaa_in_progress)
+ 			INCR(ehci->stats.iaa);
++		ehci->iaa_stuck = 0;
+ 		end_iaa_cycle(ehci);
+ 	}
+ 
+diff --git a/drivers/usb/host/ehci-q.c b/drivers/usb/host/ehci-q.c
+index ba37a9fca..ee2fa90c2 100644
+--- a/drivers/usb/host/ehci-q.c
++++ b/drivers/usb/host/ehci-q.c
+@@ -1283,7 +1283,7 @@ static void start_iaa_cycle(struct ehci_hcd *ehci)
+ 		/* Make sure the unlinks are all visible to the hardware */
+ 		wmb();
+ 
+-		ehci_writel(ehci, ehci->command | CMD_IAAD,
++		ehci_writel(ehci, ehci->command | (wedge_inject ? 0 : CMD_IAAD),
+ 				&ehci->regs->command);
+ 		ehci_readl(ehci, &ehci->regs->command);
+ 		ehci->iaa_in_progress = true;
+diff --git a/drivers/usb/host/ehci-timer.c b/drivers/usb/host/ehci-timer.c
+index a79c8ac0a..766392aad 100644
+--- a/drivers/usb/host/ehci-timer.c
++++ b/drivers/usb/host/ehci-timer.c
+@@ -351,6 +351,23 @@ static void ehci_iaa_watchdog(struct ehci_hcd *ehci)
+ 		ehci_writel(ehci, STS_IAA, &ehci->regs->status);
+ 	}
+ 
++	/* The async schedule has stopped: see recover_wedge */
++	if (wedge_inject || ((cmd & CMD_IAAD) && !(status & STS_IAA))) {
++		ehci->iaa_stuck++;
++		ehci_warn(ehci, "IAA lost %u time(s) in a row: cmd %08x sts %08x async %08x frindex %04x%s\n",
++			  ehci->iaa_stuck, cmd, status,
++			  ehci_readl(ehci, &ehci->regs->async_next),
++			  ehci_readl(ehci, &ehci->regs->frame_index) & 0x3fff,
++			  wedge_inject ? " (injected)" : "");
++		if (ehci->iaa_stuck >= EHCI_IAA_STUCK_LIMIT && recover_wedge &&
++		    !ehci->wedge_recovering) {
++			ehci_err(ehci, "async schedule wedged, re-probing the controller\n");
++			ehci_recover_wedge(ehci);
++		}
++	} else {
++		ehci->iaa_stuck = 0;
++	}
++
+ 	ehci_dbg(ehci, "IAA watchdog: status %x cmd %x\n", status, cmd);
+ 	end_iaa_cycle(ehci);
+ }
+diff --git a/drivers/usb/host/ehci.h b/drivers/usb/host/ehci.h
+index d7a3c8d13..feebce65e 100644
+--- a/drivers/usb/host/ehci.h
++++ b/drivers/usb/host/ehci.h
+@@ -222,6 +222,8 @@ struct ehci_hcd {			/* one per controller */
+ 	unsigned		spurious_oc:1;
+ 	unsigned		is_aspeed:1;
+ 	unsigned		zx_wakeup_clear_needed:1;
++	unsigned		wedge_recovering:1;	/* re-probe queued */
++	unsigned		iaa_stuck;	/* IAA watchdogs in a row with IAAD stuck */
+ 
+ 	/* required for usb32 quirk */
+ 	#define OHCI_CTRL_HCFS          (3 << 6)

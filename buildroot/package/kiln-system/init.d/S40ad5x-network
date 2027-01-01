@@ -70,6 +70,10 @@ INIT=${AD5X_NET_INIT:-/etc/init.d}
 NM_WAIT=${AD5X_NET_NM_WAIT:-30}
 NET_WAIT=${AD5X_NET_WAIT:-120}
 OLD_WAIT=${AD5X_NET_OLD_WAIT:-60}
+# A USB Ethernet adapter with no link this long after this start is reset,
+# on a printer whose image has this file (the FLSUN T1; usb_eth_check)
+USB_ETH_RESET=${AD5X_NET_USB_ETH_RESET:-/usr/lib/kiln/device/usb-eth-reset}
+USB_ETH_WAIT=${AD5X_NET_USB_ETH_WAIT:-20}
 
 log() {
 	echo "ad5x-network: $*"
@@ -281,6 +285,37 @@ revert() {
 	fi
 }
 
+# usb_eth_check: eth0 is a USB adapter and has no link USB_ETH_WAIT s
+# after this start: one USB reset (USBDEVFS_RESET, as if it were pulled
+# out and plugged in again). A reboot leaves the USB power on, and an
+# ASIX AX88179B on the FLSUN T1 once came up from one with no link until
+# the printer's power was cut. An adapter with no cable in is reset too,
+# once; NetworkManager takes the new eth0 by itself.
+usb_eth_check() {
+	sleep "$USB_ETH_WAIT"
+	[ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ] && return
+	dev=$(readlink -f /sys/class/net/eth0/device/.. 2>/dev/null)
+	case "$dev" in */usb*) ;; *) return ;; esac
+	[ -r "$dev/busnum" ] && [ -r "$dev/devnum" ] || return
+	node=$(printf /dev/bus/usb/%03d/%03d "$(cat "$dev/busnum")" "$(cat "$dev/devnum")")
+	name="$(cat "$dev/manufacturer" 2>/dev/null) $(cat "$dev/product" 2>/dev/null)"
+	name=${name# }; name=${name% }
+	if ! python3 -I -c 'import fcntl, os, sys; fcntl.ioctl(os.open(sys.argv[1], os.O_WRONLY), 0x5514, 0)' "$node" 2>/dev/null; then
+		log "Ethernet (eth0, USB adapter${name:+ $name}): no link after $USB_ETH_WAIT s; the adapter reset failed"
+		return
+	fi
+	log "Ethernet (eth0, USB adapter${name:+ $name}): no link after $USB_ETH_WAIT s: adapter reset"
+	i=0
+	while [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" != 1 ] && [ $i -lt 15 ]; do
+		sleep 1; i=$((i + 1))
+	done
+	if [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = 1 ]; then
+		log "Ethernet (eth0): link up $i s after the reset"
+	else
+		log "Ethernet (eth0): still no link after the reset (no cable in?)"
+	fi
+}
+
 check() {
 	i=0
 	while ! nm_running; do
@@ -329,6 +364,7 @@ start)
 	log "NetworkManager: $(ls $CONN | grep -c '\.nmconnection$') connection(s) made"
 	watch_start
 	(check) </dev/null >/dev/null 2>&1 &
+	[ ! -e $USB_ETH_RESET ] || (usb_eth_check) </dev/null >/dev/null 2>&1 &
 	;;
 stop)
 	[ "$(mode)" = nm ] || exit 0

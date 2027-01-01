@@ -149,8 +149,8 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
   = `Калибровка прогрева стола (необязательно)`
 - `Bed soak`
   = `Прогрев стола`
-- `Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. Skip it if you don't need it.`
-  = `Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 15 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.`
+- `Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don't need it.`
+  = `Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 30 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.`
 - `Check that every part of the printer answers`
   = `Проверка, что все узлы принтера отвечают`
 - `Check the nozzle is over the trash bin`
@@ -171,12 +171,12 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
   = `Быстрая и надёжная смена филамента`
 - `First-layer test print with live adjustment`
   = `Тестовая печать первого слоя с подстройкой на ходу`
-- `Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.`
-  = `Нагревает стол до 60 °C и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся тёплым для следующего теста смещения по Z.`
+- `Heats the bed to 60 °C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.`
+  = `Нагревает стол до 60 °C, даёт ему прогреться (до 25 минут с холодного) и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся горячим для следующего теста смещения по Z.`
 - `IFS tuning`
   = `Настройка IFS`
 - `Input shaping against ringing`
-  = `Компенсация вибраций против звона`
+  = `Компенсация вибраций против ряби и звона`
 - `Klipper did not come back with {} within a minute.`
   = `Klipper не запустился с {} в течение минуты.`
 - `Load cell estimate`
@@ -242,7 +242,7 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 - `The nozzle fitted to the printer`
   = `Сопло, установленное на принтере`
 - `The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.`
-  = `Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.`
+  = `Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.`
 - `The results of the tuning so far. Check them, then Save.`
   = `Результаты настройки на данный момент. Проверьте их, затем сохраните.`
 - `The results so far, before Save`
@@ -449,7 +449,7 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 - `, not fully settled`
   = `, не до конца стабилизировался`
 - `After a cold start the bed keeps moving for minutes after it reaches its temperature. The print start waits this long before it checks Z; the purge counts toward it.`
-  = `После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; продувка входит в это время.`
+  = `После холодного старта стол ещё несколько минут смещается после достижения температуры. Перед проверкой Z старт печати ждёт столько времени; прочистка входит в это время.`
 - `Bed Heat Soak`
   = `Прогрев стола`
 - `Bed heat soak before the Z check`
@@ -550,7 +550,7 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 - `Updating {}...`
   = `Обновление {}...`
 - `When there is a new version, Klipper restarts to load it.`
-  = `Когда выходит новая версия, Klipper перезапускается, чтобы загрузить её.`
+  = `Если доступна новая версия, Klipper перезапустится, чтобы загрузить её.`
 - `Working on {}...`
   = `Обработка {}...`
 
@@ -586,11 +586,11 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 - `Changing the nozzle size... Klipper will restart.`
   = `Смена размера сопла... Klipper перезапустится.`
 - `Nozzle changed to {}`
-  = `Сопло изменено на {}`
+  = `Размер сопла изменён на {}`
 - `Run the hotend PID tune and the first-layer Z offset test now? (The bed doesn't need retuning.)`
   = `Запустить сейчас настройку PID хотенда и тест смещения по Z на первом слое? (Стол перенастраивать не нужно.)`
 - `The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.`
-  = `Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя.`
+  = `Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя.`
 - `The nozzle size can't change during a print`
   = `Размер сопла нельзя изменить во время печати`
 - `{}, set in local.cfg`
@@ -610,7 +610,7 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 <details><summary>Settings menu entries and home screen tiles (5)</summary>
 
 - `Move the trash bin the nozzle purges into`
-  = `Переместить лоток, в который продувается сопло`
+  = `Переместить лоток, в который сопло сбрасывает филамент`
 - `Not available while printing`
   = `Недоступно во время печати`
 - `Printer add-ons: switch on or off, install, update`
@@ -625,11 +625,11 @@ the filament unit. (The 13 `Ad5x...` step names there are only used in log files
 <details><summary>Settings > System: Boot into recovery (6)</summary>
 
 - `Boot into recovery`
-  = `Загрузить систему восстановления`
+  = `Загрузиться в систему восстановления`
 - `Boot into recovery?`
-  = `Загрузить систему восстановления?`
+  = `Загрузиться в систему восстановления?`
 - `Can't boot into recovery: {}`
-  = `Не удалось загрузить систему восстановления: {}`
+  = `Не удалось загрузиться в систему восстановления: {}`
 - `Restart into the recovery OS (install an update from a USB stick or the web page on port 8080)`
   = `Перезапуск в систему восстановления (установка обновления с USB-флешки или через веб-страницу на порту 8080)`
 - `Restarting into the recovery OS...`
@@ -833,7 +833,7 @@ The row reads, for example, `X2600E, 256 МБ DDR3, SoC ID 0x18000, ядро 0.0
 The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`). The action lines (Heating, Probing the bed, ...) show one at a time above the status line while a step runs, so they should be short; the temperatures line reads, for example, `Сопло 180/240 °C  ·  Стол 58/70 °C  ·  1:05`.
 
 - `Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.`
-  = `Укажите материал в каждом слоте с филаментом: тесты нагревают сопло под него. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.`
+  = `Укажите материал в каждом слоте с филаментом: от него зависят температуры тестов. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.`
 - `Toolhead: slot {} was in it, now unloaded`
   = `Печатающая головка: в ней был слот {}, теперь выгружен`
 - `Toolhead: slot {}`
@@ -877,7 +877,7 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
 - `Preparing the test print`
   = `Подготовка тестовой печати`
 - `Purging the nozzle`
-  = `Продувка сопла`
+  = `Прочистка сопла`
 - `Printing the test patch`
   = `Печать тестового образца`
 - `Printing test patch {}`
@@ -888,6 +888,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Сохранение`
 - `Letting the bed cool`
   = `Остывание стола`
+- `Letting the bed settle`
+  = `Выдержка стола при температуре`
 - `Calibrating the bed soak`
   = `Калибровка прогрева стола`
 - `Slot {}, {}, {}/{} °C`
@@ -913,13 +915,15 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
 - `Filament in the toolhead`
   = `Филамент в печатающей головке`
 - `Remove the test print from the bed`
-  = `Уберите тестовую печать со стола`
+  = `Уберите тестовый образец со стола`
 - `The Z offset is saved. Take the test print off the bed so the next steps don't probe or print on it, then tap Done.`
-  = `Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».`
+  = `Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».`
 - `No slot cleared the toolhead. Cut the filament at the toolhead if it isn't cut, pull it out at the top by hand, then tap Retry.`
   = `Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».`
 - `Remove the test print from the bed before you retry.`
-  = `Перед повтором уберите тестовую печать со стола.`
+  = `Перед повтором уберите тестовый образец со стола.`
+- `Careful: the bed is still hot.`
+  = `Осторожно: стол ещё горячий.`
 - `Use the filament in the toolhead as it is`
   = `Использовать филамент в печатающей головке как есть`
 - `Toolhead: strand in the tube, slot unknown`
@@ -930,6 +934,8 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
   = `Слот {} · {}`
 - `A strand is still in the tube: name the slot first`
   = `В трубке остался филамент: сначала укажите его слот`
+- `The printer is not homed. To load filament, cancel the print first.`
+  = `Принтер не запаркован. Чтобы загрузить филамент, сначала отмените печать.`
 - `Which slot is in the toolhead?`
   = `Какой слот в печатающей головке?`
 - `Kiln can't tell which slot's filament is in the toolhead. Look at the tubes: tap the slot whose filament goes into the toolhead. Nothing is fed until you choose.`
@@ -939,15 +945,15 @@ The last block of `helixscreen-ru.yml` (`# Setup wizard: the filament step, ...`
 - `Run the setup wizard?`
   = `Запустить мастер настройки?`
 - `Kiln OS is installed again and kept your settings. Flashforge's firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.`
-  = `Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.`
+  = `Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла сменить филамент, изменить смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.`
 - `Boot loader update ready`
   = `Готово обновление загрузчика`
 - `A boot loader update is ready. To install it: Settings > System > Boot into recovery > Reboot / Power > Update Kiln's boot loader. Nothing is written until you start it there.`
-  = `Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.`
+  = `Готово обновление загрузчика. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Обновить загрузчик Kiln. Пока вы не запустите обновление там, ничего не записывается.`
 - `Kiln's own boot loader`
   = `Собственный загрузчик Kiln`
 - `Kiln OS has its own boot loader for this printer. To install it: Settings > System > Boot into recovery > Reboot / Power > Install Kiln's boot loader. Read the boot loader guide first; it explains the risk and the rescue stick: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md`
-  = `У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузить систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md`
+  = `У Kiln OS есть собственный загрузчик для этого принтера. Чтобы установить его: Настройки > Система > Загрузиться в систему восстановления > Питание > Установить загрузчик Kiln. Сначала прочитайте руководство по загрузчику, в нём описаны риск и флешка для восстановления: github.com/kilnos-labs/kiln-os/blob/main/docs/own-boot-loader.md`
 
 </details>
 

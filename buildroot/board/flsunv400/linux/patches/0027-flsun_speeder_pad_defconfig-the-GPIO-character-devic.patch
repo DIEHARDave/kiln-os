@@ -1,0 +1,27 @@
+From 3921f3cf08af609564b0bdbd06f9afbf885ca0f3 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Fri, 1 Jan 2027 00:14:10 +0000
+Subject: [PATCH] flsun_speeder_pad_defconfig: the GPIO character device v1 ABI
+
+Kiln's sound player (kiln-sound) asks for the buzzer line (PL11 on the
+R_PIO) with the v1 line-handle ioctl. 7.3 leaves GPIO_CDEV_V1 off by
+default, so the request failed with EINVAL and the buzzer stayed silent.
+---
+ arch/arm64/configs/flsun_speeder_pad_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/configs/flsun_speeder_pad_defconfig b/arch/arm64/configs/flsun_speeder_pad_defconfig
+index 1cdf70594..870ce8c8a 100644
+--- a/arch/arm64/configs/flsun_speeder_pad_defconfig
++++ b/arch/arm64/configs/flsun_speeder_pad_defconfig
+@@ -691,6 +691,7 @@ CONFIG_PINCTRL_SC8280XP_LPASS_LPI=m
+ CONFIG_PINCTRL_SM8550_LPASS_LPI=m
+ CONFIG_PINCTRL_SM8650_LPASS_LPI=m
+ CONFIG_PINCTRL_SOPHGO_SG2000=y
++CONFIG_GPIO_CDEV_V1=y
+ CONFIG_GPIO_ALTERA=m
+ CONFIG_GPIO_CADENCE=m
+ CONFIG_GPIO_DAVINCI=y
+-- 
+2.53.0
+

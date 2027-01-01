@@ -1,0 +1,41 @@
+From d5d8e440a40e2348cffd12bcbda2880d5b5138e6 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Thu, 24 Dec 2026 00:59:22 +0000
+Subject: [PATCH 22/26] dt-bindings: clock: sun50i-a100-r-ccu: export CLK_R_AHB
+
+The R329-type RTC binding wants the R_AHB clock ("ahb"). Move its ID
+from the driver's private header to the binding header, as the A523's
+r-ccu does.
+
+---
+ drivers/clk/sunxi-ng/ccu-sun50i-a100-r.h      | 1 -
+ include/dt-bindings/clock/sun50i-a100-r-ccu.h | 1 +
+ 2 files changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/sunxi-ng/ccu-sun50i-a100-r.h b/drivers/clk/sunxi-ng/ccu-sun50i-a100-r.h
+index 3a8f187a5..aa1c6073d 100644
+--- a/drivers/clk/sunxi-ng/ccu-sun50i-a100-r.h
++++ b/drivers/clk/sunxi-ng/ccu-sun50i-a100-r.h
+@@ -10,7 +10,6 @@
+ #include <dt-bindings/reset/sun50i-a100-r-ccu.h>
+ 
+ #define CLK_R_CPUS		0
+-#define CLK_R_AHB		1
+ 
+ /* exported except APB1 for R_PIO */
+ 
+diff --git a/include/dt-bindings/clock/sun50i-a100-r-ccu.h b/include/dt-bindings/clock/sun50i-a100-r-ccu.h
+index 07312e726..1b20aa5b3 100644
+--- a/include/dt-bindings/clock/sun50i-a100-r-ccu.h
++++ b/include/dt-bindings/clock/sun50i-a100-r-ccu.h
+@@ -6,6 +6,7 @@
+ #ifndef _DT_BINDINGS_CLK_SUN50I_A100_R_CCU_H_
+ #define _DT_BINDINGS_CLK_SUN50I_A100_R_CCU_H_
+ 
++#define CLK_R_AHB		1
+ #define CLK_R_APB1		2
+ 
+ #define CLK_R_APB1_TIMER	4
+-- 
+2.53.0
+

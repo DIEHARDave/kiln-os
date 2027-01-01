@@ -1,0 +1,161 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: listener: back off and log once while no screen answers
+
+With no screen answering (unplugged, switched off, broken), listen()
+fails at the screen, waits 3 s and starts again, logging the traceback
+and about 20 more lines each time. The process never ends, so nothing
+rotates its output: in a QEMU trial that was about 50 MB a day of
+output and 20 MB of display_connector.log.
+
+The first failure of a run is logged as before. The wait then doubles
+from 2 s to 59 s (a try at least once a minute, so a screen that comes
+up late is still found), with one line each time it grows; the lines
+every try writes again (here and python-nextion's baud rate scan) are
+left out while the run lasts. An error different from the run's first
+is logged in full again. Once the screen answers, the wait is 2 s and
+all lines are back. Failures after the screen answered (Moonraker, the
+stream) are handled as before.
+
+Upstream: not submitted (Kiln OS)
+
+diff --git src/controller/listener.py src/controller/listener.py
+index 51f8825..c85666b 100644
+--- a/src/controller/listener.py
++++ b/src/controller/listener.py
+@@ -1,16 +1,91 @@
+ """Main listen loop and reconnection to Klipper/Moonraker for DisplayController."""
+ 
+ import asyncio
++import logging
+ import traceback
+ 
+ from src.controller.common import (
+     logger,
+ )
+ 
++# Kiln OS: while no screen answers (unplugged, switched off, broken),
++# listen() fails at the screen and starts again. Upstream tries every 3 s
++# or so and logs a traceback each time: in a QEMU trial (the port failing
++# at once) about 50 MB a day of output and 20 MB of display_connector.log,
++# which nothing rotates. Here the first failure of a run is logged as
++# upstream logs it; the wait then doubles from 2 s up to 59 s (with
++# _attempt_reconnect's 1 s, a try at least once a minute, so a screen that
++# comes up late is still found), with one line each time it grows, and the
++# per-try lines (here and python-nextion's) are left out. A different
++# error is logged in full again. Once the screen answers, the wait is 2 s
++# again and all lines are back.
++SCREEN_RETRY_FIRST = 2
++SCREEN_RETRY_MAX = 59
++_NEXTION_LOGGER = logging.getLogger("nextion")
++_PER_TRY_LINES = (
++    "Starting listen task",
++    "Allowing new thread pool creation",
++    "Failed to connect to display",
++    "Listen task exiting",
++    "Attempting to reconnect to Moonraker",
++)
++
++
++class _QuietScreenRetries(logging.Filter):
++    """Drops the lines every failed screen try writes again."""
++
++    def filter(self, record):
++        return (getattr(record, "kiln_keep", False)
++                or not str(record.msg).startswith(_PER_TRY_LINES))
++
++
++_QUIET_RETRIES = _QuietScreenRetries()
++
+ 
+ class ListenerMixin:
+     """Main listen loop and reconnection to Klipper/Moonraker."""
+ 
++    # Kiln OS: failed screen tries in a row, the first one's error, and the
++    # wait before the next try (SCREEN_RETRY_*)
++    _screen_failures = 0
++    _screen_error = None
++    _screen_retry = SCREEN_RETRY_FIRST
++
++    def _screen_quiet(self, quiet):
++        """Leave out (True) or keep (False) the per-try lines."""
++        if quiet:
++            if _QUIET_RETRIES not in logger.filters:
++                logger.addFilter(_QUIET_RETRIES)
++            _NEXTION_LOGGER.setLevel(logging.ERROR)
++        else:
++            logger.removeFilter(_QUIET_RETRIES)
++            _NEXTION_LOGGER.setLevel(logging.NOTSET)
++
++    def _screen_failed(self, error):
++        """Count a failed screen try; returns (log it in full, wait in s)."""
++        self._screen_failures += 1
++        n = self._screen_failures
++        delay = min(SCREEN_RETRY_FIRST * 2 ** min(n - 1, 6), SCREEN_RETRY_MAX)
++        full = n == 1 or str(error) != self._screen_error
++        self._screen_error = str(error)
++        if n > 1 and delay != self._screen_retry:
++            logger.warning(
++                "Kiln: no answer from the screen (%d tries); next try in %d s%s",
++                n, delay + 1,
++                ", then once a minute" if delay == SCREEN_RETRY_MAX else "")
++        self._screen_retry = delay
++        self._screen_quiet(True)
++        return full, delay
++
++    def _screen_answered(self):
++        if self._screen_failures:
++            self._screen_quiet(False)
++            logger.info("Kiln: the screen answered after %d failed tries",
++                        self._screen_failures)
++        self._screen_failures = 0
++        self._screen_error = None
++        self._screen_retry = SCREEN_RETRY_FIRST
++
+     def start_listening(self):
+         # Don't start if already listening
+         if self._is_listening and self._listen_task and not self._listen_task.done():
+@@ -22,6 +97,7 @@ class ListenerMixin:
+ 
+     async def listen(self):
+         logger.info("Starting listen task")
++        screen_step = False
+         try:
+             self._is_listening = True
+ 
+@@ -33,12 +109,15 @@ class ListenerMixin:
+                 self._cleanup_task = self._loop.create_task(self._cleanup_stale_requests())
+ 
+             # Connect to display
++            screen_step = True
+             try:
+                 await self.display.connect()
+                 await self.display.check_valid_version()
+             except Exception as e:
+                 logger.error(f"Failed to connect to display: {e}")
+                 raise
++            screen_step = False
++            self._screen_answered()
+             
+             # Connect to Moonraker
+             try:
+@@ -108,10 +187,17 @@ class ListenerMixin:
+             logger.info("Listen task cancelled")
+             raise
+         except Exception as e:
+-            logger.error(f"Error in listen(): {e}")
+-            logger.error(traceback.format_exc())
++            full, delay = (self._screen_failed(e) if screen_step
++                           else (True, 2))
++            if full:
++                # the filter would drop the screen's line again: say it here
++                if screen_step and self._screen_failures > 1:
++                    logger.error(f"Failed to connect to display: {e}",
++                                 extra={"kiln_keep": True})
++                logger.error(f"Error in listen(): {e}")
++                logger.error(traceback.format_exc())
+             # Trigger reconnection after a delay
+-            await asyncio.sleep(2)
++            await asyncio.sleep(delay)
+             self._is_listening = False
+             await self._attempt_reconnect()
+         finally:

@@ -1,0 +1,109 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN T1: Wi-Fi from wifi.conf on the card's KILNLOG partition (/kiln,
+# S01kilnlog), edited on a computer before the card goes in the printer
+# (docs/flsun/wifi.md). wifi.conf is in wpa_supplicant's format: the
+# first network={ } block's ssid="..." and psk="..." (no psk: an open
+# network). The template's YOUR-WIFI-NAME means nothing to do.
+#
+# The network is saved in /data/ad5x/wpa_supplicant.conf (ad5x_network.py
+# add), from which S40ad5x-network makes NetworkManager's connection right
+# after this script, at this start and every later one (as the Neptune 4
+# Max's S39neptune-wifi). Once it is saved, wifi.conf is the template
+# again, written over its old bytes in place (not a new file, so the
+# password isn't left in a freed part of the FAT partition), with a
+# comment naming the network that was saved. The password is never printed
+# or logged. What it did: printer_data/logs/wifi-setup.log (Fluidd shows
+# it), written only at a start that had a network to save.
+umask 022
+F=/kiln/wifi.conf
+DATA=/data/ad5x
+CONF=$DATA/wpa_supplicant.conf
+LOG=$DATA/printer_data/logs/wifi-setup.log
+PY=/usr/lib/ad5x/ad5x_network.py
+
+say() {
+	echo "kiln-wifi: $*"
+	echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null
+}
+
+# value KEY: the first network block's KEY="..." (quoted values only)
+value() {
+	tr -d '\r' < "$F" | awk -v k="$1" '
+		/^[[:space:]]*network[[:space:]]*=[[:space:]]*\{/ { inb = 1; next }
+		inb && /^[[:space:]]*\}/ { exit }
+		inb {
+			line = $0
+			sub(/^[[:space:]]+/, "", line)
+			if (index(line, k "=\"") == 1) {
+				v = substr(line, length(k) + 3)
+				sub(/"[[:space:]]*$/, "", v)
+				print v
+				exit
+			}
+		}'
+}
+
+# The template over wifi.conf's own bytes (no new file, no truncation),
+# padded with newlines to at least the old length
+blank() {
+	new=/tmp/kiln-wifi.conf.new
+	{
+		printf 'ctrl_interface=/var/run/wpa_supplicant\r\nupdate_config=1\r\ncountry=US\r\n\r\n'
+		printf '# The network "%s" was saved on the printer by Kiln OS, and its\r\n' "$1"
+		printf '# password taken out of this file. To add another, put its name and\r\n'
+		printf '# password between the quotes, save, then put the card in the printer.\r\n'
+		printf 'network={\r\n\tssid="YOUR-WIFI-NAME"\r\n\tpsk="YOUR-WIFI-PASSWORD"\r\n}\r\n'
+	} > "$new" || return 1
+	old_n=$(wc -c < "$F")
+	new_n=$(wc -c < "$new")
+	if [ "$new_n" -lt "$old_n" ]; then
+		awk -v n=$((old_n - new_n)) 'BEGIN { while (n-- > 0) printf "\n" }' >> "$new"
+	fi
+	dd if="$new" of="$F" conv=notrunc 2>/dev/null
+	rc=$?
+	rm -f "$new"
+	sync
+	return $rc
+}
+
+start() {
+	# Saved networks of builds before Kiln OS 1.3 (/data/kiln): moved once
+	[ -f $CONF ] || [ ! -f /data/kiln/wpa_supplicant.conf ] ||
+		{ install -D -m 0600 /data/kiln/wpa_supplicant.conf $CONF &&
+			echo "kiln-wifi: the networks saved by an earlier build moved to $CONF"; }
+	[ -f "$F" ] || return 0
+	ssid=$(value ssid)
+	[ -n "$ssid" ] && [ "$ssid" != YOUR-WIFI-NAME ] || return 0
+	psk=$(value psk)
+	mkdir -p "${LOG%/*}" "$DATA" 2>/dev/null
+	: > "$LOG" 2>/dev/null
+	if ! mountpoint -q /data; then
+		say "the data partition is not mounted (/data is in RAM): wifi.conf is left as it is, for the next start"
+		return 0
+	fi
+	out=$(KILN_WIFI_SSID=$ssid KILN_WIFI_PSK=$psk python3 -I "$PY" add --conf "$CONF" 2>&1)
+	rc=$?
+	psk=''
+	[ -z "$out" ] || printf '%s\n' "$out" | while IFS= read -r l; do
+		say "${l#ad5x-network: }"
+	done
+	if [ $rc != 0 ]; then
+		say "the network from wifi.conf was not saved: the file is left as it is"
+		return 0
+	fi
+	[ ! -f "$DATA/wifi.disable" ] ||
+		say "Wi-Fi is off ($DATA/wifi.disable): the network is saved, not joined"
+	if blank "$ssid"; then
+		say "the password is out of wifi.conf on KILNLOG"
+	else
+		say "the password could NOT be taken out of wifi.conf on KILNLOG: delete it there by hand"
+	fi
+}
+
+case "$1" in
+start) start ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

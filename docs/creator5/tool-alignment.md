@@ -4,6 +4,13 @@ How the Creator 5 (and the Pro) measures its four nozzles' offsets and its probe
 does it and as Kiln's `creator5_tool_align` does it. Everything here was checked on our unit
 (a Pro) on 2026-12-10 unless a line says otherwise. Our own code; no Flashforge code is copied.
 
+For X/Y there is a printed alternative: each tool prints a small cylinder and the probe pin
+touches it from the sides ([klipper.md](klipper.md), "Printed cylinders measured with the pin").
+It measures where the plastic lands; on our unit it found T3 0.33 mm off in X after the bowl.
+The bowl still gives each tool's Z. That was with stock's fast lock alone; since the tools are
+pulled all the way in ([tool-lock.md](tool-lock.md)) the bowl's X/Y repeats within about 0.02 mm,
+and the printed cylinders, repeated on 2026-12-27, agreed with it within 0.05 mm.
+
 ## The sensor
 
 - **The bowl.** A shallow metal cup on a four-armed flexure, in a cross-shaped cutout of the
@@ -133,7 +140,7 @@ stock's:
 | Passes | 2 | `passes` (2), the second from the first's center, its rim search only 0.6 mm past `rim_radius` |
 | Rim height | floor touch + 0.6 mm | `wall_z` 0.6 |
 | Size check | none seen | the radius against `rim_radius` 7.05 ± 0.3, and a nozzle's against the pin's of the same session ± `nozzle_tolerance` 0.1 (filament on the tip) |
-| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): stock's centers by default, the unit's measured ones on the bench |
+| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): `level-board.cfg`'s values; the pin's is the factory's own measurement of this printer (`unit.cfg`) when it was imported |
 | Plate | off (it covers the bowl) | off; Z homed on the bare bed for the run, again with the plate back on |
 | Result | `calibration-mgr-test-SN….txt`, applied with `SET_GCODE_OFFSET` | `TOOL_ALIGN_RESULTS`, `TOOL_ALIGN_SAVE` to `[save_variables]`; applied after each tool change with `SET_GCODE_OFFSET` |
 
@@ -176,11 +183,33 @@ What the runs showed:
   `max_residual` is 0.1.
 - **The pin's floor touch** on the bare bed, −1.88, is close to stock's −1.81.
 
+## A nozzle that can't be measured
+
+On 2026-12-31, on our printer, T0, T2 and T3 were each refused once: T0 and T3 "off the circle"
+(0.106 and 0.112 mm), T2 by its radius (7.161 mm, the pin's 7.059). Wiped, each passed. T3's was a
+bit of plastic its owner could barely see. The guided runs then ended, with the tools already
+measured thrown away and nothing said about the build plate.
+
+Now they ask, for the tool that failed: clean it (in the hand, hot, as in Clean nozzles), measure
+it again as it is, or keep the old values. The motors are off while a tool is in the hand, so after
+cleaning the axes home again and the pin measures the bowl again; the tools measured before are
+moved by what the pin moved (`shift_heads`). Four homings on our printer that evening read the
+pin within 0.015 mm.
+
+**Where the plastic is** (`plastic()` in `creator5_tool_align.py`). The rim isn't quite round, so a
+nozzle's touches are compared with the pin's in the same run. On that evening's circles, clean
+nozzles stayed within 0.044 mm of the pin's pattern on every side. T0 read 0.103 and 0.106 early on
+the side the carriage holds; T3 0.079 there and across from it. T2, with a film on the tip, met the
+rim 0.092 and 0.102 mm too far out all around, clean nozzles at most 0.045. From 0.06 a side is
+named and drawn on the screen, from 0.07 the whole tip. A lump on one side also moves the circle's
+center, so the side across from it can read early too: of two opposite sides it may be only one.
+
 ## Open
 
 - The `TARGET`s the app sends, and the nozzles' start points.
 - Whether the app's circle fit is used, and what it does with the radius.
 - The cup's diameter and depth, and the tips' radii (the routine only needs the 7.05 mm
   contact radius).
-- A run on Kiln's level board firmware (the either-way trigger): whether the centers match the
-  PD0 runs', and whether the bowl's settling after a touch trips the held check.
+- Whether the centers on Kiln's level board firmware match the PD0 runs' above: the toolhead was
+  taken apart and the lock changed in between. The bowl itself is measured on that firmware since
+  2026-12-26, pin and all four tools ([tool-lock.md](tool-lock.md)).

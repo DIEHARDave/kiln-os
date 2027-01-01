@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 04:20:14 +0000
+Subject: [PATCH 09/17] arm64: dts: flsun-speeder-pad: Bluetooth on uart1
+
+The AP6212-type module's Bluetooth (BCM43430A1) on uart1, PG6-PG9 with
+RTS/CTS, BT_REG_ON on PL2, from FLSun's bt node. hci_uart_bcm brings
+hci0 up and an LE scan works (25 devices in 12 s on the pad).
+
+The chip drops the first HCI command after power-up. max-speed makes
+that the (non-fatal) baud change, so setup goes on at 115200. Without
+BCM43430A1.hcd: after the patch download the chip restarts, drops the
+next command too and setup fails. The address reads AA:AA:AA:AA:AA:AA
+(not programmed).
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 38 +++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index aa5b2c806..0483927d3 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -227,3 +227,41 @@ brcmf: wifi@1 {
+ 		interrupt-names = "host-wake";
+ 	};
+ };
++
++/*
++ * The same module's Bluetooth: uart1 on PG6-PG9 with RTS/CTS, BT_REG_ON
++ * on PL2 (FLSun's bt node). The 32 kHz LPO is the RTC output Wi-Fi uses
++ * too, on from reset.
++ *
++ * The chip never answers the first HCI command after it powers up. With
++ * max-speed set, that first command is the baud rate change, which
++ * hci_bcm treats as non-fatal, so setup goes on at 115200; without it
++ * the first command is HCI_Reset and setup fails. The UART stays at
++ * 115200. FLSun's btlpm wake lines (BT_HOST_WAKE PL3, BT_WAKE PL4) are
++ * left out: with them the chip still drops the first command, and
++ * nothing needs runtime sleep yet.
++ */
++&pio {
++	uart1_pg_pins: uart1-pg-pins {
++		pins = "PG6", "PG7";
++		function = "uart1";
++	};
++
++	uart1_rts_cts_pg_pins: uart1-rts-cts-pg-pins {
++		pins = "PG8", "PG9";
++		function = "uart1";
++	};
++};
++
++&uart1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart1_pg_pins>, <&uart1_rts_cts_pg_pins>;
++	uart-has-rtscts;
++	status = "okay";
++
++	bluetooth {
++		compatible = "brcm,bcm43438-bt";
++		max-speed = <1500000>;
++		shutdown-gpios = <&r_pio 0 2 GPIO_ACTIVE_HIGH>; /* PL2 */
++	};
++};

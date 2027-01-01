@@ -75,8 +75,10 @@ image.
 Exit status: 0 done, 1 failed (no answer, a NACK, a timeout, a
 mismatch), 2 usage or not a Creator 5, 3 refused (protection, option
 bytes unreadable, not an image for 0x08000000, FILE exists), 4 the lock
-or the port is held (Klipper, a reset, another flash), 128 + the signal
-when interrupted. Nothing runs without one of the four modes.
+or the port is held (Klipper, a reset, another flash), 5 --write refused
+only because no application answers (nothing was read, so nothing speaks
+against the write either: --no-app-check is for that case), 128 + the
+signal when interrupted. Nothing runs without one of the four modes.
 """
 
 import argparse
@@ -150,7 +152,7 @@ KLIPPY_DIR = "/usr/lib/klipper/klippy"
 DEBUG_READ = "debug_read order=%c addr=%u"
 APP_FAKE_ENV = "KILN_FLASH_GD32_APP"    # tests: a JSON file, not the board
 
-OK, FAILED, USAGE, REFUSED, BUSY = 0, 1, 2, 3, 4
+OK, FAILED, USAGE, REFUSED, BUSY, NO_APP = 0, 1, 2, 3, 4, 5
 
 
 class RomError(Exception):
@@ -333,6 +335,10 @@ class AppError(Exception):
     """The running application didn't give the option bytes"""
 
 
+class AppSilent(AppError):
+    """Nothing on the board answered at all: no application runs"""
+
+
 def app_option_bytes(port):
     """{name: value} of OB_REGS, read by the running application with
     debug_read (32 bit), after Klipper's identify handshake. Sends nothing
@@ -342,7 +348,7 @@ def app_option_bytes(port):
         with open(fake) as f:
             d = json.load(f)
         if "error" in d:
-            raise AppError(d["error"])
+            raise (AppSilent if d.get("silent") else AppError)(d["error"])
         return {name: d[name] for name, _ in OB_REGS}
     if KLIPPY_DIR not in sys.path:
         sys.path.insert(0, KLIPPY_DIR)
@@ -370,6 +376,7 @@ def app_option_bytes(port):
         try:
             if not ser._start_session(dev):
                 out["error"] = "no answer to Klipper's identify"
+                out["silent"] = True
                 return
             try:
                 ser.get_msgparser().lookup_command(DEBUG_READ)
@@ -392,7 +399,8 @@ def app_option_bytes(port):
     r.run()
     r.finalize()
     if "values" not in out:
-        raise AppError(out.get("error", "no answer"))
+        raise (AppSilent if out.get("silent") else AppError)(
+            out.get("error", "no answer"))
     return out["values"]
 
 
@@ -745,10 +753,12 @@ def run(args, mode, image):
             ser.close()
             print("Reading the option bytes from the running application "
                   f"(Klipper's debug_read, {APP_BAUD} baud)...", flush=True)
+            silent = False
             try:
                 args.app_ob = app_option_bytes(args.port)
             except AppError as e:
                 args.app_err = str(e)
+                silent = isinstance(e, AppSilent)
             if mode == "write":
                 why = ([f"option bytes not read from the application "
                         f"({args.app_err}); --no-app-check skips this for a "
@@ -759,7 +769,7 @@ def run(args, mode, image):
                     print("Error: writing refused: " + "; ".join(why) +
                           ". Nothing done; BOOT0 not touched.",
                           file=sys.stderr)
-                    return REFUSED
+                    return NO_APP if silent else REFUSED
             try:
                 ser = SerialPort(args.port, args.baud, even_parity=True,
                                  lock=True, strict=True)

@@ -1,0 +1,257 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Thu, 31 Dec 2026 01:10:00 -0700
+Subject: [PATCH] creator5: a picture of where a nozzle has plastic on it
+
+The guided runs' page (0148) shows, beside "T0 couldn't be measured", the
+nozzle from below with the sides marked that met the alignment bowl's rim
+too early: creator5_carriage's `plastic`, read with the tools' states. All
+around for a film on the tip. Without it (an older Kiln, nothing stands
+out) the page is as before.
+
+The labels' translations: shared/0176-creator5-where-a-nozzle-has-plastic-strings.patch.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_kiln_run_overlay.h              |   6 ++++++
+ src/ui/calibration/ui_kiln_run_overlay.cpp |  28 +++++++++++++++++++++++++++-
+ tests/unit/test_kiln_run_temperatures.cpp  |  24 ++++++++++++++++++++++++
+ ui_xml/kiln_run_overlay.xml                |  79 ++++++++++++++++++++++++++++++++++++++++--
+ 4 files changed, 134 insertions(+), 3 deletions(-)
+
+diff --git a/include/ui_kiln_run_overlay.h b/include/ui_kiln_run_overlay.h
+--- a/include/ui_kiln_run_overlay.h
++++ b/include/ui_kiln_run_overlay.h
+@@ -35,6 +35,9 @@
+     std::string result;
+     int percent = 0;
+     std::vector<int> tools; ///< KilnRunOverlay::Tool per tool, empty: none shown
++    /// The sides (eighths, from +X around by +Y) of the asked about nozzle that
++    /// have plastic on them; empty: nothing to show.
++    std::vector<bool> plastic;
+ };
+ 
+ /// Parse a printer.objects.query response; state stays empty without kiln_setup.
+@@ -47,6 +50,7 @@
+   public:
+     static constexpr size_t kMaxTools = 4;
+     static constexpr size_t kMaxButtons = 4;
++    static constexpr size_t kSides = 8;
+     enum Tool { Waiting = 0, Now = 1, Done = 2, Skipped = 3 };
+ 
+     const char* get_name() const override {
+@@ -124,6 +128,8 @@
+     char done_buf_[kShortLen]{};
+     helix::Subject tool_count_;
+     std::array<helix::Subject, kMaxTools> tool_{};
++    helix::Subject plastic_; ///< 1: the nozzle's picture beside the question
++    std::array<helix::Subject, kSides> side_{};
+     std::array<helix::Subject, kMaxButtons> button_shown_{};
+     std::array<helix::Subject, kMaxButtons> button_text_{};
+     char button_buf_[kMaxButtons][kShortLen]{};
+diff --git a/src/ui/calibration/ui_kiln_run_overlay.cpp b/src/ui/calibration/ui_kiln_run_overlay.cpp
+--- a/src/ui/calibration/ui_kiln_run_overlay.cpp
++++ b/src/ui/calibration/ui_kiln_run_overlay.cpp
+@@ -87,6 +87,17 @@
+                                                   : KilnRunOverlay::Waiting);
+             }
+         }
++        const auto plastic = carriage->find("plastic");
++        if (plastic != carriage->end() && plastic->is_object()) {
++            const auto sides = plastic->find("sides");
++            const bool around = plastic->value("around", nlohmann::json(false)) == true;
++            if (sides != plastic->end() && sides->is_array() &&
++                sides->size() == KilnRunOverlay::kSides) {
++                for (const auto& mm : *sides) {
++                    out.plastic.push_back(around || (mm.is_number() && mm.get<double>() > 0));
++                }
++            }
++        }
+     }
+     return out;
+ }
+@@ -127,6 +138,10 @@
+     for (size_t i = 0; i < kMaxTools; ++i) {
+         add_int(tool_[i], Waiting, "kiln_run_tool_" + std::to_string(i));
+     }
++    add_int(plastic_, 0, "kiln_run_plastic");
++    for (size_t i = 0; i < kSides; ++i) {
++        add_int(side_[i], 0, "kiln_run_side_" + std::to_string(i));
++    }
+     for (size_t i = 0; i < kMaxButtons; ++i) {
+         add_int(button_shown_[i], 0, "kiln_run_button_shown_" + std::to_string(i));
+         add_string(button_text_[i], button_buf_[i], kShortLen,
+@@ -150,6 +165,7 @@
+ void KilnRunOverlay::clear_buttons() {
+     asking_ = false;
+     closed_ = false;
++    lv_subject_set_int(&plastic_, 0);
+     for (size_t i = 0; i < kMaxButtons; ++i) {
+         button_gcode_[i].clear();
+         lv_subject_set_int(&button_shown_[i], 0);
+@@ -176,6 +192,7 @@
+         lv_subject_set_int(&working_, 1);
+         lv_subject_set_int(&ended_, 0);
+         lv_subject_set_int(&tool_count_, 0);
++        lv_subject_set_int(&plastic_, 0);
+         spdlog::info("{} {}", kTag, macro);
+         send(macro);
+         timer_.reset(lv_timer_create(
+@@ -224,7 +241,7 @@
+             {"objects",
+              {{"kiln_setup",
+                nlohmann::json::array({"state", "step", "message", "progress", "results"})},
+-              {"creator5_carriage", nlohmann::json::array({"tools"})}}}},
++              {"creator5_carriage", nlohmann::json::array({"tools", "plastic"})}}}},
+         [this, tok, closed = closed_](const nlohmann::json& response) {
+             // BG THREAD: parse only
+             auto status = parse_kiln_run_status(response);
+@@ -261,6 +278,15 @@
+         lv_subject_set_int(&tool_[i], status.tools[i]);
+     }
+     lv_subject_set_int(&tool_count_, static_cast<int>(count));
++    // Only beside its own question: a reading from before an answer isn't
++    if (asking_ && status.state == "waiting_user" && !status.plastic.empty()) {
++        for (size_t i = 0; i < kSides; ++i) {
++            lv_subject_set_int(&side_[i], status.plastic[i] ? 1 : 0);
++        }
++        lv_subject_set_int(&plastic_, 1);
++    } else {
++        lv_subject_set_int(&plastic_, 0);
++    }
+     if (!live) {
+         if (status.state == "done") {
+             record(status.result);
+diff --git a/tests/unit/test_kiln_run_temperatures.cpp b/tests/unit/test_kiln_run_temperatures.cpp
+--- a/tests/unit/test_kiln_run_temperatures.cpp
++++ b/tests/unit/test_kiln_run_temperatures.cpp
+@@ -23,6 +23,30 @@
+     helix::units::set_display_temp_unit(before);
+ }
+ 
++TEST_CASE("where a nozzle has plastic on it, from the printer", "[kiln_run]") {
++    using helix::ui::parse_kiln_run_status;
++    const auto read = [](const nlohmann::json& plastic) {
++        return parse_kiln_run_status(
++                   {{"result",
++                     {{"status",
++                       {{"kiln_setup", {{"state", "waiting_user"}}},
++                        {"creator5_carriage",
++                         {{"tools", nlohmann::json::array({"now"})}, {"plastic", plastic}}}}}}}})
++            .plastic;
++    };
++    const auto sides = [](double left) {
++        return nlohmann::json::array({0.0, 0.0, 0.0, 0.0, left, 0.0, 0.0, 0.0});
++    };
++    CHECK(read({{"tool", 0}, {"around", false}, {"sides", sides(0.103)}}) ==
++          std::vector<bool>{false, false, false, false, true, false, false, false});
++    CHECK(read({{"tool", 2}, {"around", true}, {"sides", sides(0.0)}}) ==
++          std::vector<bool>(8, true));
++    // No finding, an older Kiln, or a circle of another number of touches
++    CHECK(read(nullptr).empty());
++    CHECK(read({{"around", true}}).empty());
++    CHECK(read({{"around", false}, {"sides", nlohmann::json::array({0.1, 0.0})}}).empty());
++}
++
+ TEST_CASE("only a run that measures dates the Calibration page", "[kiln_run]") {
+     using helix::ui::kiln_run_measures;
+     CHECK(kiln_run_measures("KILN_NOZZLE_BOWL"));
+diff --git a/ui_xml/kiln_run_overlay.xml b/ui_xml/kiln_run_overlay.xml
+--- a/ui_xml/kiln_run_overlay.xml
++++ b/ui_xml/kiln_run_overlay.xml
+@@ -6,6 +6,7 @@
+   <styles>
+     <style name="kr_tool_wait" bg_color="#card_bg" border_color="#border" border_width="1"/>
+     <style name="kr_tool_now" bg_color="#elevated_bg" border_color="#primary" border_width="2"/>
++    <style name="kr_alone" text_align="center"/>
+     <style name="kr_tool_done" bg_color="#card_bg" border_color="#success" border_width="2"/>
+   </styles>
+   <view name="kiln_run_overlay"
+@@ -45,9 +46,83 @@
+             scrollable="true">
+       <text_heading name="kr_heading"
+                     width="100%" bind_text="kiln_run_heading" long_mode="wrap" style_text_align="center"/>
+-      <text_body name="kr_text" width="100%" bind_text="kiln_run_text" long_mode="wrap" style_text_align="center">
++      <!-- Beside the text, where a nozzle that couldn't be measured has
++           plastic on it: the nozzle from below, each side that met the
++           alignment bowl's rim too early marked (creator5_carriage's
++           plastic). From below, +X is right and +Y, away from the door, is
++           down: a touch's direction is the arc's angle -->
++      <lv_obj name="kr_answer_row"
++              width="100%" height="content" style_pad_all="0" style_pad_gap="#space_lg" style_bg_opa="0"
++              style_border_width="0" flex_flow="row" style_flex_main_place="center" style_flex_cross_place="center"
++              scrollable="false">
+         <bind_flag_if_eq subject="kiln_run_working" flag="hidden" ref_value="1"/>
+-      </text_body>
++        <lv_obj name="kr_plastic"
++                width="content" height="content" style_pad_all="0" style_pad_gap="#space_xs" style_bg_opa="0"
++                style_border_width="0" flex_flow="column" style_flex_cross_place="center" scrollable="false">
++          <bind_flag_if_eq subject="kiln_run_plastic" flag="hidden" ref_value="0"/>
++          <text_small text="door side" style_text_color="#text_muted"/>
++          <lv_obj width="content" height="content" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"
++                  style_border_width="0" flex_flow="row" style_flex_cross_place="center" scrollable="false">
++            <text_small width="76" text="carriage side" long_mode="wrap" style_text_align="right"
++                        style_text_color="#text_muted"/>
++            <lv_obj name="kr_nozzle"
++                    width="156" height="156" style_pad_all="0" style_bg_opa="0" style_border_width="0" scrollable="false">
++              <lv_obj width="124" height="124" align="center" style_radius="62" style_bg_color="#5c5140"
++                      style_bg_opa="255" style_border_width="1" style_border_color="#8d7c5e" scrollable="false"/>
++              <lv_obj width="62" height="62" align="center" style_radius="31" style_bg_color="#b8923c"
++                      style_bg_opa="255" style_border_width="1" style_border_color="#e2bc62" scrollable="false"/>
++              <lv_obj width="12" height="12" align="center" style_radius="6" style_bg_color="#1a1a1a"
++                      style_bg_opa="255" style_border_width="0" scrollable="false"/>
++              <lv_arc name="kr_side_0" width="156" height="156" align="center" bg_start_angle="339"
++                      bg_end_angle="21" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_0" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_1" width="156" height="156" align="center" bg_start_angle="24"
++                      bg_end_angle="66" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_1" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_2" width="156" height="156" align="center" bg_start_angle="69"
++                      bg_end_angle="111" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_2" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_3" width="156" height="156" align="center" bg_start_angle="114"
++                      bg_end_angle="156" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_3" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_4" width="156" height="156" align="center" bg_start_angle="159"
++                      bg_end_angle="201" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_4" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_5" width="156" height="156" align="center" bg_start_angle="204"
++                      bg_end_angle="246" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_5" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_6" width="156" height="156" align="center" bg_start_angle="249"
++                      bg_end_angle="291" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_6" flag="hidden" ref_value="0"/>
++              </lv_arc>
++              <lv_arc name="kr_side_7" width="156" height="156" align="center" bg_start_angle="294"
++                      bg_end_angle="336" value="0" style_arc_width="14" style_arc_color="#danger"
++                      style_arc_width-indicator="0" style_bg_opa-knob="0" clickable="false">
++                <bind_flag_if_eq subject="kiln_run_side_7" flag="hidden" ref_value="0"/>
++              </lv_arc>
++            </lv_obj>
++            <!-- as wide as the label across: the nozzle in the middle -->
++            <lv_obj width="76" height="1" style_bg_opa="0" style_border_width="0" scrollable="false"/>
++          </lv_obj>
++          <text_small text="seen from below" style_text_color="#text_muted"/>
++        </lv_obj>
++        <text_body name="kr_text" width="0" flex_grow="1" bind_text="kiln_run_text" long_mode="wrap">
++          <bind_style name="kr_alone" subject="kiln_run_plastic" ref_value="0"/>
++        </text_body>
++      </lv_obj>
+       <progress_bar name="kr_bar" width="80%" bind_value="kiln_run_percent">
+         <bind_flag_if_eq subject="kiln_run_working" flag="hidden" ref_value="0"/>
+       </progress_bar>
+-- 
+2.43.0

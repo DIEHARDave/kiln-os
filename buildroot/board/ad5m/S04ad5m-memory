@@ -1,0 +1,69 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AD5M image only (board/ad5m/post-build.sh installs it): memory settings
+# for its 128 MB (about 108 MB usable to Linux), as S04ad5x-memory sets
+# them on the AD5X (docs/memory.md):
+#   4 MiB kept free for allocations that can't wait; /tmp 24M, /run 8M,
+#   /dev/shm 8M (Buildroot's fstab gives each up to half the RAM)
+#   swap: 64 MiB of zram where the kernel has it. Flashforge's 5.4 kernel
+#   has none: a 128 MiB file on /data instead, made at the first start.
+#   Only when /data is a mounted partition with 512 MiB free, never in RAM.
+# /run/ad5x-memory.conf: MEM_KB and LOW_MEM=1, for S64ad5x-camera and
+# Moonraker's kiln_os.
+umask 022
+SWAPFILE=/data/ad5x/swapfile
+SWAP_MIB=128
+
+set_sys() { echo "$2" > "/proc/sys/$1" 2>/dev/null || echo "memory: could not set $1"; }
+cap() {	# MOUNTPOINT SIZE [OPTIONS]: a tmpfs mounted there gets that size
+	awk -v m="$1" '$2 == m && $3 == "tmpfs" { f = 1 } END { exit !f }' /proc/mounts || return 0
+	mount -o "remount,${3:+$3,}size=$2" "$1" || echo "memory: $1 not resized"
+}
+
+zram_swap() {
+	z=/sys/block/zram0
+	[ -d $z ] || modprobe zram 2>/dev/null
+	[ -d $z ] || return 1
+	grep -q '^/dev/zram0 ' /proc/swaps && return 0
+	echo lz4 > $z/comp_algorithm 2>/dev/null
+	echo 64M > $z/disksize && mkswap /dev/zram0 >/dev/null 2>&1 && swapon /dev/zram0 || return 1
+	set_sys vm/swappiness 100
+	set_sys vm/page-cluster 0
+	swap="zram 64M"
+}
+
+# file_swap: a file that isn't whole (power cut while it was made) is made
+# again: it gets its name only once it is complete and on disk
+file_swap() {
+	grep -q ' /data ext4 ' /proc/mounts || return 1
+	if [ "$(ls -ln $SWAPFILE 2>/dev/null | awk '{ print $5 }')" != $((SWAP_MIB * 1048576)) ]; then
+		[ "$(df -Pm /data | awk 'NR == 2 { print $4 }')" -ge 512 ] 2>/dev/null || return 1
+		mkdir -p ${SWAPFILE%/*}
+		rm -f $SWAPFILE $SWAPFILE.new
+		( umask 077; dd if=/dev/zero of=$SWAPFILE.new bs=1M count=$SWAP_MIB 2>/dev/null ) &&
+			mkswap $SWAPFILE.new >/dev/null 2>&1 && sync &&
+			mv $SWAPFILE.new $SWAPFILE || { rm -f $SWAPFILE.new; return 1; }
+	fi
+	grep -q "^$SWAPFILE " /proc/swaps || swapon $SWAPFILE || return 1
+	set_sys vm/swappiness 60
+	swap="file $SWAPFILE ${SWAP_MIB}M"
+}
+
+case "$1" in
+start)
+	set_sys vm/min_free_kbytes 4096
+	cap /tmp 24M
+	cap /run 8M nosuid,nodev
+	cap /dev/shm 8M
+	kb=$(awk '$1 == "MemTotal:" { print $2; exit }' /proc/meminfo)
+	swap=none
+	zram_swap || file_swap || echo "memory: no swap"
+	printf 'MEM_KB=%s\nLOW_MEM=1\n' "$kb" > /run/ad5x-memory.conf
+	echo "memory: MemTotal $kb kB, swap: $swap"
+	;;
+stop)
+	# the file is on /data, which can't be unmounted while it is in use
+	grep -q "^$SWAPFILE " /proc/swaps && swapoff $SWAPFILE
+	;;
+esac
+exit 0

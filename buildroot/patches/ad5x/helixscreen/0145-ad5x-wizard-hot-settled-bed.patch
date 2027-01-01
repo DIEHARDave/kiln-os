@@ -1,0 +1,277 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:00:00 -0500
+Subject: [PATCH] ad5x: setup wizard, soak from cold, then a hot, settled bed
+
+The AD5X steps in the order of Klipper's ad5x_setup.py: self-check,
+vibration, purge box, bed soak, PID, bed mesh, filament, IFS, Z offset,
+summary, save. The soak needs a cold bed, the mesh and the Z offset patch
+a hot, settled one. Next, Back and the step numbers follow the StepId
+order, step_specs() and the summary's lines are in the same order.
+
+keep_bed=1, until now for the mesh, also goes with the bed soak and PID
+steps when a mesh or Z offset step is still to come in the session
+(keeps_bed()). The mesh step may wait for the bed first: its new action
+"settling" has a phrase, the countdown is in Klipper's message.
+
+"Careful: the bed is still hot." shows with the "Remove the test print"
+prompts while the bed is at 40 C or more.
+
+The soak takes about 30 minutes, not 15.
+
+Tests: the order and the ids agree, which steps leave the bed hot, the
+hot bed line shows and hides.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/ui_wizard_ad5x_setup.h         |  4 +++
+ include/wizard_step.h                  |  6 ++--
+ src/ui/wizard/ui_wizard_ad5x_setup.cpp | 62 +++++++++++++++++++---------------
+ tests/unit/test_wizard_ad5x_setup.cpp  | 43 +++++++++++++++++++++--
+ ui_xml/wizard_ad5x_setup.xml           |  7 ++++
+ 5 files changed, 89 insertions(+), 33 deletions(-)
+
+diff --git a/include/ui_wizard_ad5x_setup.h b/include/ui_wizard_ad5x_setup.h
+index 44ba584..448d604 100644
+--- a/include/ui_wizard_ad5x_setup.h
++++ b/include/ui_wizard_ad5x_setup.h
+@@ -193,6 +193,10 @@ const StepSpec* spec_for(wizard::StepId id);
+ /// when Klipper has the `ad5x_nozzle` object (for a targeted wizard session).
+ std::vector<wizard::StepId> step_ids();
+ 
++/// Whether step @p id leaves the bed hot (keep_bed): the bed soak, PID and bed
++/// mesh do, with the mesh or the Z offset still to come in the session's @p ids.
++bool keeps_bed(wizard::StepId id, const std::vector<wizard::StepId>& ids);
++
+ /// The steps after a nozzle change: hotend PID, Z offset, and the save step
+ /// that keeps their results.
+ std::vector<wizard::StepId> nozzle_check_step_ids();
+diff --git a/include/wizard_step.h b/include/wizard_step.h
+index 2f62aca..0437a05 100644
+--- a/include/wizard_step.h
++++ b/include/wizard_step.h
+@@ -32,14 +32,14 @@ enum class StepId {
+     Ad5xTimezone,
+     Ad5xNozzle,
+     Ad5xSelfcheck,
++    Ad5xShaper,
++    Ad5xTrash,
++    Ad5xSoak,
+     Ad5xPid,
+     Ad5xMesh,
+-    Ad5xShaper,
+     Ad5xFilament,
+     Ad5xIfs,
+-    Ad5xTrash,
+     Ad5xZoffset,
+-    Ad5xSoak,
+     Ad5xSummary,
+     Ad5xFinish,
+     Preferences,
+diff --git a/src/ui/wizard/ui_wizard_ad5x_setup.cpp b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+index e1184e0..96f8c9c 100644
+--- a/src/ui/wizard/ui_wizard_ad5x_setup.cpp
++++ b/src/ui/wizard/ui_wizard_ad5x_setup.cpp
+@@ -67,6 +67,19 @@ const std::vector<StepSpec> k_specs = {
+      "heats nozzle and bed briefly. Fans and heaters each run for about 10 seconds and switch "
+      "off again.",
+      false},
++    {StepId::Ad5xShaper, "shaper", "wizard_ad5x_shaper",
++     "Measures the frame's vibrations with the toolhead accelerometer and sets vibration "
++     "compensation. The printer is loud for a few minutes.",
++     false},
++    {StepId::Ad5xTrash, "trash", "wizard_ad5x_trash",
++     "Moves the nozzle over the purge box at the back. If the box isn't under the nozzle, "
++     "move it with the arrows, then Accept.",
++     false},
++    {StepId::Ad5xSoak, "soak", "wizard_ad5x_soak",
++     "Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 \xC2\xB0"
++     "C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. "
++     "Skip it if you don't need it.",
++     false},
+     {StepId::Ad5xPid, "pid", "wizard_ad5x_pid",
+      "Tunes the heater control: the nozzle at 220 \xC2\xB0"
+      "C with the part fan running, then the bed at 60 \xC2\xB0"
+@@ -74,12 +87,8 @@ const std::vector<StepSpec> k_specs = {
+      false},
+     {StepId::Ad5xMesh, "mesh", "wizard_ad5x_mesh",
+      "Heats the bed to 60 \xC2\xB0"
+-     "C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm "
+-     "for the Z offset test that follows.",
+-     false},
+-    {StepId::Ad5xShaper, "shaper", "wizard_ad5x_shaper",
+-     "Measures the frame's vibrations with the toolhead accelerometer and sets vibration "
+-     "compensation. The printer is loud for a few minutes.",
++     "C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its "
++     "shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.",
+      false},
+     {StepId::Ad5xFilament, "filament", "wizard_ad5x_filament",
+      "Set the material in each slot with filament; the tests heat to it. Auto finds which slot "
+@@ -89,19 +98,10 @@ const std::vector<StepSpec> k_specs = {
+      "Tunes filament swaps for every loaded IFS slot: the fastest reliable feed speed and the "
+      "load and unload distances. Load filament into the slots you use first.",
+      false},
+-    {StepId::Ad5xTrash, "trash", "wizard_ad5x_trash",
+-     "Moves the nozzle over the purge box at the back. If the box isn't under the nozzle, "
+-     "move it with the arrows, then Accept.",
+-     false},
+     {StepId::Ad5xZoffset, "zoffset", "wizard_ad5x_zoffset",
+      "Prints a 30 mm test patch. While it prints, press Closer or Away until the lines are "
+      "flat and just touch, then Accept. New Patch prints another patch beside it.",
+      false},
+-    {StepId::Ad5xSoak, "soak", "wizard_ad5x_soak",
+-     "Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 \xC2\xB0"
+-     "C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. "
+-     "Skip it if you don't need it.",
+-     false},
+     {StepId::Ad5xSummary, "summary", "wizard_ad5x_summary",
+      "The results of the tuning so far. Check them, then Save.",
+      false},
+@@ -123,12 +123,12 @@ struct ResultLabel {
+     const char* label;
+ };
+ constexpr ResultLabel k_result_labels[] = {
+-    {"selfcheck", "Self-check"},      {"pid", "PID"},
+-    {"mesh", "Bed mesh"},             {"shaper", "Vibration compensation"},
++    {"selfcheck", "Self-check"},      {"shaper", "Vibration compensation"},
++    {"trash", "Purge box"},           {"soak", "Bed soak"},
++    {"pid", "PID"},                   {"mesh", "Bed mesh"},
+     {"filament", "Filament"},         {"ifs", "IFS tuning"},
+-    {"trash", "Purge box"},
+     {"zoffset", "Z offset"},          {"estimate", "Load cell estimate"},
+-    {"soak", "Bed soak"},             {"finish", "Save"},
++    {"finish", "Save"},
+ };
+ 
+ std::string str_field(const json& obj, const char* key) {
+@@ -225,6 +225,7 @@ constexpr ActionPhrase k_action_phrases[] = {
+     {"saving", "Saving", nullptr},
+     {"cooling", "Letting the bed cool", nullptr},
+     {"soak", "Calibrating the bed soak", nullptr},
++    {"settling", "Letting the bed settle", nullptr},
+ };
+ 
+ /// Printer clock values before this are an unset clock (1970 before NTP).
+@@ -548,6 +549,16 @@ std::vector<wizard::StepId> step_ids() {
+     return ids;
+ }
+ 
++bool keeps_bed(wizard::StepId id, const std::vector<wizard::StepId>& ids) {
++    if (id != StepId::Ad5xSoak && id != StepId::Ad5xPid && id != StepId::Ad5xMesh) {
++        return false;
++    }
++    const auto at = std::find(ids.begin(), ids.end(), id);
++    return at != ids.end() && std::any_of(at + 1, ids.end(), [](StepId next) {
++               return next == StepId::Ad5xMesh || next == StepId::Ad5xZoffset;
++           });
++}
++
+ std::vector<wizard::StepId> nozzle_check_step_ids() {
+     return {StepId::Ad5xPid, StepId::Ad5xZoffset, StepId::Ad5xFinish};
+ }
+@@ -779,15 +790,10 @@ json Ad5xSetupModel::step_options() const {
+     if (std::strcmp(active_->key, "filament") == 0) {
+         options = filament_step_options();
+     }
+-    // The mesh step keeps the bed hot when the Z offset test comes next.
+-    if (std::strcmp(active_->key, "mesh") == 0) {
+-        const auto& ids = ui_wizard_active_step_subset();
+-        const bool zoffset_follows =
+-            ids.empty() ? available()
+-                        : std::find(ids.begin(), ids.end(), StepId::Ad5xZoffset) != ids.end();
+-        if (zoffset_follows) {
+-            options["keep_bed"] = 1;
+-        }
++    // The bed stays hot when a step that needs it hot and settled follows
++    const auto& ids = ui_wizard_active_step_subset();
++    if (keeps_bed(active_->id, ids.empty() ? step_ids() : ids)) {
++        options["keep_bed"] = 1;
+     }
+     // What the targeted session adds for this step (e.g. heaters=extruder)
+     if (!ui_wizard_active_step_subset().empty()) {
+diff --git a/tests/unit/test_wizard_ad5x_setup.cpp b/tests/unit/test_wizard_ad5x_setup.cpp
+index 4745926..f0cad32 100644
+--- a/tests/unit/test_wizard_ad5x_setup.cpp
++++ b/tests/unit/test_wizard_ad5x_setup.cpp
+@@ -228,7 +228,32 @@ TEST_CASE("AD5X setup: naming the slot in the toolhead", "[ad5x_setup]") {
+     CHECK_FALSE(parse_ifs_find(nullptr).tube_blocked);
+ }
+ 
+-TEST_CASE("AD5X setup: the filament step sits between vibration and IFS", "[ad5x_setup]") {
++TEST_CASE("AD5X setup: the steps in Klipper's order (ad5x_setup.py STEPS)", "[ad5x_setup]") {
++    std::string keys;
++    for (const auto& spec : step_specs()) {
++        keys += std::string(keys.empty() ? "" : " ") + spec.key;
++    }
++    CHECK(keys == "selfcheck shaper trash soak pid mesh filament ifs zoffset summary finish");
++    // Next, Back and the step numbers follow the ids
++    for (size_t i = 1; i < step_specs().size(); ++i) {
++        CHECK(static_cast<int>(step_specs()[i].id) == static_cast<int>(step_specs()[i - 1].id) + 1);
++    }
++}
++
++TEST_CASE("AD5X setup: which steps leave the bed hot", "[ad5x_setup]") {
++    using helix::wizard::StepId;
++    for (const auto& spec : step_specs()) {
++        INFO(spec.key);
++        const std::string key = spec.key;
++        CHECK(keeps_bed(spec.id, step_ids()) == (key == "soak" || key == "pid" || key == "mesh"));
++    }
++    // A session without the step that needs it: off
++    CHECK_FALSE(keeps_bed(StepId::Ad5xMesh, {StepId::Ad5xMesh, StepId::Ad5xFinish}));
++    CHECK_FALSE(keeps_bed(StepId::Ad5xSoak, {StepId::Ad5xSoak}));
++    CHECK(action_text("settling", 0) == "Letting the bed settle");
++}
++
++TEST_CASE("AD5X setup: the filament step sits between the mesh and IFS", "[ad5x_setup]") {
+     const auto& specs = step_specs();
+     auto at = [&](const char* key) {
+         for (size_t i = 0; i < specs.size(); ++i) {
+@@ -239,7 +264,7 @@ TEST_CASE("AD5X setup: the filament step sits between vibration and IFS", "[ad5x
+         return -1;
+     };
+     REQUIRE(at("filament") >= 0);
+-    CHECK(at("filament") == at("shaper") + 1);
++    CHECK(at("filament") == at("mesh") + 1);
+     CHECK(at("ifs") == at("filament") + 1);
+     const StepSpec* spec = spec_for(helix::wizard::StepId::Ad5xFilament);
+     REQUIRE(spec != nullptr);
+@@ -302,6 +327,20 @@ TEST_CASE_METHOD(LVGLUITestFixture, "AD5X setup: the filament step's card loads
+     CHECK(lv_obj_has_flag(zpanel, LV_OBJ_FLAG_HIDDEN));
+     CHECK_FALSE(lv_obj_has_flag(clear_bed, LV_OBJ_FLAG_HIDDEN));
+ 
++    // Hands on the bed: the warning shows while the bed is hot (decidegrees)
++    lv_obj_t* hot = lv_obj_find_by_name(root, "ad5x_bed_hot");
++    REQUIRE(hot != nullptr);
++    lv_subject_t* bed = lv_xml_get_subject(nullptr, "bed_temp");
++    REQUIRE(bed != nullptr);
++    lv_subject_set_int(bed, 580);
++    CHECK_FALSE(lv_obj_has_flag(hot, LV_OBJ_FLAG_HIDDEN));
++    lv_subject_set_int(bed, 399);
++    CHECK(lv_obj_has_flag(hot, LV_OBJ_FLAG_HIDDEN));
++    lv_subject_set_int(bed, 580);
++    lv_subject_set_int(prompt, static_cast<int>(Prompt::None));
++    CHECK(lv_obj_has_flag(hot, LV_OBJ_FLAG_HIDDEN));
++    lv_subject_set_int(bed, 250);
++
+     // pick_slot: the slot buttons, each named; "pulled it out by hand"
+     lv_obj_t* pick = lv_obj_find_by_name(root, "ad5x_pick_panel");
+     REQUIRE(pick != nullptr);
+diff --git a/ui_xml/wizard_ad5x_setup.xml b/ui_xml/wizard_ad5x_setup.xml
+index 841f089..c5c8c01 100644
+--- a/ui_xml/wizard_ad5x_setup.xml
++++ b/ui_xml/wizard_ad5x_setup.xml
+@@ -117,6 +117,13 @@
+         <bind_flag_if cond="(ad5x_setup_view ne 1 and ad5x_setup_view ne 2) or ad5x_setup_prompt_wait eq 1" flag="hidden"/>
+       </text_small>
+ 
++      <!-- Hands on the bed for the test print (prompts 1 and 3): from 40 C (400) it is still hot -->
++      <text_body name="ad5x_bed_hot"
++                 width="100%" text="Careful: the bed is still hot." long_mode="wrap" style_text_align="center"
++                 style_text_color="#warning">
++        <bind_flag_if cond="(ad5x_setup_prompt ne 1 and ad5x_setup_prompt ne 3) or bed_temp lt 400" flag="hidden"/>
++      </text_body>
++
+       <!-- Z offset saved: the test print comes off the bed before the next step, Done goes on -->
+       <lv_obj name="ad5x_clear_bed_panel"
+               width="100%" height="content" style_pad_all="0" style_pad_gap="#space_sm" style_bg_opa="0"

@@ -62,7 +62,7 @@ index 782dbb6cc3..ea4fde92cf 100644
    : Проверьте проводку нагревателя и термистора и посадку термистора, не направляйте вентиляторы на нагревательный блок и снова выполните калибровку PID, затем перезапустите прошивку.
    Check the lane and the toolhead before you run it again.: 'Проверьте канал и печатающую головку перед повтором.'
 -  Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте трубку канала и вход в печатающую головку на засор. При загрузке убедитесь, что датчик печатающей головки работает.
-+  Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте трубку слота и вход в печатающую головку на засор. При загрузке убедитесь, что датчик печатающей головки работает.
++  Check the lane's tube and the toolhead entry for a jam. For a load, check that the toolhead sensor works.: Проверьте, не застрял ли филамент в трубке слота или на входе в печатающую головку. При загрузке убедитесь, что датчик печатающей головки работает.
    Check the motor cable, the driver's cooling and the motor power, then restart the firmware.: Проверьте кабель мотора, охлаждение драйвера и питание моторов, затем перезапустите прошивку.
    Check the nozzle temperature in the slicer's filament profile.: 'Проверьте температуру сопла в профиле филамента в слайсере.'
    ? Check the path from the slot to the hub for a tangle or drag. If the slot feeds freely, the hub sensor or the feeder motor may have failed
@@ -190,7 +190,7 @@ index 782dbb6cc3..ea4fde92cf 100644
 -  ? "The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that lane's tube or at the toolhead entry."
 -  : 'IFS не перешёл вовремя в ожидаемое состояние, поэтому филамент не движется: обычно это засор в трубке этого канала или на входе в печатающую головку.'
 +  ? 'The IFS did not reach the state it was waiting for in time, so the filament is not moving: usually a jam in that lane''s tube or at the toolhead entry.'
-+  : 'IFS не перешёл вовремя в ожидаемое состояние, поэтому филамент не движется: обычно это засор в трубке этого слота или на входе в печатающую головку.'
++  : 'IFS не перешёл вовремя в ожидаемое состояние, поэтому филамент не движется: обычно он застрял в трубке этого слота или на входе в печатающую головку.'
    ? 'The IFS motion sensor saw no filament movement while printing: a tangled spool, a kinked tube, the wrong slot recorded as loaded, or old filament still in the head.'
    : 'Датчик движения IFS не видел движения филамента во время печати: катушка запуталась, трубка пережата, записан неверный загруженный слот или в головке остался старый филамент.'
    The IFS state file can't be read.: "Не удаётся прочитать файл состояния IFS."

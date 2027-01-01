@@ -1,9 +1,9 @@
 # Creator 5 small boards: Kiln's Klipper firmware
 
 Mainline Klipper firmware for the Creator 5's heater board, toolhead board (`eboard`) and
-level board, in place of Flashforge's Klipper builds. **Flashed on the maintainer's Creator 5
-Pro** (heater board 2026-12-10, toolhead and level board 2026-12-12; section 5.2), with the
-maintainer at the printer. The firmware is provided as is, at your own risk; it describes what the boards
+level board, in place of Flashforge's Klipper builds. **All three run it on the maintainer's
+Creator 5 Pro**: first flashed by hand (heater board 2026-12-10, toolhead and level board
+2026-12-12; section 5.2), since 2026-12-30 updated by Kiln OS itself at start (section 5.6). The firmware is provided as is, at your own risk; it describes what the boards
 do, it doesn't promise anything about a printer.
 
 Why the heater and toolhead boards first: they run the four hotends (heater board) and the
@@ -47,7 +47,8 @@ Where each value comes from:
 The heater board's config is the AD5X eboard's (`ad5x-eboard.mainline.config`) as
 `olddefconfig` completes it: the only difference in the file is `RAM_SIZE`, which the AD5X file
 still writes as 0x10000 and the build sets to 0x20000 from patch 0003 in both. The toolhead's
-config differs from the heater board's only in the baud rate. So the heater board image is the AD5X
+config differs from the heater board's in the baud rate, the frequency counter for the probe pin
+and the drivers it leaves out (section 5.2). So the heater board image is the AD5X
 eboard firmware that has run on AD5X printers since 2026-10, apart from the version string
 (the patch chain differs, section 2): the two builds' data dictionaries are identical but for
 `version`.
@@ -64,7 +65,7 @@ tools/build_mcu.sh --printer creator5        # mainline only
 #    mainboard.elf, *.dict, SHA256SUMS
 tools/build_mcu.sh --printer creator5 --stage-b
 # -> the same, plus mainboard-stageb.bin, .elf, .dict: the main board with motor control
-#    (not bench-tested; mainboard-firmware.md "Stage B status")
+#    (the one the image installs; mainboard-firmware.md "Stage B status")
 ```
 
 Compilers: the Arm GNU Toolchain 10.3-2021.10, or Debian's `gcc-arm-none-eabi` 14.2 with
@@ -83,8 +84,9 @@ addresses it uses), starts with stock's stack pointer (0x20020000; 0x20004000 on
 board), has its reset vector inside the image, and has the reset vector as its start record
 (as stock's hex files).
 
-Patches the heater and toolhead boards get, all in `shared/` (the level board's, in
-`creator5/`, are in section 6):
+The `shared/` patches on the heater and toolhead boards. From `creator5/` the toolhead also uses
+0018 (the frequency counter) and 0019 (fewer drivers), section 5.2; the level board's are in
+section 6:
 
 | Patch | On these boards |
 |---|---|
@@ -151,7 +153,8 @@ dictionaries too; with the real version the dictionaries differ in `version` onl
 | stock `eBoard.hex` | 0x08010000-0x0801AA3C | 43580 | 8 | 0x20020000 | 0x08017F1D | 43 |
 | stock `levelBoard.hex` | 0x08004000-0x0800A850 | 26704 | 12 | 0x20004000 | 0x080088D1 | 27 |
 
-The heater and toolhead images differ in 7 bytes (the baud rate). Hex start records are the
+At 808 the heater and toolhead images differ in 7 bytes (the baud rate); since patches 0018 and
+0019 the toolhead's is smaller (29,556 bytes, section 5.2). Hex start records are the
 reset vector, as stock's. Our heater image is 7.4 KiB larger than stock's, well within the
 flash; our level board image is half the size of stock's.
 
@@ -185,16 +188,17 @@ Lost with stock: Flashforge's pressure-advance helper, which the draft doesn't u
 
 ## 4. What changes for the user
 
-- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-811-g…`).
+- The boards' firmware version is Kiln's (`identify` reports `v0.13.0-822-g37d3df6ef`).
 - After power-on the boards wait in Flashforge's boot stage, as with stock: something must
-  send `A` (stock's app does; Kiln needs its Creator 5 waker, [klipper.md](klipper.md)).
+  send `A` (stock's app does; under Kiln OS `kiln-boards-wake`, [klipper.md](klipper.md)).
   `FIRMWARE_RESTART` brings them back without it (patch 0001).
 - A shutdown, a lost host (heater outputs have Klipper's `max_duration`) or a hang (the
   chip's watchdog, about 0.5 s) behave as mainline Klipper: outputs off, the board reset.
   After a watchdog reset the board waits in its boot stage (no skip flag) until woken.
 - **Stock can't use the boards any more.** Flashforge's app and Klipper expect stock's
-  commands and stop with a protocol error. Going back to stock means flashing the stock images
-  back (section 5.4).
+  commands and stop with a protocol error. When Flashforge's system starts again it writes its own
+  firmware back to all four boards, because Kiln OS armed its board update (section 5.6); by hand:
+  section 5.4.
 
 ## 5. Flashing plan (with the maintainer present)
 
@@ -244,7 +248,7 @@ boards (ptys) and compares exit status, output, every byte the board receives an
 setting (8N1 or 8E1), under os-release `AD5X`, no codename, no file and another printer's.
 
 **The steps: `kiln-boards-flash`** (`buildroot/board/creator5/boards-flash/`, Creator 5 image
-only, by hand; it never runs at start):
+only): by hand, or run at start by `creator5-mcu` (section 5.6):
 
 ```
 kiln-boards-flash detect [BOARD...]           # listen on all named boards at once; writes nothing
@@ -264,9 +268,9 @@ kiln-boards-flash stock DIR [BOARD...]        # stock's heaterBoard.hex, eBoard.
   banner); Kiln's firmware must report the bundle's version.
 - The bundle: `/usr/share/kiln/mcu/creator5` (`heaterboard.hex`, `eboard.hex`, `levelboard.hex`,
   `SHA256SUMS`, `VERSION`). `board/creator5/post-build.sh` installs it once
-  `klipper/mcu-dicts/FLASHED_CREATOR5` names a build in `klipper/mcu-firmware/creator5/`;
-  there is none yet, so until then use `--bundle` with `tools/build_mcu.sh --printer
-  creator5`'s output folder (its version is read from `heaterboard.dict`).
+  `klipper/mcu-dicts/FLASHED_CREATOR5` names a build in `klipper/mcu-firmware/creator5/`.
+  For another build use `--bundle` with `tools/build_mcu.sh --printer creator5`'s output
+  folder (its version is read from `heaterboard.dict`).
 - One `kiln-boards-flash` at a time (`/run/kiln/boards-flash.lock`). Log:
   `/run/kiln/boards-flash.log`. Exit status: 0 done, 1 failed, 2 usage or not a Creator 5,
   3 another one runs.
@@ -321,7 +325,8 @@ Tests: `tools/test_flash_iap.py` (fake boards on ptys; nothing touches a real po
      (13,416 bytes, 14 blocks). Into the boot stage: the running stock firmware's `reset`
      command the first time, a power cycle with the stick's `boot-kiln-once` flag after that.
      The boot stage answered EOT with `V` or 0x00 instead of an ack (exit 1); the image ran
-     anyway. Klipper connected to it at 230400, with the other three boards.
+     anyway. The flasher takes both as this board's answer since 2026-12-30: every frame is
+     acked, and the version is asked for after the start. Klipper connected to it at 230400, with the other three boards.
    - **The first image (818) sent but never received**: identify got no answer while the
      board's `stats` messages arrived intact. A bench build that reported its own registers
      showed PA10 (receive) back at its reset state (alternate function 0, no pull-up) and one
@@ -360,7 +365,7 @@ Both boards carry the same boot stage, so recovery doesn't decide the order.
 5. Sync test (`C` → 0x06): `kiln-boards-flash sync-test heater`; power-cycle, listen again.
 6. Write our `heaterboard.hex` (or `eboard.hex`): `kiln-boards-flash kiln --bundle DIR heater`.
    It checks every frame's 0x06 and the 0x06 after EOT, sends `A` and takes the board's ack.
-7. `identify` at 230400 (460800): version `v0.13.0-811-gd32fb8aba`, 144 MHz (level board:
+7. `identify` at 230400 (460800): the bundle's version, 144 MHz (level board:
    128 MHz, `MCU` `n32g430`). `kiln-boards-flash` does this with `kiln-boards-wake` after each
    write and compares the version with the bundle's.
 
@@ -423,7 +428,7 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
   ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md) section 4 A). Control 1.2.9's `run.sh`
   writes the toolhead, heater and level boards with `IAPCommand` (`/dev/ttyS5`, `ttyS4`,
   `ttyS7`) and the main board's `mainBoardGD.hex` with `ISPCommand`, and touches `Update`
-  again when a write fails; not yet run on the unit.
+  again when a write fails. Run on the unit twice on 2026-12-30: all four boards written both times.
   **Stock's images checked (2026-12-09, offline):** `flash_iap.py --printer creator5
   --check-image` accepts all three (`eBoard.hex` 0x08010000-0x0801AA3C, 43,580 bytes, 43 frames;
   `heaterBoard.hex` 0x08010000-0x080187BC, 34,748 bytes, 34 frames; `levelBoard.hex`
@@ -446,7 +451,78 @@ creator5` from the bring-up system, the boards held in their boot stage by the U
 | Parity or ack byte differs from the AD5X | Medium | `detect` and `sync-test` first; the tool takes the board's own ack (0x06, 0x01 on the level board), and an unexpected one is checked with identify before anything else |
 | `PG0` probe on our toolhead firmware | Certain if `probe-stock.cfg` is included by hand | `S60kiln-boards-wake` includes `probe-kiln.cfg` instead, and `[creator5_stock_probe]` stops Klipper on a stale include (section 3) |
 | Boot stage damaged by a write | Unknown, not seen on the AD5X | No way back but SWD: find the headers before the toolhead, if possible |
-| Stock app started by mistake after flashing | Harmless: protocol error | Flash stock back to use stock |
+| Stock's system started after flashing | Its armed board update writes Flashforge's firmware to all four boards (section 5.6); not armed (flashed by hand): a protocol error | Don't switch off while it writes; Kiln OS writes its own again at its next start |
+
+### 5.6 The automatic update
+
+An owner never flashes a board. `creator5-mcu` (`buildroot/board/creator5/boards-update/`)
+does what `ad5x-mcu` does on the AD5X ([../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md),
+"Automatic updates"): `S60kiln-boards-wake` runs `creator5-mcu boot` at every start, before it
+wakes the boards and before Klipper.
+
+1. **Main board**: asked for its version (Klipper's `identify` on `ttyS2`). Another one, or no
+   answer: written with `kiln-flash-gd32` through the chip's ROM boot loader. That can't be
+   overwritten, so a write that was cut off is done again at the next start.
+2. **Heater, toolhead, level board**: written when their last write on record
+   (`/data/ad5x/mcu/<board>`) isn't this image's version. The record goes before a write and
+   comes back after the board answered with the new version.
+   - Its boot stage waits (after a power-on): written at once, before anything starts its
+     application.
+   - It runs another Kiln version (an update of Kiln OS): asked for its boot stage with
+     Klipper's serial request, then written. No power-off.
+   - It runs Flashforge's firmware (right after an install): the screen asks to switch the
+     printer off and on, and the next start writes it. After three times in a row the screen says
+     that the update failed instead.
+   - **A write that was cut off:** `kiln-boards-flash` makes the mark
+     `/data/ad5x/mcu/<board>.writing` before the first frame and removes it once the board answers
+     with the new firmware. While the mark is there `kiln-boards-wake` doesn't start that board,
+     whoever asks (start-up, Klipper's restart, by hand): half a program must not run, least of
+     all on the heater board. The board waits in its boot stage and is written after the next
+     power-on.
+3. Before the first write this start is marked good (`S99ad5x-booted early`). Until then the boot
+   flag names the other slot, and after a power cut there Flashforge's system or the recovery OS
+   would start instead of the Kiln OS that finishes the write. The cost: if this start hangs
+   later on, the next one doesn't fall back to the other slot.
+4. Once every board has this image's firmware, Klipper is turned on (`klipper.enable`, once).
+
+**The way back is armed first.** Before the first write it creates `Update` in the newest folder
+of Flashforge's `PROGRAM/control/` on `usershare`. Kiln OS never runs it. Flashforge's
+`app_startup.sh` looks for it and runs its `run.sh`, which writes all four boards, so its system
+puts its firmware back when it starts again (run on a Creator 5 Pro on 2026-12-30).
+
+A normal start asks only the main board and takes about a second (1.3 s on the 5 Pro).
+`/data/ad5x/mcu.disable` turns it off; `creator5-mcu status` and `/data/ad5x/mcu/log` say what it
+did. When the waker finds a board with another version than its record (written by hand since), or
+a board that doesn't answer (a write by something else that was cut off), the record is
+dropped and the board updated, after a power-off if its boot stage isn't waiting.
+
+**The firmware** is in the repository, as the AD5X's: `klipper/mcu-firmware/creator5/<version>/`,
+named by `klipper/mcu-dicts/FLASHED_CREATOR5`, built with the compiler that
+`tools/arm_toolchain.version` names. The main board has a version of its own
+(`MAINBOARD_VERSION`), because its motor control isn't in Klipper's tree: `tools/build_mcu.sh`
+makes the version follow those sources. Before 2026-12-30 two different main board files both
+said `v0.13.0-822-g37d3df6ef`.
+
+Which compiler matters: Arm's 10.3-2021.10 and Ubuntu's 10.3-2021.07 are both "GCC 10.3" and make
+different files from the same sources.
+
+**Tested:** `tools/test_creator5_mcu.py`, simulated boards: the power cut at every step, from
+Flashforge's firmware, from an older Kiln version and from a half-written board; each time the
+next starts finished it. On one Creator 5 Pro (2026-12-30): the four files of this version run
+there, and `creator5-mcu` finds nothing to do. With older Kiln firmware put back on the main and the
+level board it armed Flashforge's update and updated both without a power-off; the level board's
+boot stage read back the same. Then an image with it was installed: at its first start it found
+all four boards up to date and Klipper connected; a two-color print with ten tool changes ran on
+this firmware without a fault. From Flashforge's
+firmware (2026-12-30): after a return to stock, an install from a USB stick started Kiln OS with
+Flashforge's firmware on all four boards. It wrote all four in one start, without a power-off: with the
+stick stock hadn't woken the small boards, so they still waited in their boot stage. The three boot
+stages read back byte for byte as before. Flashforge's own update putting its firmware back works too
+([recovery-os.md](recovery-os.md)). The "switch off and on" screen came up there too
+(2026-12-30, after a second return and an install without a power-off in between); HelixScreen's
+"Printer Firmware Disconnected" message then covered it. Switched off and on, the next start wrote
+the three small boards. Not yet on a printer: the heater and toolhead boards' update without a
+power-off from an older Kiln version (the request was tried by hand), a plain Creator 5.
 
 ## 6. Level board (N32G430)
 
@@ -498,7 +574,8 @@ OpenCreator's N32G430 port and its detector are not used, not even as a referenc
 
 ### 6.2 The probe counter (patch 0009)
 
-`STM32_FREQCOUNT` (`src/stm32/freqcount.c`, N32G430 only), reciprocal counting:
+`STM32_FREQCOUNT` (`src/stm32/freqcount.c`; here the N32G430's, patch 0018 adds the toolhead's
+N32G455), reciprocal counting:
 
 - TIM8 counts the signal's edges on its external clock input (PA0, AF8; prescaler and filter
   set by the host) and ends a block every *n* counts. The block end (update, sent as TRGO) makes
@@ -511,8 +588,8 @@ OpenCreator's N32G430 port and its detector are not used, not even as a referenc
   and to mainline's `trigger_analog`, which stops a homing or probing move when the value
   passes a threshold. The value is `(n << shift) / ticks` in frequency mode (grows with the
   frequency) or `(ticks << shift) / n` in period mode (grows as the frequency drops):
-  `trigger_analog` triggers on a rising value, and which way the coil goes near its target is not
-  verified.
+  `trigger_analog` triggers on a rising value. On the printer a touch on the bowl raises the
+  frequency and a sideways push can lower it ([tool-alignment.md](tool-alignment.md)).
 - Commands: `config_freqcount oid`, `freqcount_attach_trigger_analog oid trigger_analog_oid`,
   `query_freqcount oid rest_ticks flags shift filter prescale` (`rest_ticks=0` stops). Errors
   (`OVERRUN`: a block end was missed or the buffer was full; `RATE_TOO_HIGH`: still too fast with
@@ -547,8 +624,10 @@ y_offset: 0
 ```
 
 Values are Hz in frequency mode and the oscillator period in ns in period mode (the dump's
-column is named after the mode: `freqcount/dump_freqcount`). Like `klipper/creator5/` as a
-whole, nothing installs the module yet, and `creator5.cfg` doesn't use it.
+column is named after the mode: `freqcount/dump_freqcount`). The
+image installs the module, but Kiln's configs don't use it through `probe_eddy_current`:
+`creator5_rise_trigger` takes its counter for the probe pin (`probe-kiln.cfg`) and the alignment
+bowl (`level-board.cfg`).
 
 Checked offline: `tools/test_creator5_eddy.py` (stand-in printer and MCU; with a Klipper
 `klippy/` argument also Klipper's own `bulk_sensor`), and Klipper's batch mode (`klippy.py`
@@ -561,21 +640,17 @@ starts the counter and arms `trigger_analog` with the calibrated threshold.
 
 - **Whether the boot stage starts our image.** It does (section 5.2, 2026-12-12); what it
   answers EOT with (`V`, 0x00) is not understood.
-- **The oscillator**: its frequency (one recovery estimates about 1 MHz from stock's timing;
-  `min_sensor_hz`/`max_sensor_hz` leave room), and whether it drops (period mode, what the same
-  recovery reads) or rises near its target.
-- **What the probe senses.** Kiln's docs call it the bed probe, and stock's `e_stop` checks
-  X/Y/Z positions against the level board ([stock-klipper.md](stock-klipper.md)). If the coil
-  is fixed and senses the nozzle, `PROBE` over it gives a nozzle height (tool offsets), not a bed
-  mesh.
+- **The oscillator**: known since 2026-12-12, about 1 391 450 Hz at rest; a touch on the bowl
+  raises it, a sideways push can lower it ([tool-alignment.md](tool-alignment.md)).
+- **What the probe senses.** Known since 2026-12-10: the tool alignment bowl under the build plate.
+  It gives nozzle heights and X/Y offsets, not a bed mesh.
 - **PA1**: stock drives it high at start (MF; what it switches is not known, perhaps the
   oscillator's supply). Our firmware leaves it alone; an `[output_pin]` on `levelboard:PA1` can
   set it once its purpose is known.
 
-On the printer, after the toolhead board (section 5.2): flash it the same way (the boot stage
-acks `A` with 0x01), `identify` at 230400 (`MCU` `n32g430`, 128 MHz), then the dump with nothing
-near the coil and with something near it, which shows the frequency and its direction; then
-choose the mode and calibrate.
+These steps are done on the printer: the board was flashed on 2026-12-12 (section 5.2), and
+`creator5_tool_align` measures the bowl with it in frequency mode
+([tool-alignment.md](tool-alignment.md)).
 
 ### 6.5 What is shared with the AD5X, and what isn't
 
@@ -590,5 +665,6 @@ choose the mode and calibrate.
   (`stm32f1.c`), whose RCC, GPIO and AFIO layout the N32G430 doesn't have.
 - **Probing**: the same mainline probe interface as the AD5X (above). The AD5X's probe macros
   (`_CHECK_Z`, the print start Z check in `ad5x.cfg`) are built around its nozzle-contact probe
-  and the weighing board's tare; the Creator 5 config has no counterpart yet, and what the
-  level board's probe measures (6.4) decides whether they can be shared.
+  and the weighing board's tare; the Creator 5 has neither. It probes the bed
+  with the toolhead's pin and an empty carriage (`probe-kiln.cfg`, `probe-common.cfg`), so they
+  aren't shared.

@@ -28,7 +28,7 @@ static const struct {
 	[CMD_BACKUP]        = { "CMD_BACKUP",        "ad5x-backup {DRY} {ALL} {DEST}" },
 	[CMD_RESTORE]       = { "CMD_RESTORE",       "ad5x-restore {DRY} {SRC} {PARTS}" },
 	[CMD_RESTORE_STOCK] = { "CMD_RESTORE_STOCK", "ad5x-restore-stock {DRY}" },
-	[CMD_RETURN_CHECK]  = { "CMD_RETURN_CHECK",  "ad5x-return-stock --check {SPL} {WIPE}" },
+	[CMD_RETURN_CHECK]  = { "CMD_RETURN_CHECK",  "ad5x-return-stock --check {SPL} {WIPE} || [ $? = 2 ]" },
 	[CMD_RETURN_STOCK]  = { "CMD_RETURN_STOCK",  "ad5x-return-stock --yes {SPL} {WIPE}" },
 	[CMD_STOCK_COPY_USB] = { "CMD_STOCK_COPY_USB", "ad5x-stock-copy usb" },
 	[CMD_BOOTLOADER_CHECK] = { "CMD_BOOTLOADER_CHECK", "ad5x-bootloader-install --check" },

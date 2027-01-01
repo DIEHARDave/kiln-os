@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Mon, 21 Dec 2026 20:00:00 -0700
+Subject: [PATCH] sound: PCM pipe backend on request (HELIX_PCM_PIPE=yes)
+
+Upstream builds the PCM pipe sound backend (PCM streamed to the rootfs
+aplay) only into its unified MIPS target. The FLSUN V400's Speeder Pad
+has a sound card (the A133's codec) and Kiln OS's image for it carries
+aplay, but HelixScreen is built there from the armv7 Buildroot target
+(ad5m-br). With HELIX_PCM_PIPE=yes on the make command line the backend
+is built into any target; Kiln's package passes it only for an image
+with aplay. The backend is probed after the others, as on MIPS, and
+starts aplay only for a burst of sound, so the card stays free for
+Klipper's player between sounds.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+--- a/Makefile
++++ b/Makefile
+@@ -575,7 +575,9 @@
+ # HelixScreen binary cannot reach libasound (the K1 series): PCM is piped to a
+ # child player. Compiled into the unified MIPS build and probed at runtime after
+ # jz_pwm, so an AD5X keeps its piezo and a board with neither falls through.
+-ifneq (,$(filter mips k1 ad5x,$(PLATFORM_TARGET)))
++# HELIX_PCM_PIPE=yes (Kiln OS): any other target too, for a printer whose
++# image has a sound card and aplay (the FLSUN V400's codec).
++ifneq (,$(filter mips k1 ad5x,$(PLATFORM_TARGET))$(filter yes,$(HELIX_PCM_PIPE)))
+     PCM_PIPE_CXXFLAGS := -DHELIX_HAS_PCM_PIPE
+ else
+     APP_SRCS := $(filter-out $(SRC_DIR)/sound/pcm_pipe_sound_backend.cpp,$(APP_SRCS))

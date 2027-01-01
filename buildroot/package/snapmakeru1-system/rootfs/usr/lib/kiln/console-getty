@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# getty on the device behind /dev/console, at the speed the kernel set
+dev=$(awk '{print $NF}' /sys/class/tty/console/active 2>/dev/null)
+[ -n "$dev" ] && [ "$dev" != tty0 ] && [ -c "/dev/$dev" ] || { sleep 3600; exit 0; }
+exec /sbin/getty -L 0 "$dev" vt100

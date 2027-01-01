@@ -47,11 +47,11 @@ send them again.
 The quickest start: Kiln's OrcaSlicer profiles (OrcaSlicer 2.5) have the
 machine G-code below already in, for every nozzle size, plus process and
 filament profiles. Download `kiln-ad5x-orcaslicer-profiles.zip` from
-[kiln-orca's latest release](https://github.com/djvalic/kiln-orca/releases/latest),
+[kiln-orca's latest release](https://github.com/kilnos-labs/kiln-orca/releases/latest),
 then File > Import > Import Configs... and pick the zip; choose the printer
 for your nozzle, for example **AD5X 0.4 nozzle (Kiln)**. What they set and
 what still needs a print test:
-[kiln-orca/profiles](https://github.com/djvalic/kiln-orca/blob/main/profiles/README.md).
+[kiln-orca/profiles](https://github.com/kilnos-labs/kiln-orca/blob/main/profiles/README.md).
 The rest of this page is for setting up your own profile.
 
 ## Recommended machine G-code
@@ -75,10 +75,11 @@ SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]
   plugin, on by default) and the tower purges, with "Flush into objects'
   infill" or "Flush into objects" if they are on. The value stays on the
   printer until a file sets another one, so every file sets it.
-- `PRINT_START` (`docs/print-start.md`): home, heat, purge and brush at
-  the box, bed heat soak, mesh of the print area, the saved Z offset, then
-  the first slicer tool loaded from its IFS slot (T0 = slot 1 unless
-  `IFS_MAP_TOOL` maps it).
+- `PRINT_START` (`docs/print-start.md`): home, then the first slicer tool
+  loaded from its IFS slot (T0 = slot 1 unless `IFS_MAP_TOOL` maps it) at
+  the box while the bed heats, only when it isn't in the nozzle already,
+  brush, bed heat soak, mesh of the print area, the saved Z offset and the
+  prime line.
 - The temperatures come from the **filament** profile: for PLA as
   Flashforge's Generic PLA, set Nozzle (initial layer and other layers) to
   220 and the bed for every plate type to 55 (first layer) / 50 there. Because this line has the temperature
@@ -127,10 +128,12 @@ purge less, measure what your printer needs once:
 `IFS_PURGE_TEST FROM=<dark slot> TO=<light slot>` prints a row of dots on
 the bed front, and `IFS_PURGE_RESULT DOT=<first clean dot>` saves it
 (`docs/deviations-from-stock.md`, "Colour-change purge length"); every
-colour change then purges once, the push plus that length.
+colour change then purges once, the push plus that length. Or let the two
+colours decide the length: `purge_by_color` (`docs/ifs-purge-tuning.md`).
 
 With the prime tower on, the start G-code above sets purge mode 0: the
-printer only primes the nozzle at the box (12 mm), and OrcaSlicer's tower
+printer only primes the nozzle (12 mm; on layer 1 at the box, from layer
+2 on usually at the tower), and OrcaSlicer's tower
 and flush volumes do the purging; "Flush into objects' infill" and "Flush
 into objects" (per object) move part of it into the print
 (`docs/zmod-compat.md`, "Purge modes").
@@ -145,7 +148,7 @@ The printer pulls the new filament back 3 mm after its purge, and these put
 it back exactly. Flashforge's own AD5X profile (5 mm and -3) leaves 2 mm
 too much.
 
-**Timelapse G-code** (only with the [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) plugin)
+**Timelapse G-code** (only with the [kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse) plugin)
 
 ```
 TIMELAPSE_TAKE_FRAME
@@ -169,6 +172,11 @@ Kiln OS keeps the IFS slots in Moonraker's database, namespace `lane_data`,
 in the format the AFC filament changer uses (Moonraker component
 `kiln_lanes`, `moonraker/components/kiln_lanes.py`):
 
+On the Creator 5 the same records hold the four tools: T0 is `lane1`
+(`"lane": "0"`) through T3 `lane4`, set with `KILN_SET_MATERIAL T=<n>`
+(the same parameters as `IFS_SET_MATERIAL SLOT=`) or the setup wizard's
+Filament step; a tool whose filament switch reads empty is an empty lane.
+
 | Record | Fields |
 |---|---|
 | `lane1` .. `lane4` (IFS slot 1-4) | `lane`: slicer tool `"0"`..`"3"` (slot 1 = T0); `material` (`""` when the slot has no filament or no type); `color` (`#RRGGBB`); `nozzle_temp`; `bed_temp` (the slot's `BED_TEMP`, else 0); `filament_id` (the slot's `FILAMENT_ID` exactly as set, else Kiln's OrcaSlicer profile for the slot's type, see below; no key for other types or an empty slot); `spool_id` (the slot's `SPOOL_ID`, else null); `vendor_name`, `name` (the slot's `VENDOR` and `NAME`, no key when not set); `scan_time` (UTC, set when the slot changes; empty until the first change); `writer`: `"kiln"`. The slot's values are set with `IFS_SET_MATERIAL` (plugin API 1.12) |
@@ -178,11 +186,20 @@ It's updated whenever a slot's material, colour or temperature changes
 slots that changed.
 
 OrcaSlicer's **Moonraker printer agent** reads it and fills its filament
-list with what is loaded. In OrcaSlicer 2.5 it is off by default: turn on
-Preferences > Developer > Experimental Features > "Use printer agents
-instead of print hosts", then pick the printer in the Device tab and sync
-the filaments. Without that option OrcaSlicer uploads as before and ignores
-`lane_data`.
+list with what is loaded. In OrcaSlicer 2.5 it is off by default. To turn it
+on:
+
+1. Preferences > Developer > Experimental Features: turn on "Use printer
+   agents instead of print hosts".
+2. Printer settings > Basic information > Advanced > Printer Agent: pick
+   **Moonraker** (Advanced mode; not "Orca") and save the printer preset.
+3. Pick the printer in the Device tab and sync the filaments.
+
+If OrcaSlicer asks for a printer access code, the Printer Agent isn't
+Moonraker yet: Kiln OS has no access code (that's Flashforge's own
+firmware). OrcaSlicer's Device tab then doesn't connect, while Device (Web)
+still shows Fluidd. No plugin is needed for any of this. Without the option
+in step 1 OrcaSlicer uploads as before and ignores `lane_data`.
 
 `filament_id` names the filament profile OrcaSlicer picks for the slot.
 For the IFS types it is the id of Kiln's own filament profile (the
@@ -222,6 +239,11 @@ leaves the namespace to AFC: at each Klipper start it checks for AFC's
 `lane1`..`lane4` records it wrote, so OrcaSlicer and Fluidd list each slot
 once. Any other record is left as it is.
 
+When AFC or Happy Hare is turned off or removed, their old records
+(`T0`..`T3`, `lane0`) would stay in the database, and OrcaSlicer would take
+those instead of Kiln's. Kiln removes them at the next Klipper start (up to
+v1.3.1-rc8 it didn't: OrcaSlicer went on showing the old filament).
+
 - **`filament_id`**: the slot's `FILAMENT_ID` (a linked Spoolman spool's
   `orca_filament_id`, or one picked on the screen) wins; without it,
   Kiln's id for the type, or none. A new type in the slot (another spool)
@@ -239,15 +261,34 @@ Read it by hand:
 
 A slicer tool T0-T3 loads IFS slot 1-4 unless the file maps it otherwise
 with `IFS_MAP_TOOL TOOL=n SLOT=m` (per print). The separate OrcaSlicer
-plugin [kiln-orca](https://github.com/djvalic/kiln-orca) adds those lines to exported
+plugin [kiln-orca](https://github.com/kilnos-labs/kiln-orca) adds those lines to exported
 G-code by matching each tool's material and colour against the slots.
 
 To print with whatever is loaded, without a plugin: `IFS_MAP_MODE MODE=loaded`
 (saved; it applies at each print start). Each tool then goes to the loaded slot
-with the same material and the nearest colour, read from the file's
+with the same material and the nearest color, read from the file's
 `; filament_type` and `; filament_colour` lines when it starts, so an older
 file that maps to the wrong slot is corrected too. Without those lines, tools
 use the loaded slots in slot order; with only slot 2 loaded, every tool uses it.
+
+"Nearest" is how different two colors look (distance in the Oklab color space, a
+wrong hue counting 1.5 times a wrong lightness), not the difference of their RGB
+numbers. Different filaments the file prints
+with get a slot each, as long as every one of them stays about as close to its
+color as with its nearest slot (at most 0.02 further, a barely visible
+difference in lightness, less in hue). If that isn't possible, each takes its nearest slot, two may share
+one, and the console says so a second after the start. Examples, all PLA:
+
+| The file's colors | Loaded | Slots |
+|---|---|---|
+| pale magenta `#FF80FF`, yellow, light cyan `#89DCF8`, white | magenta, yellow, cyan, white | 1, 2, 3, 4 |
+| white, very light gray `#F5F5F5` | white, blue | 1, 1 (blue would be wrong) |
+| two grays, `#F5F5F5` and `#F6F6F6` | `#F0F0F0`, `#F8F8F8` | 1, 2 |
+
+If no loaded color is close, a tool still gets the nearest one: with only black
+and bright green loaded, red prints black. Load the color, or say which slot to
+use with `IFS_MAP_TOOL`.
+
 An `IFS_MAP_TOOL` line in the file still wins, so a file exported by the
 kiln-orca plugin keeps the map the plugin wrote.
 `IFS_MAP_MODE MODE=fixed` goes back to T0-T3 -> slots 1-4. An explicit

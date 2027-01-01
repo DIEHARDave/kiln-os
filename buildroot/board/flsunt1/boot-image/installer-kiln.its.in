@@ -1,0 +1,86 @@
+/*
+ * FIT for the USB installer (board/flsunt1/usb-install): the structure of
+ * FLSun's own recovery partition, which FLSun's U-Boot starts in recovery
+ * mode: images fdt / kernel / ramdisk / resource, configuration "conf",
+ * sha256 hashes. Load 0xffffff02 is Rockchip U-Boot's marker for
+ * "use ramdisk_addr_r" (0xffffff00 / 0xffffff01: fdt_addr_r /
+ * kernel_addr_r). The ramdisk is a gzip cpio; the kernel unpacks it.
+ * post-image.sh fills @FDT@, @KERNEL@, @RAMDISK@, @RESOURCE@.
+ */
+/dts-v1/;
+
+/ {
+	description = "Kiln OS FLSUN T1 USB installer";
+	#address-cells = <1>;
+
+	images {
+		fdt {
+			data = /incbin/("@FDT@");
+			type = "flat_dt";
+			arch = "arm";
+			compression = "none";
+			load = <0xffffff00>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		kernel {
+			data = /incbin/("@KERNEL@");
+			type = "kernel";
+			arch = "arm";
+			os = "linux";
+			compression = "none";
+			entry = <0xffffff01>;
+			load = <0xffffff01>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		ramdisk {
+			data = /incbin/("@RAMDISK@");
+			type = "ramdisk";
+			arch = "arm";
+			os = "linux";
+			compression = "none";
+			load = <0xffffff02>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		resource {
+			data = /incbin/("@RESOURCE@");
+			type = "multi";
+			arch = "arm";
+			compression = "none";
+
+			hash {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "conf";
+
+		conf {
+			rollback-index = <0x00>;
+			fdt = "fdt";
+			kernel = "kernel";
+			ramdisk = "ramdisk";
+			multi = "resource";
+
+			signature {
+				algo = "sha256,rsa2048";
+				padding = "pss";
+				key-name-hint = "dev";
+				sign-images = "fdt", "kernel", "ramdisk", "multi";
+			};
+		};
+	};
+};

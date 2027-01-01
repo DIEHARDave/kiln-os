@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the "runtime" features found at this start, before Klipper
+# (S61) and Moonraker (S62) read them
+case "$1" in
+start | restart) /usr/lib/kiln/device/probe-features ;;
+esac
+exit 0

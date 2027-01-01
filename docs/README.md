@@ -24,11 +24,18 @@ not yet in the public copy on GitHub.
 - [creator5/opencreator-and-kiln-os.md](creator5/opencreator-and-kiln-os.md): how Kiln OS on the Creator 5 differs from OpenCreator, and what it owes to it.
 - [borrowed.md](borrowed.md): every piece Kiln OS takes from zMod, Kalico and OpenCreator, with source, license and changes.
 - [orcaslicer.md](orcaslicer.md): OrcaSlicer with Kiln OS.
+- [ifs-purge-tuning.md](ifs-purge-tuning.md): shorter purges and faster colour changes on the AD5X, and how to measure the values.
 - [sound.md](sound.md): the speaker, chimes, `M300` and MIDI files.
 - [logs.md](logs.md): where the logs are and how to get more detail.
 - [network.md](network.md): Ethernet and Wi-Fi with NetworkManager, the files you edit, the old way and the safety net.
 - [memory.md](memory.md): 256 MiB and 512 MiB boards, and what Kiln OS changes at start-up for each.
 - [web-interface.md](web-interface.md): Fluidd or Mainsail on the printer's address, and how to switch.
+
+## Adding a printer
+
+- [porting-checklist.md](porting-checklist.md): what a printer needs before others can install Kiln OS on it, as a list to tick off.
+- [devices.md](devices.md): how a printer is described, and where its files go.
+- [multihead/README.md](multihead/README.md): printers with several heads (tool changers): the shared code, and adding one, with a starting point for the Snapmaker U1.
 
 ## Writing plugins
 
@@ -81,14 +88,38 @@ Each printer's hardware and stock behaviour has its own folder.
 
 ### Flashforge Creator 5 / 5 Pro (`creator5/`)
 
-**Experimental.** Kiln OS doesn't run on the Creator 5 yet: the port is in bring-up, no install or update files are published for it, and nothing in this folder is for a printer you rely on.
+**Experimental.** Kiln OS runs on one Creator 5 Pro. Releases have install and update files from v1.3.1 on; Kiln OS writes its own firmware to the printer's four boards at its first start. The install file has not been tried on a printer yet. Nothing in this folder is for a printer you rely on.
 
 - [creator5/README.md](creator5/README.md): what the port covers, its state, and the plan.
+- [creator5/first-install.md](creator5/first-install.md): the first install from Flashforge's firmware, and what was tested.
+- [creator5/changes.md](creator5/changes.md): what changed for it since v1.3.1-rc8.
 - [creator5/hardware.md](creator5/hardware.md): the boards, MCUs, buses and pins, as the stock firmware shows them.
 - [creator5/emmc-layout.md](creator5/emmc-layout.md): the stock eMMC partitions and boot chain.
 - [creator5/stock-klipper.md](creator5/stock-klipper.md): the stock Klipper configuration, and what each part needs on mainline.
 - [creator5/bring-up.md](creator5/bring-up.md): testing Kiln's kernel from RAM, safely: how it works and the log of each run.
+- [creator5/tool-lock.md](creator5/tool-lock.md): the tool lock: half-seated tools no switch shows, the measurements, the second squeeze, when to calibrate again.
 - [creator5/klipper.md](creator5/klipper.md): the draft mainline Klipper config and the main board's motor setup module: what is mapped from stock, what is left out and why, open questions, the test order.
+
+### Flashforge Adventurer 5M (`ad5m/`)
+
+**Experimental**; no install files are published.
+
+- [ad5m/device.md](ad5m/device.md): the printer at a glance (generated from its `device.toml`).
+- [ad5m/README.md](ad5m/README.md): what works, how the image is built, installed, updated and removed, and what differs on a printer with 128 MB.
+
+### FLSun deltas: FLSUN T1 Pro, V400 (`flsun/`, `flsunt1/`, `flsunv400/`)
+
+**Experimental.** Kiln OS runs from a microSD card on both; FLSun's own
+system stays on the eMMC.
+
+- [flsun/README.md](flsun/README.md): Kiln OS on FLSun's deltas, what works and what differs between the two.
+- [flsun/install.md](flsun/install.md): writing the card, the first start, the mainboard firmware question.
+- [flsun/setup-and-print.md](flsun/setup-and-print.md): the config layers, the printers' own values, calibration and the first print.
+- [flsun/wifi.md](flsun/wifi.md): Ethernet and Wi-Fi.
+- [flsun/updates.md](flsun/updates.md): the A/B slots on the card, updates, and the way back from a failed one.
+- [flsun/return-to-stock.md](flsun/return-to-stock.md): back to FLSun's system.
+- [flsunt1/README.md](flsunt1/README.md), [flsunt1/hardware.md](flsunt1/hardware.md), [flsunt1/bring-up.md](flsunt1/bring-up.md): the T1's Linux board (Rockchip RV1109), its hardware, and how its image is built.
+- [flsunv400/README.md](flsunv400/README.md), [flsunv400/hardware.md](flsunv400/hardware.md), [flsunv400/bring-up.md](flsunv400/bring-up.md): the V400's Speeder Pad (Allwinner A133), its hardware, and how its image is built.
 
 ## Internal notes
 

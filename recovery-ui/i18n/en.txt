@@ -151,6 +151,8 @@ why_ffspl	no saved copy of this printer's Flashforge boot loader (boot.img), so 
 why_wipe	Kiln OS's settings and files can't be removed safely now
 why_other	a safety check failed (details: Logs > This session)
 rs_done_already	Done. Switch the printer off and on: Flashforge's firmware starts.
+rs_done_boards	Done. Switch the printer off and on: Flashforge's firmware starts and updates the printer's boards first. Don't switch it off again until Flashforge's screen appears.
+rs_no_copy	No copy of this printer's Flashforge files found. Put the folder kiln-stock-backup, if you saved one, on a USB stick, then tap Check.
 rs_no_files	No Flashforge files found. Put Flashforge's update file (AD5X-….tgz, from Flashforge's website) on a USB stick, then tap Check.
 rs_spl_box	Also put back Flashforge's own boot loader
 rs_spl_missing	Flashforge's own boot loader can't be put back: this printer's saved copy of it (boot.img) wasn't found. Flashforge's firmware works all the same: Kiln's boot loader starts it.

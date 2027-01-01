@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 05:43:37 +0000
+Subject: [PATCH 11/17] Bluetooth: hci_bcm: check the default address without a
+ patch file
+
+bcm_setup() returns early when no patch file (.hcd) was loaded, before
+btbcm_finalize(), so btbcm_check_bdaddr() never runs. A BCM43430A1 on
+its ROM firmware then comes up configured with the chip's default
+address AA:AA:AA:AA:AA:AA, the same on every board, and bluetoothd uses
+it.
+
+Check the address on that path too, and set the device tree fallback as
+the normal path does, so such a controller comes up unconfigured until
+it gets an address (local-bd-address, or mgmt Set Public Address).
+
+Tested on the FLSUN Speeder Pad (BCM43430A1, no .hcd): "Using default
+device address (aa:aa:aa:aa:aa:aa)", hci0 unconfigured; after
+btmgmt public-addr the controller runs with the new address and
+bluetoothd takes it.
+
+---
+ drivers/bluetooth/hci_bcm.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/bluetooth/hci_bcm.c b/drivers/bluetooth/hci_bcm.c
+index 9a103db7e..964996adf 100644
+--- a/drivers/bluetooth/hci_bcm.c
++++ b/drivers/bluetooth/hci_bcm.c
+@@ -595,8 +595,19 @@ static int bcm_setup(struct hci_uart *hu)
+ 	if (err)
+ 		return err;
+ 
+-	if (!fw_load_done)
++	if (!fw_load_done) {
++		/* No patch file: the controller runs its ROM firmware with
++		 * the address it booted with, which may be the chip's
++		 * default (BCM43430A1: AA:AA:AA:AA:AA:AA). Check it here as
++		 * btbcm_finalize() would, so such a controller comes up
++		 * unconfigured and gets its address from the device tree or
++		 * from user space (mgmt Set Public Address).
++		 */
++		btbcm_check_bdaddr(hu->hdev);
++		if (hci_test_quirk(hu->hdev, HCI_QUIRK_INVALID_BDADDR))
++			hci_set_quirk(hu->hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
+ 		return 0;
++	}
+ 
+ 	/* Init speed if any */
+ 	if (bcm->dev && bcm->dev->init_speed)

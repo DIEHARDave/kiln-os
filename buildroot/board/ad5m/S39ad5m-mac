@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AD5M image only (board/ad5m/post-build.sh installs it): gives eth0 the
+# address Flashforge's system gives it (/etc/MAC on its root partition), so
+# the router gives the printer the same IP address. Without it the network
+# driver makes one up. Before S40ad5x-network; NetworkManager keeps it.
+umask 022
+. "${AD5X_LIB:-/usr/lib/ad5x}/device.sh"
+
+[ "$1" = start ] || exit 0
+M=/run/stock-root
+dev=$(kiln_part rootfs) || exit 0
+mkdir -p $M
+if mount -t ext4 -o ro,noload "/dev/$dev" $M 2>/dev/null; then
+	mac=$(tr -d ' \r\n' < $M/etc/MAC 2>/dev/null |
+		grep -Eix '([0-9a-f]{2}:){5}[0-9a-f]{2}')
+	umount $M
+fi
+rmdir $M 2>/dev/null
+if [ -n "$mac" ] && ip link set dev eth0 address "$mac"; then
+	echo "mac: eth0 has Flashforge's address"
+else
+	echo "mac: eth0 keeps the driver's address"
+fi
+exit 0

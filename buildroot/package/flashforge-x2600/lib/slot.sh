@@ -87,6 +87,29 @@ boot_loader() {
 	*) echo unknown ;;
 	esac
 }
+# gpt_beyond FILE SECTORS: FILE (a disk, or its first sectors) has a
+# primary GPT header (EFI PART at offset 512, my_lba 1) whose last usable
+# LBA is past the last sector of a disk of SECTORS sectors: a header
+# written for a larger eMMC (issues #29, #68). Says so in one line, with
+# the alternate LBA too, and returns 0; says nothing and returns 1
+# otherwise (a good header, no header, an unreadable FILE or SECTORS not a
+# number). Reads only. Kiln's 6.6 and 7.3 take such a header when every
+# partition fits (kernel patches 0023 and 0092); older builds of them and
+# Kiln's U-Boot refuse it and find no partitions.
+gpt_beyond() {
+	gb_s=$2
+	[ "$(dd if="$1" bs=8 skip=64 count=1 2>/dev/null)" = "EFI PART" ] || return 1
+	# shellcheck disable=SC2046 # the four numbers, split on purpose
+	set -- $(dd if="$1" bs=8 skip=67 count=4 2>/dev/null | od -An -t u8)
+	[ $# = 4 ] || return 1
+	# small numbers only (an u8 past 2^63 would wrap in the shell's sums)
+	for gb_v in "$gb_s" "$@"; do
+		case $gb_v in ''|*[!0-9]*|??????????*) return 1 ;; esac
+	done
+	# $1 my_lba, $2 alternate_lba, $3 first_usable_lba, $4 last_usable_lba
+	[ "$1" = 1 ] && [ "$gb_s" -gt 0 ] && [ "$4" -ge "$gb_s" ] || return 1
+	echo "eMMC GPT header written for a larger disk (last usable LBA $4, alternate LBA $2, eMMC $gb_s sectors)"
+}
 # kernel_same SRC DEV: DEV holds SRC: a partition as a whole (cmp), a
 # file in DEV's first bytes (a kernel partition is longer than its uImage)
 kernel_same() {

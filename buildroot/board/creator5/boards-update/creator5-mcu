@@ -1,0 +1,315 @@
+#!/bin/sh
+# creator5-mcu: keeps the Creator 5's four boards on the Klipper firmware this
+# image was tested with, as ad5x-mcu does on the AD5X
+# (docs/creator5/board-firmware.md, "The automatic update").
+#
+# "boot" runs at every start, before Klipper (S60kiln-boards-wake):
+#   - main board: asks its firmware for its version (Klipper "identify" on
+#     ttyS2). Anything else than MAINBOARD_VERSION, or no answer: written
+#     with kiln-flash-gd32 through the chip's ROM boot loader, which can't be
+#     overwritten, so a write that was cut off is done again at the next start;
+#   - heater, toolhead, level board: only Flashforge's boot stage can write
+#     them. It waits after a power-on, until it is told to start the
+#     application, and after a request to an application that runs Klipper.
+#     A board whose last write on record ($ST/NAME) isn't VERSION is written
+#     while its boot stage waits, before anything starts its application. One
+#     that runs another version is asked for the boot stage first. Only when
+#     that doesn't bring it (Flashforge's own firmware, right after an
+#     install) the screen asks to switch the printer off and on, and the next
+#     start writes it.
+# A small board whose write was cut off (the mark $ST/NAME.writing, from
+# kiln-boards-flash) isn't started by anything, kiln-boards-wake sees to
+# that: it waits for the write after the next power-on.
+# When every record says VERSION, no board is asked for anything here but the
+# main board: a normal start costs under a second.
+#
+# Before the first write, Flashforge's own board update is armed (the file
+# Update in its control directory): Kiln OS never runs it, but when
+# Flashforge's system starts again it puts its firmware back on all four.
+#
+# usage: creator5-mcu boot            at start-up; exit 0 every board is on
+#                                     this image's version, 1 not
+#        creator5-mcu verify DIR      after the boards were woken:
+#                                     kiln-boards-wake's --state DIR. A board
+#                                     that answered another version than its
+#                                     record, or nothing: the record goes
+#                                     (exit 1), and "boot" sees to it
+#        creator5-mcu status          versions wanted, on record and running
+#                                     (not while Klipper runs)
+#        creator5-mcu arm-stock       arm Flashforge's board update
+# /data/ad5x/mcu.disable: nothing is written.
+# State and log: /data/ad5x/mcu.
+#
+# Tests (tools/test_creator5_mcu.py): AD5X_DATA, AD5X_SYS, AD5X_DEV, AD5X_RUN,
+# AD5X_LIB, AD5X_BOOTED, AD5X_SCREENS, AD5X_USERSHARE (a folder in place of
+# the usershare partition), KILN_RUN, KILN_BOARDS_FW.
+
+umask 022
+: "${AD5X_DATA:=/data}" "${AD5X_SYS:=/sys}" "${AD5X_DEV:=/dev}" "${AD5X_RUN:=/run/ad5x}"
+: "${AD5X_SCREENS:=/usr/share/ad5x/screens}" "${KILN_RUN:=/run/kiln}"
+FW=${KILN_BOARDS_FW:-/usr/share/kiln/mcu/creator5}
+ST=$AD5X_DATA/ad5x/mcu
+LOG=$ST/log
+MB=$AD5X_DEV/ttyS2
+WANT=$(head -n 1 "$FW/VERSION" 2>/dev/null)
+MAIN_WANT=$(head -n 1 "$FW/MAINBOARD_VERSION" 2>/dev/null)
+SMALL="eheaterboard eboard levelboard"
+# How often in a row the screen may ask to switch off and on before it says
+# that the update failed instead
+ASKS=3
+
+say() { echo "creator5-mcu: $*"; echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; true; }
+
+main_version() {	# what the main board answers identify with; empty: nothing
+	kiln-mcu-version --port "$MB" --baud 230400 --timeout "${1:-3}" 2>/dev/null
+}
+record() { cat "$ST/$1" 2>/dev/null; }
+forget() { rm -f "${ST:?}/${1:?}"; }	# BOARD: its record
+half() { [ -e "$ST/$1.writing" ]; }	# BOARD: a write was cut off (kiln-boards-flash's mark)
+port_of() {
+	case "$1" in
+	eheaterboard) echo "$AD5X_DEV/ttyS4 230400" ;;
+	eboard) echo "$AD5X_DEV/ttyS5 460800" ;;
+	levelboard) echo "$AD5X_DEV/ttyS7 230400" ;;
+	esac
+}
+klippy_running() {
+	ps w 2>/dev/null | grep -v grep | grep -q -e "klippy/klippy.py" -e "kiln-host"
+}
+show() {	# NAME: a screen, as well as it goes (HelixScreen starts later)
+	f=$AD5X_SCREENS/$1.jpg
+	[ -f "$f" ] && [ -e "$AD5X_DEV/fb0" ] || return 0
+	ad5x-fb-show "$f" "$AD5X_DEV/fb0" "$AD5X_SYS/class/graphics/fb0" 2>> "$LOG"
+	true
+}
+
+US=
+us_mount() {
+	if [ -n "$AD5X_USERSHARE" ]; then US=$AD5X_USERSHARE; return 0; fi
+	dev=
+	for u in "$AD5X_SYS"/class/block/mmcblk0*/uevent; do
+		grep -qx "PARTNAME=usershare" "$u" 2>/dev/null &&
+			dev=$AD5X_DEV/$(sed -n 's/^DEVNAME=//p' "$u")
+	done
+	[ -n "$dev" ] || { say "no usershare partition"; return 1; }
+	US=$AD5X_RUN/usershare
+	mkdir -p "$US"
+	umount "$US" 2>/dev/null
+	mount -t ext4 -o rw "$dev" "$US" 2>/dev/null || { say "can't mount $dev"; return 1; }
+}
+us_umount() { [ -n "$AD5X_USERSHARE" ] || { sync; umount "$US" 2>/dev/null; }; }
+
+arm_stock() {	# Flashforge's own board update, at its system's next start
+	us_mount || return 1
+	c=$(stock_boards_dir "$US")
+	if [ -z "$c" ]; then
+		say "no control directory on usershare: Flashforge's system can't restore the boards itself"
+		us_umount; return 1
+	fi
+	bad=$(stock_boards_bad "$c")
+	touch "$c/Update"; rc=$?
+	us_umount
+	[ $rc = 0 ] || { say "couldn't arm Flashforge's board update"; return 1; }
+	if [ -z "$bad" ]; then
+		say "armed Flashforge's board update (${c##*/}): its system restores all four boards when it starts"
+	else
+		say "armed Flashforge's board update (${c##*/}), but these don't match its list:$bad"
+	fi
+}
+
+bundle_ok() {	# the image's firmware is whole
+	[ -n "$WANT" ] && [ -n "$MAIN_WANT" ] || { say "no board firmware in $FW"; return 1; }
+	(cd "$FW" && sha256sum -c SHA256SUMS > /dev/null 2>&1) ||
+		{ say "$FW doesn't match its SHA256SUMS: nothing written"; return 1; }
+}
+
+armed=
+arm() {	# before the first write
+	[ -z "$armed" ] || return 0
+	bundle_ok || return 1
+	# This start counts as good now. Until then the boot flag names the
+	# other slot (S01ad5x-tryboot): with the power cut during a write,
+	# Flashforge's system or the recovery OS would start next, not the
+	# Kiln OS that finishes it. The same for the screens that ask to
+	# switch off and on. The cost: when this start hangs later on, the
+	# next one doesn't fall back to the other slot
+	"${AD5X_BOOTED:-/etc/init.d/S99ad5x-booted}" early
+	arm_stock	# what failed is in the log; the boards are updated all the same, as on the AD5X
+	armed=1
+	show mcu-updating
+}
+
+flash_main() {	# ANSWERED: what it answered before (empty: nothing)
+	say "main board: writing $MAIN_WANT"
+	kiln-flash-gd32 --write "$FW/mainboard-stageb.bin" > "$ST/main.log" 2>&1
+	rc=$?
+	if [ $rc = 5 ] && [ -z "$1" ]; then
+		# Only because nothing answers that could be asked for the chip's
+		# settings: a write that was cut off leaves the board like that.
+		# Any other refusal (exit 3: write protection, boot addresses)
+		# stands. The boot loader's own answer is still checked.
+		say "main board: no firmware answers, going by the boot loader alone"
+		kiln-flash-gd32 --no-app-check --write "$FW/mainboard-stageb.bin" >> "$ST/main.log" 2>&1
+		rc=$?
+	fi
+	[ $rc = 0 ] || { say "main board: not written (exit $rc, $ST/main.log)"; return 1; }
+	sleep 1
+	v=$(main_version)
+	[ "$v" = "$MAIN_WANT" ] || { say "main board: written, but it answers '${v:-nothing}'"; return 1; }
+	say "main board: $MAIN_WANT"
+}
+
+request_boot_stage() {	# BOARD: Klipper's serial request; its application restarts into the boot stage
+	# shellcheck disable=SC2046
+	set -- $(port_of "$1")
+	python3 -c 'import sys, serial, time
+s = serial.Serial(baudrate=int(sys.argv[2]), timeout=0.1, write_timeout=2)
+s.port = sys.argv[1]; s.rts = False; s.open()
+s.write(b"\x7e \x1c Request Serial Bootloader!! ~"); s.flush(); time.sleep(0.2)' "$@" 2>> "$LOG"
+}
+
+flash_small() {	# BOARD: its boot stage waits. kiln-boards-flash checks the version it runs then
+	forget "$1"	# first: a write that is cut off is done again
+	sync
+	say "$1: writing $WANT"
+	KILN_BOARDS_MARKS=$ST kiln-boards-flash kiln --bundle "$FW" "$1" > "$ST/$1.log" 2>&1 ||
+		{ say "$1: not written ($ST/$1.log)"; return 1; }
+	echo "$WANT" > "$ST/$1"
+	say "$1: $WANT"
+}
+
+waiting() {	# BOARD...: those whose boot stage waits (listens only)
+	kiln-boards-flash detect "$@" 2>/dev/null |
+		sed -n 's/^kiln-boards-flash: \([a-z]*\) .* boot-stage .*/\1/p'
+}
+
+running_version() {	# BOARD: started if it waits; the version it answers with
+	KILN_BOARDS_MARKS=$ST kiln-boards-wake --board "$1" --listen 1 --state "$KILN_RUN/mcu-check" > /dev/null 2>&1
+	sed -n 's/^version=//p' "$KILN_RUN/mcu-check/$1" 2>/dev/null
+}
+
+boot() {
+	mkdir -p "$ST" "$AD5X_RUN" "$KILN_RUN"
+	rm -f "${AD5X_RUN:?}/mcu-state"
+	[ -d "$FW" ] || return 0	# an image without the boards' firmware
+	if [ -f "$AD5X_DATA/ad5x/mcu.disable" ]; then
+		say "mcu.disable: no board updates"
+		return 0
+	fi
+	bundle_ok || return 1
+	failed='' power=''
+	mv=$(main_version)
+	if [ "$mv" != "$MAIN_WANT" ]; then
+		say "main board runs '${mv:-nothing}', want $MAIN_WANT"
+		{ arm && flash_main "$mv"; } || failed="$failed mainboard"
+	fi
+	todo=
+	for b in $SMALL; do
+		[ "$(record "$b")" = "$WANT" ] && ! half "$b" || todo="$todo $b"
+	done
+	if [ -n "$todo" ]; then
+		# shellcheck disable=SC2086
+		wait=$(waiting $todo)
+		for b in $todo; do
+			if echo "$wait" | grep -qx "$b"; then
+				{ arm && flash_small "$b"; } || failed="$failed $b"
+				continue
+			fi
+			if half "$b"; then
+				# Half a program: never started, not even to ask it
+				say "$b: an earlier write was cut off"
+				arm || { failed="$failed $b"; continue; }
+				power="$power $b"
+				continue
+			fi
+			v=$(running_version "$b")
+			if [ "$v" = "$WANT" ]; then
+				echo "$WANT" > "$ST/$b"
+				say "$b: runs $WANT already"
+				continue
+			fi
+			say "$b runs '${v:-nothing}', want $WANT"
+			arm || { failed="$failed $b"; continue; }
+			[ -z "$v" ] || request_boot_stage "$b"
+			if [ -n "$v" ] && [ -n "$(waiting "$b")" ]; then
+				flash_small "$b" || failed="$failed $b"
+			else
+				say "$b: its boot stage doesn't come up on request"
+				power="$power $b"
+			fi
+		done
+	fi
+	if [ -z "$failed$power" ]; then
+		rm -f "${ST:?}/power-asks"
+		if [ ! -f "$ST/klipper-enabled" ]; then
+			touch "$AD5X_DATA/ad5x/klipper.enable" "$ST/klipper-enabled"
+			say "every board on this image's firmware: Klipper enabled"
+		fi
+		return 0
+	fi
+	# Klipper can't connect to every board: printer-health accepts that
+	# while $AD5X_RUN/mcu-state says why
+	n=$(($(cat "$ST/power-asks" 2>/dev/null || echo 0) + 1))
+	if [ -z "$failed" ] && [ "$n" -le "$ASKS" ]; then
+		echo "$n" > "$ST/power-asks"
+		echo power-cycle > "$AD5X_RUN/mcu-state"
+		say "switch the printer off and on (asked $n of $ASKS):$power"
+		show mcu-powercycle
+	else
+		echo failed > "$AD5X_RUN/mcu-state"
+		say "board update failed:$failed$power"
+		show mcu-failed
+	fi
+	return 1
+}
+
+verify() {	# DIR
+	rc=0
+	[ -n "$WANT" ] && [ ! -f "$AD5X_DATA/ad5x/mcu.disable" ] || return 0
+	for b in $SMALL; do
+		v=$(sed -n 's/^version=//p' "$1/$b" 2>/dev/null)
+		# No version counts too when the waker got through to the port:
+		# another program's write that was cut off (Flashforge's own
+		# update, one by hand) leaves a board that doesn't start, and
+		# nothing else would write it again
+		[ -n "$v" ] || grep -qx -e status=no-ack -e status=no-app -e status=silent \
+			"$1/$b" 2>/dev/null || continue
+		if [ "$v" != "$WANT" ] && [ -f "$ST/$b" ]; then
+			say "$b runs '${v:-nothing}', its record said $WANT"
+			forget "$b"; rc=1
+			# It took the start and then said nothing: broken, so it
+			# isn't started again before it is written
+			! grep -qx status=no-app "$1/$b" || date '+%F %T no-app' > "$ST/$b.writing"
+		fi
+	done
+	return $rc
+}
+
+status() {
+	echo "want=${WANT:-?}"
+	echo "mainboard_want=${MAIN_WANT:-?}"
+	for b in $SMALL; do
+		echo "${b}_written=$(record "$b")"
+		! half "$b" || echo "${b}_unfinished=1"
+	done
+	if klippy_running; then
+		echo "running=(in use by Klipper)"
+	else
+		echo "mainboard=$(main_version 2)"
+		for b in $SMALL; do echo "$b=$(running_version "$b")"; done
+	fi
+	[ ! -f "$AD5X_DATA/ad5x/mcu.disable" ] || echo "disabled=1"
+}
+
+. "${AD5X_LIB:-/usr/lib/ad5x}/printer.sh"
+. "${AD5X_LIB:-/usr/lib/ad5x}/stock-boards.sh"
+kiln_creator5 || { echo "creator5-mcu: the Creator 5's only" >&2; exit 2; }
+case "$1" in
+boot | arm-stock)
+	klippy_running && { echo "creator5-mcu: Klipper runs, it holds the boards" >&2; exit 1; }
+	mkdir -p "$ST"
+	if [ "$1" = boot ]; then boot; else arm_stock; fi ;;
+verify) [ -d "$2" ] || exit 2; verify "$2" ;;
+status) status ;;
+*) echo "usage: creator5-mcu boot|verify DIR|status|arm-stock" >&2; exit 2 ;;
+esac

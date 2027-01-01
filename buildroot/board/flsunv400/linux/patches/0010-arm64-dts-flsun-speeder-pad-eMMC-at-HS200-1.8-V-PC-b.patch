@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 05:10:36 +0000
+Subject: [PATCH 10/17] arm64: dts: flsun-speeder-pad: eMMC at HS200, 1.8 V PC
+ bank
+
+Enable mmc2, the eMMC with FLSun's system: 8 bit, vqmmc and the PC
+bank's vcc-pc-supply at 1.8 V (AXP806 BLDO1, described as a fixed
+regulator like the 3.3 V rail), DDR52 and HS200. The idea of the 1.8 V
+PC bank comes from Alexandr Vinogradov's Speeder Pad device tree.
+
+Aliases for mmc1 and mmc2 keep the SD card mmcblk0 (root= and Kiln's
+partitions use it) and make the eMMC mmcblk2.
+
+Tested on the pad: HS200 at 150 MHz, 1.8 V signalling; writes of
+random data to mmcblk2boot1 (4 MiB) and UDISK (512 KiB, user area),
+3 rounds each, read back uncached and match, then zeros restored;
+1 GiB of the stock rootfs read twice with the same md5 (~63 MiB/s);
+no mmc errors. Same at DDR52. The 2026-12-18 write errors (WR EBE,
+FLSun 4.9 kernel under our U-Boot) came before the boot script set the
+PC bank to 1.8 V; likely the same cause, not retested on 4.9.
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 31 ++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index 0483927d3..c12c34e53 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -26,6 +26,8 @@ / {
+ 	aliases {
+ 		serial0 = &uart0;
+ 		mmc0 = &mmc0;
++		mmc1 = &mmc1;
++		mmc2 = &mmc2;
+ 	};
+ 
+ 	chosen {
+@@ -40,6 +42,15 @@ reg_panel: regulator-panel {
+ 		regulator-always-on;
+ 	};
+ 
++	reg_vcc1v8: regulator-vcc1v8 {
++		/* AXP806 BLDO1: the PC bank (eMMC) I/O, set before Linux */
++		compatible = "regulator-fixed";
++		regulator-name = "vcc-1v8";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		regulator-always-on;
++	};
++
+ 	reg_vcc3v3: regulator-vcc3v3 {
+ 		/* AXP806 DCDC-E, set up by the SPL */
+ 		compatible = "regulator-fixed";
+@@ -113,7 +124,23 @@ &mmc0 {
+ 	status = "okay";
+ };
+ 
+-/* mmc2 (the eMMC with FLSun's system) stays disabled: Kiln never writes it */
++/*
++ * mmc2: the eMMC with FLSun's system. Its PC bank and I/O run at 1.8 V
++ * (BLDO1; stock sets PIO POW_MOD_SEL bit 2, which vcc-pc-supply makes
++ * the pin controller do too). HS200 at 150 MHz, 8 bit. Kiln itself
++ * never writes it; the aliases keep the SD card mmcblk0 and this
++ * mmcblk2.
++ */
++&mmc2 {
++	vmmc-supply = <&reg_vcc3v3>;
++	vqmmc-supply = <&reg_vcc1v8>;
++	bus-width = <8>;
++	non-removable;
++	cap-mmc-hw-reset;
++	mmc-ddr-1_8v;
++	mmc-hs200-1_8v;
++	status = "okay";
++};
+ 
+ &uart0 {
+ 	pinctrl-names = "default";
+@@ -157,6 +184,8 @@ touchscreen@5d {
+ };
+ 
+ &pio {
++	vcc-pc-supply = <&reg_vcc1v8>;
++
+ 	i2c0_ph_pins: i2c0-ph-pins {
+ 		pins = "PH0", "PH1";
+ 		function = "i2c0";

@@ -73,6 +73,7 @@ Nothing here writes to a disk or the printer's eMMC: only the boot ROM's
 SRAM, over USB, and only on run-spl.
 """
 import argparse
+import errno
 import hashlib
 import struct
 import sys
@@ -116,6 +117,14 @@ USB_TAG = b"KILNUSB1"
 USB_TAG_STAGE2 = b"KILNUSB2"
 UBOOT_ADDR = 0x80100000       # U-Boot proper's CONFIG_TEXT_BASE
 STAGE1_RETURN_MS = 20000      # PROG_START1 until the SPL is back in the ROM
+# The boot ROM may answer PROG_START1 before the SPL is done (#68), and
+# answers nothing until the SPL gives it the chip back: about 2 s, some 7 s
+# when the eMMC doesn't come up. The first stage 2 request waits for that,
+# as few long tries: every try leaves a SETUP packet in the controller, which
+# has room for three.
+STAGE2_TRIES = 3
+STAGE2_TRY_MS = 5000
+UMS_ID = "1d6b:0104"          # U-Boot's USB disk (CONFIG_USB_GADGET_*_NUM)
 CHAINLOAD_MARKER = b"KILN-SPL-CHAINLOAD-TEST-ONLY"
 
 EXIT_OK, EXIT_ERROR, EXIT_START_UNCONFIRMED = 0, 1, 3
@@ -123,6 +132,10 @@ EXIT_OK, EXIT_ERROR, EXIT_START_UNCONFIRMED = 0, 1, 3
 
 class UsbBootError(Exception):
     pass
+
+
+class UsbTimeout(UsbBootError):
+    """No answer in time (the device is still there)."""
 
 
 class StartUnconfirmed(UsbBootError):
@@ -198,6 +211,13 @@ def describe_bulk(ep, data, timeout):
              timeout))
 
 
+def is_timeout(e):
+    """A pyusb timeout: USBTimeoutError (pyusb 1.1 and later), or its errno
+    on Linux, macOS and Windows."""
+    return (type(e).__name__ == "USBTimeoutError" or
+            getattr(e, "errno", None) in (errno.ETIMEDOUT, 110, 60, 10060))
+
+
 class UsbTransport:
     """Transfers through a pyusb device (or anything with its
     ctrl_transfer() and write())."""
@@ -207,7 +227,8 @@ class UsbTransport:
         self.log = log
 
     def _usb_error(self, what, e):
-        return UsbBootError("%s: %s" % (what, e))
+        kind = UsbTimeout if is_timeout(e) else UsbBootError
+        return kind("%s: %s" % (what, e))
 
     def ctrl_out(self, req, value, index, timeout, note=""):
         if self.log:
@@ -267,14 +288,41 @@ def get_cpu_info(t, length=CPU_INFO_LEN, timeout=CTRL_TIMEOUT_MS):
     return t.ctrl_in(GET_CPU_INFO, 0, 0, length, timeout)
 
 
-def send(t, addr, data, timeout=CTRL_TIMEOUT_MS,
-         bulk_timeout=BULK_TIMEOUT_MS):
-    """SET_DATA_ADDR, SET_DATA_LEN, then the data on bulk OUT 0x01."""
+def set_data_addr(t, addr, timeout=CTRL_TIMEOUT_MS):
     if addr & 3:
         raise UsbBootError("0x%08x: the boot ROM drops an address that "
                            "isn't 4-byte aligned" % addr)
     v, i = split(addr)
     t.ctrl_out(SET_DATA_ADDR, v, i, timeout, " (address 0x%08x)" % addr)
+
+
+def wait_stage2(t, addr, timeout=CTRL_TIMEOUT_MS):
+    """SET_DATA_ADDR for stage 2: the first request after stage 1, answered
+    only once the SPL is back in the boot ROM. Waits about 15 s (longer with
+    a longer --timeout); any error but a timeout ends it at once."""
+    ms = max(timeout, STAGE2_TRY_MS)
+    for n in range(STAGE2_TRIES):
+        try:
+            return set_data_addr(t, addr, ms)
+        except UsbTimeout as e:
+            if n == STAGE2_TRIES - 1:
+                raise UsbBootError(
+                    "%s. The boot ROM didn't come back within %d s after "
+                    "stage 1, so U-Boot was not sent. Switch the printer "
+                    "off, start it in USB boot mode again and retry; the "
+                    "serial console (DEBUG header, 115200 8N1) shows how "
+                    "far the SPL got" % (e, STAGE2_TRIES * ms // 1000)) from e
+
+
+def send(t, addr, data, timeout=CTRL_TIMEOUT_MS,
+         bulk_timeout=BULK_TIMEOUT_MS):
+    """SET_DATA_ADDR, SET_DATA_LEN, then the data on bulk OUT 0x01."""
+    set_data_addr(t, addr, timeout)
+    send_data(t, data, timeout, bulk_timeout)
+
+
+def send_data(t, data, timeout=CTRL_TIMEOUT_MS,
+              bulk_timeout=BULK_TIMEOUT_MS):
     v, i = split(len(data))
     t.ctrl_out(SET_DATA_LEN, v, i, timeout, " (%d bytes)" % len(data))
     t.bulk_out(EP_BULK_OUT, data, bulk_timeout)
@@ -318,14 +366,16 @@ def run_uboot(t, spl_img, uboot, timeout=CTRL_TIMEOUT_MS,
         out("boot ROM: %s" % format_cpu_info(info))
     send(t, LOAD_ADDR, spl_img, timeout, bulk_timeout)
     flush_cache(t, timeout)
-    # the status stage comes back once the SPL returns to the ROM (DDR set
-    # up and tested: a few seconds)
+    # the status stage may come back at once or only when the SPL returns to
+    # the ROM (DDR set up and tested, the eMMC tried: a few seconds)
     v, i = split(ENTRY_ADDR)
     t.ctrl_out(PROG_START1, v, i, STAGE1_RETURN_MS,
                " (entry 0x%08x; stage 1 returns)" % ENTRY_ADDR)
-    out("stage 1 done: DDR is up, the boot ROM is back")
+    out("stage 1 (the SPL) started; waiting for the boot ROM to come back")
     sleep(0.2)
-    send(t, UBOOT_ADDR, uboot, timeout, bulk_timeout)
+    wait_stage2(t, UBOOT_ADDR, timeout)
+    out("stage 1 done: DDR is up, the boot ROM is back")
+    send_data(t, uboot, timeout, bulk_timeout)
     flush_cache(t, timeout)
     prog_start2(t, UBOOT_ADDR, timeout)
     return info
@@ -511,8 +561,9 @@ def main(argv=None, out=print, err=None, opener=open_device,
                        "tagged KILNUSB2), then U-Boot proper to 0x%08x as "
                        "stage 2: Kiln's U-Boot then offers the eMMC as a "
                        "USB disk (ums)" % UBOOT_ADDR)
-    u.add_argument("image", help="spl-usb2.bin: spl-mmc.img tagged KILNUSB2")
-    u.add_argument("uboot", help="u-boot.bin (raw, linked at 0x%08x)" %
+    u.add_argument("image", help="spl-usb2.bin (tagged KILNUSB2)")
+    u.add_argument("uboot", help="u-boot-usb2.bin, in the rescue kit "
+                   "u-boot.bin (raw, linked at 0x%08x)" %
                    UBOOT_ADDR)
     args = ap.parse_args(argv)
     for name in ("timeout", "bulk_timeout", "cpu_info_length"):
@@ -548,8 +599,12 @@ def main(argv=None, out=print, err=None, opener=open_device,
                       cpu_info_len=args.cpu_info_length, out=out,
                       sleep=(lambda s: None) if args.dry_run else None)
             if not args.dry_run:
-                out("U-Boot proper started; it offers the eMMC over USB "
-                    "(watch for a new USB disk on this host)")
+                out("The boot ROM accepted the start command for U-Boot "
+                    "proper; whether it runs shows on the USB bus: watch "
+                    "for the new USB disk (%s in lsusb)." % UMS_ID)
+                out("If none comes within about 15 s, look at the serial "
+                    "console (DEBUG header, 115200 8N1): the SPL and U-Boot "
+                    "say there where they stopped.")
         else:
             run_spl(t, img, flush=not args.no_flush, timeout=args.timeout,
                     bulk_timeout=args.bulk_timeout,

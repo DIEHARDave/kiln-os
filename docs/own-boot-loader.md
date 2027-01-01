@@ -1,6 +1,6 @@
 # Kiln's own boot loader (opt-in)
 
-Every Kiln OS printer starts the way Flashforge built it: Flashforge's
+Every AD5X with Kiln OS starts the way Flashforge built it: Flashforge's
 boot loader (its SPL, a small first stage; Flashforge's U-Boot is on the
 eMMC but never runs) starts Flashforge's Linux kernel, which then hands over to Kiln OS's own
 kernel. That keeps working and nothing changes it by itself.
@@ -34,9 +34,9 @@ power cut. Still:
 - **If Kiln's SPL doesn't start on your printer, the printer doesn't
   start at all** (black screen, no network), and no button or update can
   fix that. The only way back that has been proven so far needs the printer
-  opened: the white 5-pin **J28** USB connector on the mainboard, a USB
-  cable and Ingenic's USB tool (see "If the printer doesn't start"
-  below). When Kiln's SPL runs but finds nothing it can start, it puts
+  opened: the white 5-pin **J28** USB connector on the mainboard (newer
+  boards come without it: there it has to be soldered on), a USB cable
+  and Ingenic's USB tool (see "If the printer doesn't start" below). When Kiln's SPL runs but finds nothing it can start, it puts
   the chip into USB mode by itself after four tries; an SPL that doesn't
   run at all, or hangs before it can reset, also needs the K4 pads
   shorted.
@@ -454,7 +454,9 @@ What this does **not** cover: an SPL that has a valid header but a broken
 body, or that hangs before it can reset (Kiln's SPL arms the watchdog as
 the first thing it does, so a later hang resets into its next try and in
 the end into USB mode). Then the boot ROM starts it, and only the K4 pads
-(boot_sel to USB) get the chip into USB mode: `u-boot/USB-BOOT.md` and
+(boot_sel to USB) get the chip into USB mode (on a newer board K4 didn't
+work, and grounding R91 during power-on did, on one unit:
+`docs/ad5x/emmc-repair.md`): `u-boot/USB-BOOT.md` and
 `tools/bench/README.md` ("Contingency") describe that, with the
 USBCloner settings for a full backup (alexshev86's, issue #66). This is
 why Kiln OS writes the SPL's header last.
@@ -467,7 +469,7 @@ or without a serial cable (u-boot patches 0034-0048, PRs #75, #77, #78,
 past its first MiB. Nothing of them runs on a normal start.
 
 - **The eMMC as a USB disk.** With the printer in USB boot mode on J28,
-  `u-boot/tools/ad5x_usbboot.py run-uboot spl-usb2.bin u-boot.bin` starts
+  `u-boot/tools/ad5x_usbboot.py run-uboot spl-usb2.bin u-boot-usb2.bin` starts
   Kiln's SPL (memory only) and then Kiln's U-Boot from the computer, which
   offers the whole eMMC as a USB disk. The start itself writes nothing.
   How to use it: `u-boot/USB-BOOT.md` ("The eMMC as a USB disk"); backing
@@ -535,8 +537,9 @@ run on one X2600E so far (a tester's board, warm and cold start, issue
 USB mode. So an X2600E is still treated like a board
 that isn't on the list: never offered on the touch screen, and installed
 only with `--unsupported-board`. A board where the installer can't tell
-the chip is refused, even with `--unsupported-board`. It tells them apart read-only, from `MemTotal` in
-`/proc/meminfo` (at least 400000 kB: an X2600H; less: a 256 MiB board) and the `mem=...@0x30000000`
+the chip is refused, even with `--unsupported-board`. It tells them apart read-only, from
+`ad5x.ram=` on the kernel command line where Kiln's boot loaders put it
+(512: an X2600H, 256: an X2600E), else from `MemTotal` in `/proc/meminfo` (at least 400000 kB: an X2600H; less: a 256 MiB board) and the `mem=...@0x30000000`
 bank on the kernel command line (only an X2600H has RAM there); the
 `chip:` line of the fingerprint shows what it found. (The chip's eFuse
 says it directly, but reading the eFuse needs register writes, so the
@@ -552,6 +555,18 @@ the serial console (`u-boot/README.md`, "Chip variants"); please post
 them in issue #68. The kernel gets `lpj=11935744` on an X2600H (what
 Flashforge's 2024 boot loader passes) and `lpj=11476992` on an X2600E
 (measured on one; Flashforge's 2025 boot loader passes it).
+
+Some boards have a partition table made for a larger eMMC: its header
+says the usable area ends past the chip's last sector (a 7.1 GiB ST74IH
+with a header for an 8 GB part, issue #68; a clone from a bigger board,
+issue #29). Kiln's kernels and Kiln's U-Boot (from its patch 0062) accept it as
+long as every partition fits, and the installer notes it ("eMMC GPT
+header written for a larger disk"). With a U-Boot from before 0062 it
+refuses such a board, since that U-Boot would find no partitions.
+Nothing is written to check it. The ST74IH board from issue #68 (SPL
+`362547dc0e539e01`, DDR `33004220362c326c`) is not on the list of known
+boards yet: it goes on only after it has started Kiln's kernel and Kiln's
+SPL has been tested on it over USB.
 
 The developers' bench tools (`tools/bench/`: `ad5x-spl-flash`,
 `ad5x-uboot-flash`, run from the main OS) are how the boot loader was

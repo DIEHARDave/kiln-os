@@ -133,13 +133,22 @@ check "the file gone: the announcement too" wait_ann 1
 # that it starts as klipper, from its marker, with the default settings)
 check "screen marker /usr/lib/kiln/device/tjc-display" r 'test -e /usr/lib/kiln/device/tjc-display'
 check "display_connector.cfg made from the image's default, owned by klipper" bash -c "${SSH[*]} 'grep -q \"^display_type = elegoo\" /data/printer_data/config/display_connector.cfg && ls -ln /data/printer_data/config/display_connector.cfg' 2>/dev/null | awk '{print \$3}' | grep -qx 1000"
-# Without a screen display_connector exits (nextion: "No baud rate
-# suited") and its supervisor starts it again, 2 s doubling to 60 s, so a
-# screen that answers later is found. It runs as "-m display", or inside
-# Kiln's kiln_screen.firmware (or .mirror) wrapper when that is there.
+# Without a screen display_connector does not exit: its listen task fails
+# (nextion: "No baud rate suited") and starts again in the same process
+# (src/controller/listener.py), so a screen that answers later is found.
+# Kiln's patch 0003: the wait doubles from 2 s to 59 s (+1 s), the failure
+# logged in full once and one line each time the wait grows; the sixth
+# try, about 67 s after the start, says "then once a minute". Its
+# supervisor restarts it only if the process itself ends. It runs as
+# "-m display", or inside Kiln's kiln_screen.firmware (or .mirror)
+# wrapper when that is there.
 check "display_connector's supervisor runs" r 'start-stop-daemon -K -t -q -p /run/display.sup.pid'
 check "display_connector runs as klipper (supervised)" bash -c "${SSH[*]} 'i=0; while [ \$i -lt 120 ]; do ps w | grep -v grep | grep -qE \" klipper .*python3 -m (display|kiln_screen[.](firmware|mirror))\$\" && exit 0; sleep 2; i=\$((i+2)); done; exit 1' 2>/dev/null"
-check "display_connector started again by its supervisor after it exits (no screen)" bash -c "${SSH[*]} 'i=0; while [ \$i -lt 150 ]; do grep -q \"^=== display exited (status .*), restarting in \" /data/printer_data/logs/display-stdout.log && exit 0; sleep 3; i=\$((i+3)); done; exit 1' 2>/dev/null"
+check "display_connector tries the screen again itself, backing off to once a minute, in the same process (no screen)" bash -c "${SSH[*]} 'p=\$(cat /run/display.pid); i=0; while [ \$i -lt 150 ]; do grep -q \"Kiln: no answer from the screen (6 tries); next try in 60 s, then once a minute\" /data/printer_data/logs/display-stdout.log && break; sleep 3; i=\$((i+3)); done; [ \$i -lt 150 ] && [ \"\$(cat /run/display.pid)\" = \"\$p\" ] && kill -0 \"\$p\" && ! grep -q \"^=== display exited\" /data/printer_data/logs/display-stdout.log' 2>/dev/null"
+# Upstream logged a traceback every 3 s or so here (about 36 KB a minute
+# of output, 15 KB of display_connector.log); now the failure once
+# shellcheck disable=SC2016 # $L and $(...) are the printer's shell's
+check "no screen: the failure logged once, both logs small (display-stdout.log, display_connector.log)" test "$(r 'L=/data/printer_data/logs; grep -c "Traceback (most recent call last)" $L/display-stdout.log; grep -c "Traceback (most recent call last)" $L/display_connector.log; [ $(wc -c < $L/display-stdout.log) -lt 16384 ] && [ $(wc -c < $L/display_connector.log) -lt 8192 ] && echo small' | tr '\n' ' ')" = "1 1 small "
 check "neptune-service knows display" bash -c "${SSH[*]} neptune-service status display 2>/dev/null | grep -q '^display '"
 r 'tail -n 5 /data/printer_data/logs/display-stdout.log'
 # The camera feature found at start (S60neptune-features; QEMU has no

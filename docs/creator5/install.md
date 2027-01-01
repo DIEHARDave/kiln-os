@@ -6,12 +6,12 @@ AD5X's installer and slot design ([../install.md](../install.md), [../boot-slots
 [../recovery-os.md](../recovery-os.md)) are the model; this page says what carries over, what
 doesn't, and what is still unknown.
 
-**State: phase 1's installer written and tested on image files only; never run on a printer.**
-Today the Creator 5 runs Kiln OS only from a USB stick, chainloaded from the stock kernel
-([bring-up.md](bring-up.md)), and nothing has written its eMMC. The code: a read-only inspector of
-the eMMC and the phase 1 installer (below, "The inspector" and "The installer"). The Creator 5
-build still makes no install or update files, and `tools/make_swu.sh` still refuses a Creator 5
-root; both stay so until the steps below have been done on a printer (E7).
+**State: both phases done on the first unit (a Creator 5 Pro), by hand, in December 2026**
+([recovery-os.md](recovery-os.md)): Kiln OS in slot B, then the recovery OS in slot A and one
+`.swu` update through it. A release has the install bundle and the update file
+(`tools/release.sh --printer creator5`); the steps for an owner, with what was and wasn't tested, are in
+[first-install.md](first-install.md). This page is the design from before that: where it says
+"today", "later" or "open", it means 2026-12-08.
 
 ## What is known (checked offline, 2026-12-08)
 
@@ -163,18 +163,42 @@ After the flag, the next start is Kiln OS from slot B. From then on Kiln OS itse
   the first 256 bytes);
 - files in `/data` (`userdata`).
 
-Kept off on the Creator 5 in phase 1, as they are now (gated by `lib/printer.sh`): the writers of
-slot A (`S99ad5x-install-recovery`, `S99ad5x-update-recovery`), of `usershare`
-(`S99ad5x-stock-copy`), of the first MiB (none runs without Kiln's boot loader), and the board
-flashing (`S60ad5x-eboard`). The MCUs keep stock's firmware, and Klipper stays off until
-`/data/ad5x/klipper.enable` exists ([bring-up.md](bring-up.md): no heaters on the stock main-board
-firmware).
+On since phase 2: `S99ad5x-update-recovery`, which keeps a recovery OS in slot A current, and
+`S99ad5x-stock-copy`, the second copy of Flashforge's files on `usershare`. Off on the Creator 5:
+the first writer of slot A (`S99ad5x-install-recovery`, gated by `lib/printer.sh`), any writer of the
+first MiB (none runs without Kiln's boot loader), and the AD5X's board flashing (`S60ad5x-eboard`,
+not in the image). The Creator 5's own, `creator5-mcu boot`
+(`S60kiln-boards-wake`), writes Kiln's firmware to the four boards at the first start and after
+the power-off it asks for, then turns Klipper on (`/data/ad5x/klipper.enable`);
+`/data/ad5x/mcu.disable` prevents it ([board-firmware.md](board-firmware.md), "The automatic update").
+
+### The install stick
+
+`tools/make_install_stick.sh --printer creator5` makes it from the two built images:
+`runFirmwareExe.sh` (stock's USB hook, section "What is known") and `kiln-install/`. The stick runs
+the installer below with `--yes`, leaves the recovery OS in `/usr/data/ad5x/install/`, moves
+the flag last and restarts. The script that is to put it into slot A at Kiln OS's first complete start
+(`S99ad5x-install-recovery`) does nothing on the Creator 5 yet: until it does, the recovery OS is
+written by hand (`ad5x-update --install-recovery --replace-stock`). The panel shows
+the steps, the log is `ad5x-install.log` on the stick. A refusal or a failure stays on the screen;
+without the stick the printer starts as before.
+
+### Stock in slot B, Kiln's recovery OS in slot A
+
+This is how Return to Flashforge firmware leaves a printer. The installer writes no slot then: it
+copies the update (`main.swu`) to where the recovery OS looks, points the flag at slot A, and the
+recovery OS installs Kiln OS at the next start. Another printer's recovery OS is refused.
+
+Tested twice on one Creator 5 Pro (2026-12-30) with the stick (the second time the screen asked to
+switch the printer off and on first): Kiln OS came up with all four boards updated
+and Klipper ready. The other layout, stock in slot A as on a new owner's printer, is tested with the
+stick on made-up printers only (`tools/test_c5_install_stick.py`).
 
 ### Stock running from slot B
 
-A printer whose last Flashforge update left stock in slot B (`ota:kernel2`) has slot A idle. The
-AD5X's installer writes the recovery OS into slot A then; the Creator 5 has none yet. Phase 1
-refuses such a printer. Options, to be chosen when one is seen: copy stock from B into A (both
+A printer whose last Flashforge update left stock in slot B (`ota:kernel2`) has stock in slot A too. The
+AD5X's installer writes the recovery OS into slot A then. The Creator 5's doesn't: it refuses such a
+printer, unless slot A already holds Kiln's recovery OS (above). Options, to be chosen when one is seen: copy stock from B into A (both
 slots stock, flag to A, a restart into stock, then install); or install Kiln OS into slot A with
 stock in B (the AD5X's "Main OS in slot A" case, [../recovery-os.md](../recovery-os.md)). The
 first keeps one layout for every Creator 5.
@@ -184,7 +208,9 @@ first keeps one layout for every Creator 5.
 **Phase 1: one write.** `ota:kernel` in p5 (from Kiln OS: a command, later a button; the same
 `echo ota:kernel > /dev/mmcblk0p5; sync` as the AD5X's first installs), then a restart: stock
 starts from slot A, which Kiln OS never wrote. A failed Kiln OS start ends there too (try-once).
-The MCUs never had other firmware, so nothing else goes back.
+The four boards run Kiln's firmware by then: Flashforge's own board update, prepared before Kiln's
+first write, is to put its firmware back at that start, so switch the printer off and on instead of
+only restarting it (tried after Return to Flashforge firmware, not after this).
 
 To make the eMMC byte for byte as before, also: `kernel2.img` back into p3 (header last), p2's
 root back into p4, `/usr/data/ad5x` removed; then `c5-emmc-inspect.sh --full` gives the hashes
@@ -201,19 +227,18 @@ of the backup:
 The same kernel and root hashes are in `buildroot/board/creator5/stock-files.txt`, which
 `tools/extract-stock-files.sh` checks a unit or a backup against ([../stock-files.md](../stock-files.md)).
 
-**Phase 2** follows the AD5X's Return to Flashforge firmware (`ad5x-return-stock`): stock's root
-and kernel from `/data/ad5x/stock` (or `usershare`'s copy) into slot B, the flag last. Its
-IFS and eboard steps are the AD5X's and don't apply; whether it can use Flashforge's own
-`Creator5Pro-*.tgz` as a source (the AD5X's `ad5x-ff-decrypt`) is open.
+**Phase 2** is the AD5X's Return to Flashforge firmware (`ad5x-return-stock`), shared by both
+printers: [recovery-os.md](recovery-os.md), "Return to Flashforge firmware". Whether it can use
+Flashforge's own `Creator5Pro-*.tgz` as a source (the AD5X's `ad5x-ff-decrypt`) is open.
 
 While stock runs from slot A with Kiln OS in slot B, a Flashforge update with a kernel part
 writes slot B and switches to it: that removes Kiln OS and leaves stock in both slots. Kiln OS
 itself never reads such a stick (only stock's start-up does).
 
-## 4. Updates (later)
+## 4. Updates
 
-Not before the install works. Until then `buildroot/board/creator5/post-image.sh` makes no update
-file and `tools/make_swu.sh` keeps refusing a root whose `os-release` names another printer.
+Phase 2's way works on the first unit since 2026-12-14 ([recovery-os.md](recovery-os.md),
+"Updates"); `tools/make_swu.sh` makes the `.swu` from the Creator 5 build's root.
 
 - **Phase 1:** slot B can't be rewritten while Kiln OS runs from it, and there is no recovery OS.
   The installer is the updater: flag to stock, restart into stock, run the installer again (its
@@ -235,7 +260,7 @@ file and `tools/make_swu.sh` keeps refusing a root whose `os-release` names anot
 | Step 5 (test boot hangs) | the 6.6 watchdog resets the printer, or a power cycle: stock |
 | Step 6 (power cut during the flag write) | the flag is one sector: the old or the new text, or something else, which the SPL takes for slot A. Stock, or Kiln OS as installed |
 | Kiln OS fails after its first script | stock at the next power cycle (try-once, before the chainload on the Creator 5); a hang after 6.6 has armed the watchdog resets by itself |
-| **The stock kernel in slot B fails before Kiln's first script** (p4 not mountable, no `/linuxrc`, a kernel panic) | **slot B again at every power cycle**: the SPL has no fallback, the stock kernel arms no watchdog and doesn't restart on panic (open, E5). Nothing on the printer can move the flag then |
+| **The stock kernel in slot B fails before Kiln's first script** (p4 not mountable, no `/linuxrc`, a kernel panic) | **slot B again at every power cycle**: the SPL has no fallback, the stock kernel arms no watchdog, and a restart 10 s after a panic (E5) starts the same slot. Nothing on the printer can move the flag then |
 
 The last row is the AD5X's too ([../boot-slots.md](../boot-slots.md), "Implemented: try once"),
 where J28 and the boot ROM's USB mode are the way out. On the Creator 5 no such way is known
@@ -270,8 +295,8 @@ the default of every new setting).
 | `init.d/S05ad5x-data` | The AD5X's own steps as hooks in its `lib/printer-data.sh` (`ad5x-system`); the Creator 5's are the new `S05kiln-data` (`board/creator5/data-setup/`, [start-scripts.md](start-scripts.md)) |
 | `tools/install/creator5/` (new) | `c5-install.sh`: the AD5X installer's structure (checks, stock saved, slot written and read back, flag last, state file, `--check`, `--retry`) with the Creator 5's checks (inspector keys), no vendor-file step, `kernel2.img` saved, the test boot over SSH; `runFirmwareExe.sh`: the USB entry (screens, log on the stick, exit 0 to hold stock on a refusal or failure) |
 | `tools/make_install_stick.sh` | A printer option: the Creator 5's bundle with `runFirmwareExe.sh` in place of `flashforge_init.sh`, refusing any `Creator5*.tgz` on the stick, screens for the portrait panel (`tools/make_install_screens.py`); the AD5X's output as now |
-| `tools/make_swu.sh` | Keeps refusing until phase 2; then the printer written into the update (section 4) |
-| `buildroot/board/creator5/post-image.sh` | Makes the install bundle once the installer exists |
+| `tools/make_swu.sh` | The printer written into the update (section 4). Done |
+| `tools/make_creator5_install.sh` (new) | Makes the install bundle; `tools/release.sh --printer creator5` runs it. Done |
 | `buildroot/board/creator5-recovery/`, `buildroot/package/flashforge-x2600-recovery/` | Phase 2: a Creator 5 recovery image (UI for 480x800 turned, no PC11, 6.6 by chainload instead of stock's modules), `ad5x-slot-b.sh`'s printer check, `ad5x-return-stock`'s Creator 5 steps |
 | `moonraker/components/kiln_os.py`, HelixScreen's Return to Flashforge page | Slot actions and the way back per printer |
 | `buildroot/board/creator5/device.toml` | `[boot]` and `[updates]` follow this page |
@@ -319,8 +344,10 @@ redirection but to `/dev/null` and stderr.
 
 `tools/install/creator5/c5-install.sh` is phase 1 (section 2), for stock's SSH first. It runs on
 stock's BusyBox 1.31 and needs the inspector and `tools/install/install-lib.sh` next to it (or,
-in the source tree, one folder up). Status: tested on image files only (below); not yet run on a
-printer, not in any image or bundle.
+in the source tree, one folder up). A release has them with the image in
+`kiln-os-VERSION-flashforge-creator5-install.zip` (`tools/make_creator5_install.sh`). Status: run on
+the first unit in December 2026; the ways back (`--stock`, `--undo`) and the bundle itself are
+tested on a computer only (below).
 
 | Command | What it does |
 |---|---|

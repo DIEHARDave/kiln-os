@@ -174,7 +174,7 @@ index 897b7fe2ca..8c78d88216 100644
 -  'IFS driver error': 'Ошибка драйвера IFS'
 +  IFS driver error: "Ошибка драйвера IFS"
 +  'IFS tuning': 'Настройка IFS'
-   'Input shaping against ringing': 'Компенсация вибраций против звона'
+   'Input shaping against ringing': 'Компенсация вибраций против ряби и звона'
    'Install {}?': 'Установить {}?'
    'INSTALLED': 'УСТАНОВЛЕННЫЕ'
 @@ -2734,6 +2736,7 @@ translations:
@@ -190,7 +190,7 @@ index 897b7fe2ca..8c78d88216 100644
    'Measure the shape of the bed': 'Измерение формы стола'
    'Measures how long the bed keeps moving at that temperature. Takes 20-35 minutes; the bed must be empty and below 40 °C.': 'Измеряет, как долго стол смещается при этой температуре. Занимает 20-35 минут; стол должен быть пустым и холоднее 40 °C.'
 +  'Measures the frame''s vibrations with the toolhead accelerometer and sets vibration compensation. The printer is loud for a few minutes.': 'Измеряет вибрации рамы акселерометром печатающей головки и настраивает компенсацию вибраций. Несколько минут принтер будет громко шуметь.'
-   'Move the trash bin the nozzle purges into': 'Переместить лоток, в который продувается сопло'
+   'Move the trash bin the nozzle purges into': 'Переместить лоток, в который сопло сбрасывает филамент'
 +  'Moves the nozzle over the purge box at the back. If the box isn''t under the nozzle, move it with the arrows, then Accept.': 'Перемещает сопло к лотку для отходов сзади. Если лоток не под соплом, сдвиньте его стрелками и нажмите «Принять».'
    'Needs a newer Kiln OS': 'Нужна более новая Kiln OS'
    'New Patch': 'Ещё образец'
@@ -243,8 +243,8 @@ index 897b7fe2ca..8c78d88216 100644
    'Sounds the printer plays on print events': 'Звуки принтера при событиях печати'
    'STATUS': 'СОСТОЯНИЕ'
 @@ -4857,14 +4867,18 @@ translations:
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя.'
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя.'
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
 +  'The results of the tuning so far. Check them, then Save.': 'Результаты настройки на данный момент. Проверьте их, затем сохраните.'
    'The results so far, before Save': 'Результаты на данный момент, до сохранения'

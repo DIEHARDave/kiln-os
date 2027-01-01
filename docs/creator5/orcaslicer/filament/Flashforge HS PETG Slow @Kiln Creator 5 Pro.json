@@ -1,0 +1,71 @@
+{
+    "type": "filament",
+    "name": "Flashforge HS PETG Slow @Kiln Creator 5 Pro",
+    "inherits": "Flashforge HS PETG @FF C5P",
+    "from": "User",
+    "instantiation": "true",
+    "version": "2.4.0.0",
+    "filament_settings_id": [
+        "Flashforge HS PETG Slow @Kiln Creator 5 Pro"
+    ],
+    "compatible_printers": [
+        "Creator 5 Pro 0.4 nozzle (Kiln)"
+    ],
+    "nozzle_temperature": [
+        "230"
+    ],
+    "nozzle_temperature_initial_layer": [
+        "240"
+    ],
+    "hot_plate_temp": [
+        "75"
+    ],
+    "hot_plate_temp_initial_layer": [
+        "85"
+    ],
+    "textured_plate_temp": [
+        "75"
+    ],
+    "textured_plate_temp_initial_layer": [
+        "85"
+    ],
+    "cool_plate_temp": [
+        "75"
+    ],
+    "cool_plate_temp_initial_layer": [
+        "85"
+    ],
+    "eng_plate_temp": [
+        "75"
+    ],
+    "eng_plate_temp_initial_layer": [
+        "85"
+    ],
+    "supertack_plate_temp": [
+        "75"
+    ],
+    "supertack_plate_temp_initial_layer": [
+        "85"
+    ],
+    "textured_cool_plate_temp": [
+        "75"
+    ],
+    "textured_cool_plate_temp_initial_layer": [
+        "85"
+    ],
+    "enable_pressure_advance": [
+        "1"
+    ],
+    "pressure_advance": [
+        "0.095"
+    ],
+    "filament_max_volumetric_speed": [
+        "6"
+    ],
+    "slow_down_layer_time": [
+        "15"
+    ],
+    "filament_retraction_length": [
+        "0.8"
+    ]
+}

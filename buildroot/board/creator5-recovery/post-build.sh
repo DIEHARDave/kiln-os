@@ -6,9 +6,11 @@
 #   docs/creator5/recovery-os.md):
 #   - no S06ad5x-modules: its 6.6 has every driver built in, and the
 #     AD5X's stock drivers and pins are not the Creator 5's
-#   - ad5x-return-stock, ad5x-restore-stock, ad5x-bootloader-install: a
-#     refusal (ad5x-only): AD5X stock files, boards, boot loader
-#   - no ad5x-stock-copy: only ad5x-bootloader-install uses it
+#   - ad5x-bootloader-install: a refusal (ad5x-only): Kiln's boot loader
+#     hasn't been tried on this printer
+#   - stock-known: the Creator 5's known stock roots (stock-files.txt).
+#     With it ad5x-return-stock takes no other printer's files and wants
+#     stock's own board update whole before it writes
 #   - the SPL's table with the Creator 5's shorter userdata
 # - os-release's VERSION_CODENAME, as the main image's (lib/printer.sh)
 # - the 6.6 kernel's build isn't reproducible, so the content ID leaves
@@ -24,10 +26,13 @@ REPO=$(cd "$EXT/.." && pwd)
 sed -i '/^VERSION_CODENAME=/d' "$TARGET/usr/lib/os-release"
 echo 'VERSION_CODENAME="Creator5"' >> "$TARGET/usr/lib/os-release"
 
-rm -f "$TARGET/etc/init.d/S06ad5x-modules" "$TARGET/usr/bin/ad5x-stock-copy"
-for f in ad5x-return-stock ad5x-restore-stock ad5x-bootloader-install; do
-	install -D -m 0755 "$EXT/board/creator5-recovery/ad5x-only" "$TARGET/usr/bin/$f"
-done
+rm -f "$TARGET/etc/init.d/S06ad5x-modules"
+install -D -m 0755 "$EXT/board/creator5-recovery/ad5x-only" "$TARGET/usr/bin/ad5x-bootloader-install"
+# The known stock roots (part:rootfs*:squashfs, field 3), one per line
+awk '$1 ~ /^part:rootfs2?:squashfs$/ { gsub(",", "\n", $3); print $3 }' \
+	"$EXT/board/creator5/stock-files.txt" | sort -u > "$TARGET/usr/lib/ad5x-recovery/stock-known"
+grep -qE '^[0-9a-f]{64}$' "$TARGET/usr/lib/ad5x-recovery/stock-known" ||
+	{ echo "post-build: no stock root in board/creator5/stock-files.txt" >&2; exit 1; }
 RS=$TARGET/usr/lib/ad5x-recovery/recovery.sh
 grep -q 'userdata:2543616:12238848"$' "$RS" ||
 	{ echo "post-build: no AD5X userdata entry in $RS's SPL table" >&2; exit 1; }

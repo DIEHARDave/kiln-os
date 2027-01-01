@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Hunter Laux <hunterlaux@gmail.com>
+Date: Thu, 31 Dec 2026 01:10:00 -0700
+Subject: [PATCH] creator5: a picture of where a nozzle has plastic on it (strings)
+
+English and Russian for creator5/0176-creator5-where-a-nozzle-has-plastic.patch.
+The Russian was translated with AI; a Russian speaker hasn't read it yet.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml |   4 ++++
+ translations/ru.yml |   4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/translations/en.yml b/translations/en.yml
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -8024,3 +8024,7 @@
+   'Sound Output': 'Sound Output'
+   'Where the printer''s and the screen''s sounds play': 'Where the printer''s and the screen''s sounds play'
+   'Buzzer': 'Buzzer'
++  # Kiln OS: where a nozzle has plastic on it, the Creator 5 (patch 0176)
++  "door side": "door side"
++  "carriage side": "carriage side"
++  "seen from below": "seen from below"
+diff --git a/translations/ru.yml b/translations/ru.yml
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -8072,3 +8072,7 @@
+   'Sound Output': 'Вывод звука'
+   'Where the printer''s and the screen''s sounds play': 'Где звучат звуки принтера и экрана'
+   'Buzzer': 'Зуммер'
++  # Kiln OS: where a nozzle has plastic on it, the Creator 5 (patch 0176)
++  "door side": "сторона дверцы"
++  "carriage side": "сторона каретки"
++  "seen from below": "вид снизу"
+-- 
+2.43.0

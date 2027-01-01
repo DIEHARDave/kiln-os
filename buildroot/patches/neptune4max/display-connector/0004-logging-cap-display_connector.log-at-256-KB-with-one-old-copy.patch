@@ -1,0 +1,40 @@
+From: djvalic <djvalic@users.noreply.github.com>
+Subject: logging: cap display_connector.log at 256 KB with one old copy
+
+display_connector.log was a plain FileHandler: nothing rotated it, and
+an error that repeats (Moonraker gone, so every reconnect logs a
+traceback; or file_log_level set to INFO or DEBUG in
+display_connector.cfg) grew it without limit. It is now a
+RotatingFileHandler of 256 KB with one old copy (display_connector.log.1),
+as the service supervisor keeps display-stdout.log. Still opened at the
+first record (delay=True); the level setting works as before.
+
+Upstream: not submitted (Kiln OS)
+
+diff --git a/src/controller/common.py b/src/controller/common.py
+index ab62b47..45448a2 100644
+--- a/src/controller/common.py
++++ b/src/controller/common.py
+@@ -1,6 +1,7 @@
+ """Logger, page groups and helpers shared by the DisplayController modules."""
+ 
+ import logging
++import logging.handlers
+ import os
+ import sys
+ 
+@@ -37,7 +38,13 @@ logger = logging.getLogger("display_connector")
+ formatter = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
+ ch_log = logging.StreamHandler(sys.stdout)
+ # delay=True: the file is opened on the first record, so importing this module has no side effects.
+-file_log = logging.FileHandler(log_file, delay=True)
++# Kiln OS: at most LOG_FILE_MAX bytes and one old copy (.1), like the
++# supervisor's display-stdout.log; an error that repeats (Moonraker gone,
++# file_log_level set lower) can't fill the disk. Moonraker lists the .1
++# with the other logs.
++LOG_FILE_MAX = 262144
++file_log = logging.handlers.RotatingFileHandler(
++    log_file, maxBytes=LOG_FILE_MAX, backupCount=1, delay=True)
+ 
+ 
+ def setup_logging():

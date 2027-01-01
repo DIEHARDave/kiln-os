@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# /mnt in RAM: the system slot is mounted read-only (the T1's device tree
+# bootargs), and USB sticks are mounted under /mnt/usb/<device>, whose
+# folders are made when a stick comes in. A small tmpfs takes them; it
+# holds only mount points.
+umask 022
+case "$1" in
+start) ;;
+*) exit 0 ;;
+esac
+grep -q ' /mnt ' /proc/mounts && exit 0
+touch /mnt/.kiln-w 2>/dev/null && { rm -f /mnt/.kiln-w; exit 0; }
+mount -t tmpfs -o mode=0755,size=64k,nosuid,nodev tmpfs /mnt ||
+	echo "kiln-mnt: no tmpfs on /mnt: USB sticks can't be mounted"
+exit 0

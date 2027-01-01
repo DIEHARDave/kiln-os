@@ -7,8 +7,8 @@ so the code is sound, not to get it merged. Kiln OS ships it as an opt-in
 second kernel beside the 6.6 SDK kernel (`../kernel-ingenic66/`), which
 stays the default: `ad5x-kernel mainline on` on the printer, and a failed
 7.3 start falls back to 6.6 in the same boot (`S00ad5x-kernel`). The
-buildroot package `ad5x-kernel-mainline` runs `build.sh`. Kiln adds seven
-patches on top of the series: 0075 (a ramoops region for pstore, as 6.6
+buildroot package `ad5x-kernel-mainline` runs `build.sh`. Kiln adds
+patches on top of the series, the first seven being 0075 (a ramoops region for pstore, as 6.6
 has), 0076 (the eMMC at 50 MHz, as 6.6, until a longer soak at 150), 0077
 (write-combine on XBurst II, as the SDK's 6.6), 0078 (the DPU's fbdev at
 RGB565; 6.6 runs its framebuffer at 32 bpp), 0079 (the CGU starts a
@@ -141,6 +141,27 @@ through Klipper, Happy Hare and the IFS, every layer, no kernel warnings.
   fixed, and a short IN transfer no longer overruns a DMA bounce buffer
   into the memory behind it (seen on the X2600 as red zones after short
   IN transfers). Same patches as the 6.6 kernel's 0020-0021.
+- **GPIO bias (0091, `patches/shared/`, issue #130):** the GPIO chips pass
+  a line's configuration to the pin controller (`gpiochip_generic_config`),
+  so a bias asked for through the GPIO character device
+  (`GPIO_V2_LINE_FLAG_BIAS_*`) or a `GPIO_PULL_*` flag reaches
+  `ingenic_pinconf_set()`, which sets the X2600's pull-up and pull-down
+  registers. Built with `W=1`, not yet on the printer. Same change as the
+  6.6 kernel's 0022.
+- **GPT written for a larger eMMC (0092, `patches/shared/`, issue #68):**
+  an AD5X with a 7.1 GiB ST74IH eMMC (14942208 sectors) carries a
+  primary GPT whose `last_usable_lba` and `alternate_lba` (15065087) are
+  past the chip's end, while every partition is on it. `is_gpt_valid()`
+  rejected it and no partition was found; stock 5.10 only logs that
+  check. A primary header like that is now accepted when every used
+  entry starts at or after `first_usable_lba` and ends by the last LBA:
+  `last_usable_lba` is limited to the last LBA in memory and one
+  `pr_warn` names the values. Everything else is still checked (an entry
+  past the end, the header and entry CRCs, `my_lba`); the alternate
+  header is read as before and found invalid, so the primary is used.
+  Nothing is written to the eMMC. Tested in a userspace harness built
+  from this `efi.c` (his geometry, a normal GPT, and the rejected cases),
+  not yet on his printer. Same change as the 6.6 kernel's 0023.
 - **SMP:** both cores run. The core control unit (CCU) starts the second
   one and carries the IPIs (a mailbox per core, CPU interrupt line 3);
   each core takes its own OST timer, peripheral interrupts stay on CPU 0.
@@ -287,9 +308,10 @@ Open points:
   and the serial console, with nothing in the log. It hasn't come back:
   a 10 minute soak with tones and MIDI, and five boot rounds (boot, 3 min
   watched, reboot) were clean.
-- **Direct boot (not Kiln's path).** Kiln never puts its kernel in a boot
-  slot: `S00ad5x-kernel` chainloads it from stock at every boot, as the
-  tests do. Booted straight by the boot loader, the USB PHY would start
+- **Direct boot.** With Flashforge's boot loader `S00ad5x-kernel` chainloads
+  this kernel from stock at every boot, as the tests do; with Kiln's own
+  boot loader U-Boot starts it straight from the main system. Kiln never
+  puts it in a boot slot. Booted straight by Flashforge's SPL, the USB PHY would start
   from its reset values (untested), and the MAC would get a random
   address; on Kiln `S41ad5x-eth` sets the one stock assigns (usershare
   `/MAC`) on any kernel.
@@ -328,8 +350,9 @@ mounts `/data` read-write (the boot flag is safe: `ad5x.noslot`).
   test switch PE9/PE10 to UART0 (function 1) on stock:
   `b=0x13605000; for o in 0x18 0x28 0x38 0x44; do devmem $((b+o)) 32 0x600; done`
   (clear INT, MSK and PAT1, set PAT0). Our device tree muxes all four pins.
-- **From the stock kernel:** record our 6.6 release as failed and reboot
-  cleanly; the printer stays on stock. Since issue #42 the record needs a
+- **From the stock kernel** (Flashforge's boot loader only; under Kiln's
+  U-Boot the same record starts the recovery OS): record our 6.6 release as
+  failed and reboot cleanly; the printer stays on stock. Since issue #42 the record needs a
   second line, the reason (a one-line record is taken as an old one and
   retried once):
   `printf '%s\nkernel test: stay on stock\n' "$(cat /usr/lib/ad5x/kernel66/release)" > /data/ad5x/kernel/failed`

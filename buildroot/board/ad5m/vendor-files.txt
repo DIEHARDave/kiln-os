@@ -1,0 +1,7 @@
+# Vendor files this printer needs from its own stock system (docs/devices.md,
+# "Vendor files"). One file per line: PATH SHA256[,SHA256...] WHY.
+#
+# None: Kiln OS copies nothing from Flashforge's system. It starts on
+# Flashforge's kernel, which stays where it is. Before Kiln writes a board it
+# checks that Flashforge's own firmware for it is complete on the printer
+# (ad5m-mcu), because that is the way back.

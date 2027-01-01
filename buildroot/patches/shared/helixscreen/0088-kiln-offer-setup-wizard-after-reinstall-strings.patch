@@ -61,8 +61,8 @@ index 03717c3573..00e9cc307d 100644
    Filament feeder: Фидер филамента
 -  'Filament in the toolhead': 'Филамент в печатающей головке'
 +  Filament in the toolhead: "Филамент в печатающей головке"
-   'Remove the test print from the bed': 'Уберите тестовую печать со стола'
-   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
+   'Remove the test print from the bed': 'Уберите тестовый образец со стола'
+   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».'
    'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
 @@ -2242,6 +2242,9 @@ translations:
    'Which slot is in the toolhead?': 'Какой слот в печатающей головке?'
@@ -70,7 +70,7 @@ index 03717c3573..00e9cc307d 100644
    'I pulled it out by hand': 'Филамент вытянут вручную'
 +  # Kiln OS reinstalled over Flashforge's firmware: the setup wizard offered once (patch 0088)
 +  'Run the setup wizard?': 'Запустить мастер настройки?'
-+  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла изменить филамент, смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
++  'Kiln OS is installed again and kept your settings. Flashforge''s firmware ran in between and may have changed the filament, the Z offset or the boards. The setup wizard checks and tunes the printer again; every step can be skipped.': 'Kiln OS установлена снова, ваши настройки сохранены. До этого работала прошивка Flashforge: она могла сменить филамент, изменить смещение по Z или прошивку плат. Мастер настройки снова проверит и настроит принтер, любой шаг можно пропустить.'
    Filament is at the toolhead with no lane loaded.: "В печатающей головке есть филамент, но ни один канал не загружен."
    Filament is clear of the toolhead. Pull it out the rest of the way.: Филамент вышел из печатающей головки. Вытяните его до конца.
    Filament is dragging: Филамент идёт с натягом

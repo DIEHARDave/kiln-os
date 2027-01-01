@@ -1,7 +1,7 @@
 {
   "comment": "Plugins in their own repositories that this release offers (INSTALL_PLUGIN, HelixScreen Settings > Plugins) and is tested with (tools/test_plugin_repos.sh). components: Moonraker components that must load (test only). commit: every plugin is pinned (40 hex; plugin API 1.17 for Kiln's own); community plugins (not Kiln's own repositories) also need author (tools/test_plugin_catalog.py, docs/plugins.md). os_line and serial: printers fetch a newer signed copy for their os_line without an OS update (UPDATE_PLUGIN_CATALOG, tools/catalog_publish.py, docs/plugins.md \"Plugin list updates\").",
   "os_line": "1.3",
-  "serial": 2026122001,
+  "serial": 2026123101,
   "plugins": [
     {
       "name": "notify",
@@ -12,6 +12,28 @@
       "requires_os": "1.3",
       "devices": ["*"],
       "components": ["kiln_notify"]
+    },
+    {
+      "name": "mobileraker",
+      "title": "Mobileraker notifications",
+      "description": "Push notifications for the Mobileraker phone app: print started, progress, paused, finished, errors, filament (the printer needs internet)",
+      "url": "https://github.com/djvalic/kiln-mobileraker.git",
+      "commit": "febd5f49677458b756c08fe0c7ae938cd7839602",
+      "author": "djvalic (Kiln OS)",
+      "requires_os": "1.3",
+      "devices": ["*"],
+      "components": ["mobileraker"]
+    },
+    {
+      "name": "report",
+      "title": "Report a problem",
+      "description": "One file with the logs, versions and settings a bug report needs, private data masked; nothing is sent, you attach it yourself (REPORT_PROBLEM, or Report a problem in Mainsail's menu)",
+      "url": "https://github.com/djvalic/kiln-report.git",
+      "commit": "7d9f910cf5808dfe524f0e08c25bb0e02f9819f9",
+      "author": "djvalic (Kiln OS)",
+      "requires_os": "1.9",
+      "devices": ["*"],
+      "components": ["report_problem"]
     },
     {
       "name": "timelapse",
@@ -26,13 +48,13 @@
     },
     {
       "name": "spoolman",
-      "title": "Spoolman",
-      "description": "A Spoolman spool per IFS slot: the loaded slot's spool is the active one (needs a Spoolman server: Spool inventory below, or Spoolman on another computer)",
+      "title": "Spoolman for the IFS",
+      "description": "A Spoolman spool per IFS slot: the loaded slot's spool is the active one. For printers with a Flashforge IFS; Spoolman itself works without it. Needs a Spoolman server: Spool inventory below, or Spoolman on another computer",
       "url": "https://github.com/djvalic/kiln-spoolman.git",
-      "commit": "7ca4caabdd9a4405dcf31b450dd55eadf4408e94",
+      "commit": "194ace96e57f04649bfde260461c6b6fee750a30",
       "requires_os": "1.3",
       "devices": ["*"],
-      "hardware": ["filament.lanes"],
+      "hardware": ["filament.ifs"],
       "components": ["spoolman_slots"]
     },
     {
@@ -40,7 +62,7 @@
       "title": "Spool inventory",
       "description": "Spools on the printer itself: microspool, a small Spoolman-compatible server with a web page on port 7912 (with the IFS, also install Spoolman)",
       "url": "https://github.com/djvalic/kiln-microspool.git",
-      "commit": "06264fdf8305c311c832d88f1a5e82510ed3725b",
+      "commit": "27f362ec46d577f7b68449824781d40fec9eb79c",
       "requires_os": "1.4",
       "devices": ["*"],
       "components": ["microspool"]
@@ -50,7 +72,7 @@
       "title": "Macro pack",
       "description": "Everyday printer macros for Fluidd and Mainsail (light, preheat, park, purge, IFS, calibration, camera snapshots, restart and switch off, a plugins menu), grouped and coloured in their macro panels",
       "url": "https://github.com/djvalic/kiln-macro-pack.git",
-      "commit": "e0288a637ef85a7ea17a694a384d9e32f9fd75e3",
+      "commit": "3fb680654ceef76109a0c06f98a47dbd706f84f3",
       "requires_os": "1.12",
       "devices": ["flashforge,ad5x"],
       "components": ["kiln_macro_pack"]
@@ -60,7 +82,7 @@
       "title": "Sequences",
       "description": "See and edit the print start, colour change and print end as blocks, with time estimates and the IFS slots, per file or as the default; Kiln's own sequences run until you switch yours on (editing needs plugin API 1.13)",
       "url": "https://github.com/djvalic/kiln-sequences.git",
-      "commit": "2113924ad52f68991e4b38f9abec585344b9e7dd",
+      "commit": "f61bb71d6c84510c66942baee10fdfb96f75bc4d",
       "requires_os": "1.12",
       "devices": ["flashforge,ad5x"],
       "components": ["kiln_sequences"]
@@ -80,15 +102,15 @@
       "title": "Kiln Edge (filament tuning)",
       "description": "Tune a new filament step by step: short test prints for the first layer (Z offset), pressure advance, flow, temperature, retraction and max volumetric speed, quick or full, with pictures of what to look for. Results are kept per filament; the pressure advance is set whenever that filament loads, and HelixScreen and Kiln Fire get the values. Page in Mainsail's menu; runs a root script to take its menu entry out when switched off",
       "url": "https://github.com/djvalic/kiln-edge.git",
-      "commit": "7352514c69ac7c3b9a3bfc26822473d700f71ea9",
+      "commit": "92cb76480194ccf124dbc9858585bc8543ac93b2",
       "requires_os": "1.14",
-      "devices": ["flashforge,ad5x"],
+      "devices": ["flashforge,ad5x", "elegoo,neptune4max"],
       "components": ["kiln_edge"]
     },
     {
       "name": "helix_print",
       "title": "HelixPrint (HelixScreen)",
-      "description": "HelixScreen's Moonraker add-on: a file the screen changes before printing keeps its own name in print status and history. Kiln's own resume, filament accounting and config editing stay in charge (those HelixPrint features are off)",
+      "description": "HelixScreen's Moonraker add-on: a file the screen changes before printing keeps its own name in print status and history. Kiln's own resume, filament accounting, config editing and 3MF handling stay in charge, so those HelixPrint features start off; use_helix_for in helix_print.cfg (next to printer.cfg) turns any of them back on",
       "url": "https://github.com/djvalic/kiln-helix-print.git",
       "commit": "d4ff3f9aad517ef7d0a9a2f4b698727c5301b823",
       "author": "Preston Brown and HelixScreen contributors (HelixPrint), djvalic (Kiln packaging)",
@@ -145,7 +167,7 @@
       "title": "Happy Hare",
       "description": "Happy Hare MMU software in place of Kiln's IFS driver: tool changes parked at the toolhead, the IFS synced with the extruder, clog detection from the IFS stall sensors (needs the IFS on Klipper firmware)",
       "url": "https://github.com/KilnOS-Plugins/kiln-happy-hare.git",
-      "commit": "846cedeb8858d4e712051c41c204cbe783dc0f33",
+      "commit": "6919babcdb9a72a8821efcc195d8bc74a2ebc838",
       "author": "moggieuk (Happy Hare), Hunter Laux (AD5X IFS)",
       "requires_os": "1.5",
       "devices": ["flashforge,ad5x"],
@@ -158,10 +180,10 @@
       "title": "AFC (Armored Turtle)",
       "description": "AFC-Klipper-Add-On with the AD5X IFS as an AFC unit: Kiln does the loads, unloads and swaps (needs the AD5X IFS, or an AFC unit through AFC_FF)",
       "url": "https://github.com/DIEHARDave/afc-kiln.git",
-      "commit": "5232ed8e45c728f9ad6f23cec07ac863a2645500",
+      "commit": "08e2796649a3e6c3cd2d44c13ed0250d3c4cba47",
       "follow": "tags",
       "author": "DIEHARDave",
-      "requires_os": "1.7",
+      "requires_os": "1.22",
       "devices": ["flashforge,ad5x"],
       "hardware": ["filament.ifs"],
       "components": []
@@ -172,10 +194,10 @@
       "description": "LaneTag for Klipper under its old name: an install named ff_nfc updates here, then moves itself to lanetag_klipper. Not for new installs: take NFC filament tags (LaneTag for Klipper)",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "1e10c6d5cd057d42a3673d2d76f66dccaac5d77f",
+      "commit": "971c04a8d6f5a00163c8d77d973d5adbd64dc2d7",
       "follow": "tags",
       "author": "DIEHARDave",
-      "requires_os": "1.6",
+      "requires_os": "1.22",
       "devices": ["flashforge,ad5x"],
       "name_optional": true,
       "components": []
@@ -186,10 +208,10 @@
       "description": "Scan a spool's NFC/RFID tag, pick the IFS slot, and its material, colour and Spoolman spool are set (needs a USB NFC reader: ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge). Formerly FF_NFC and LaneTag NFC; installed as ff_nfc already: update that one, it becomes this",
       "url": "https://github.com/DIEHARDave/lanetag-klipper.git",
       "old_urls": ["https://github.com/DIEHARDave/FF_NFC.git", "https://github.com/DIEHARDave/lanetag-nfc.git"],
-      "commit": "1e10c6d5cd057d42a3673d2d76f66dccaac5d77f",
+      "commit": "971c04a8d6f5a00163c8d77d973d5adbd64dc2d7",
       "follow": "tags",
       "author": "DIEHARDave",
-      "requires_os": "1.6",
+      "requires_os": "1.22",
       "devices": ["flashforge,ad5x"],
       "name_optional": true,
       "components": []
@@ -199,7 +221,7 @@
       "title": "pushraker notifications",
       "description": "Push notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; settings page on port 82. Replaces the notify plugin",
       "url": "https://github.com/DIEHARDave/diehard-pushraker.git",
-      "commit": "fef062dc97f7ab77371d7fed22cdb81a01f88891",
+      "commit": "4a58792ebaef21ef6dc6dd1a2be0e21f8fa59a47",
       "follow": "tags",
       "author": "DIEHARDave (pushraker by noon92)",
       "requires_os": "1.6",
@@ -211,10 +233,10 @@
       "title": "Obico (remote monitoring)",
       "description": "Obico remote monitoring and AI print failure detection from webcam snapshots (no live video), linked with the code from the Obico app or your own Obico server",
       "url": "https://github.com/KilnOS-Plugins/Kiln-Obico.git",
-      "commit": "62b07f571cfa7297900fe790fdc67a38ee96b0c9",
+      "commit": "8fc253d8a3fe877213e0bdc9aafc1672b3fab83c",
       "follow": "tags",
       "author": "Hunter Laux (Kiln OS plugin), the Obico team (moonraker-obico)",
-      "requires_os": "1.3",
+      "requires_os": "1.22",
       "devices": ["*"],
       "components": ["obico_agent"]
     },

@@ -1,0 +1,72 @@
+/*
+ * FIT for the T1's boot partition, same structure as FLSun's stock boot.img:
+ * images fdt / kernel / resource, configuration "conf", sha256 hashes.
+ * Load/entry 0xffffff00 / 0xffffff01 are Rockchip U-Boot's markers for
+ * "use fdt_addr_r / kernel_addr_r". The stock image has a signature node
+ * without a value (U-Boot holds no key); it is kept the same here.
+ * build.sh fills @KERNEL@, @FDT@, @RESOURCE@ and builds it with
+ *   mkimage -E -p 0x800 -B 0x200 -f boot-kiln.its boot-kiln.img
+ */
+/dts-v1/;
+
+/ {
+	description = "Kiln OS FLSUN T1 boot image";
+	#address-cells = <1>;
+
+	images {
+		fdt {
+			data = /incbin/("@FDT@");
+			type = "flat_dt";
+			arch = "arm";
+			compression = "none";
+			load = <0xffffff00>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		kernel {
+			data = /incbin/("@KERNEL@");
+			type = "kernel";
+			arch = "arm";
+			os = "linux";
+			compression = "none";
+			entry = <0xffffff01>;
+			load = <0xffffff01>;
+
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		resource {
+			data = /incbin/("@RESOURCE@");
+			type = "multi";
+			arch = "arm";
+			compression = "none";
+
+			hash {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "conf";
+
+		conf {
+			rollback-index = <0x00>;
+			fdt = "fdt";
+			kernel = "kernel";
+			multi = "resource";
+
+			signature {
+				algo = "sha256,rsa2048";
+				padding = "pss";
+				key-name-hint = "dev";
+				sign-images = "fdt", "kernel", "multi";
+			};
+		};
+	};
+};

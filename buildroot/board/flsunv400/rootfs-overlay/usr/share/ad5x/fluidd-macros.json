@@ -1,0 +1,81 @@
+{
+  "categories": [
+    {
+      "id": "kiln-filament",
+      "name": "Filament"
+    },
+    {
+      "id": "kiln-calibration",
+      "name": "Calibration"
+    },
+    {
+      "id": "kiln-print",
+      "name": "During print"
+    },
+    {
+      "id": "kiln-light",
+      "name": "Light"
+    },
+    {
+      "id": "kiln-system",
+      "name": "System"
+    }
+  ],
+  "colors": {
+    "kiln-filament": "#43A047",
+    "kiln-calibration": "#8E24AA",
+    "kiln-print": "#1E88E5",
+    "kiln-light": "#FFA000",
+    "kiln-system": "#757575"
+  },
+  "groups": {
+    "kiln-filament": [
+      ["LOAD_FILAMENT", "Load", 1],
+      ["UNLOAD_FILAMENT", "Unload", 1],
+      ["M600", "Change filament (pause)", 0]
+    ],
+    "kiln-calibration": [
+      ["AUTO_DELTA_CALIBRATE", "Delta calibration", 1],
+      ["AUTO_FULL_BED_LEVEL", "Full bed mesh", 1],
+      ["TEMP_MESH_SWEEP", "Meshes per bed temperature", 1],
+      ["KILN_Z_MODE", "Z before each print", 1],
+      ["PID_CALIBRATE", "", 1]
+    ],
+    "kiln-print": [
+      ["KILN_POWER_OFF_WHEN_COOL", "Shut down when cool", 0]
+    ],
+    "kiln-light": [
+      ["LED_ON", "Light on", 0],
+      ["LED_OFF", "Light off", 0],
+      ["LOGO_ON", "Logo on", 0],
+      ["LOGO_OFF", "Logo off", 0]
+    ],
+    "kiln-system": [
+      ["KILN_WEBUI", "Web interface", 1],
+      ["PLUGINS_LIST", "Plugins", 0],
+      ["CONFIG_BACKUPS_SHOW", "Config backups", 0],
+      ["HEATER_IDLE_TIMEOUT", "Heater idle timeout", 0]
+    ]
+  },
+  "hidden": [
+    "PRINT_START",
+    "PRINT_END",
+    "CANCEL_PRINT",
+    "PAUSE",
+    "RESUME",
+    "M190",
+    "M205",
+    "M900",
+    "BED_MESH_CALIBRATE",
+    "DELTA_CALIBRATE",
+    "PROBE",
+    "PROBE_CALIBRATE",
+    "PROBE_ACCURACY",
+    "SET_GCODE_OFFSET",
+    "SET_VELOCITY_LIMIT",
+    "SET_PRINT_STATS_INFO",
+    "TIMELAPSE_TAKE_FRAME",
+    "SET_ACTIVE_SPOOL",
+    "CLEAR_ACTIVE_SPOOL"
+  ]
+}

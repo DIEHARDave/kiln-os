@@ -1,0 +1,20 @@
+The version Klipper reports: Kiln's package version (klippy/.version, as
+mainline Klipper reads it), not Snapmaker's /etc/FULLVERSION, which Kiln OS
+doesn't have.
+
+---
+
+--- a/klippy/util.py	2026-12-25 05:46:31.547025139 +0000
++++ b/klippy/util.py	2026-12-25 05:46:31.578272870 +0000
+@@ -222,7 +222,10 @@
+         logging.debug("Exception on run: %s", traceback.format_exc())
+ 
+     if from_file:
+-        git_info["version"] = get_full_firmware_version()
++        # Kiln OS: its package's version, in klippy/.version
++        git_info["version"] = get_version_from_file(klippy_src)
++        if git_info["version"] == "?":
++            git_info["version"] = get_full_firmware_version()
+     return git_info
+ 
+ def get_full_firmware_version():

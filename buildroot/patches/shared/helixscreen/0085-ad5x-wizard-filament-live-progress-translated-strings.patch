@@ -98,10 +98,10 @@ index 37cefa14c3..03717c3573 100644
    Filament feeder: Фидер филамента
 -  Filament in the toolhead: "Филамент в печатающей головке"
 +  'Filament in the toolhead': 'Филамент в печатающей головке'
-+  'Remove the test print from the bed': 'Уберите тестовую печать со стола'
-+  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовую печать со стола, чтобы следующие шаги не проверяли и не печатали по ней, затем нажмите «Готово».'
++  'Remove the test print from the bed': 'Уберите тестовый образец со стола'
++  'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».'
 +  'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
-+  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовую печать со стола.'
++  'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовый образец со стола.'
 +  'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
 +  'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
 +  'Toolhead: filament kept as it is': 'Печатающая головка: филамент оставлен как есть'
@@ -128,7 +128,7 @@ index 37cefa14c3..03717c3573 100644
 +  'Unloading slot {}': 'Выгрузка слота {}'
 +  'Estimating the Z offset': 'Оценка смещения по Z'
 +  'Preparing the test print': 'Подготовка тестовой печати'
-+  'Purging the nozzle': 'Продувка сопла'
++  'Purging the nozzle': 'Прочистка сопла'
 +  'Printing the test patch': 'Печать тестового образца'
 +  'Printing test patch {}': 'Печать тестового образца {}'
 +  'Waiting for you': 'Ожидает вашего действия'
@@ -154,7 +154,7 @@ index 37cefa14c3..03717c3573 100644
    '{}, set in local.cfg': '{}, задано в local.cfg'
 +  # Setup wizard: the filament step, the live view of a running step, the Z offset
 +  # plan and the step's prompts (patches 0084, 0085)
-+  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: тесты нагревают сопло под него. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
++  'Set the material in each slot with filament; the tests heat to it. Auto finds which slot is in the toolhead and unloads it, or pick the slot yourself.': 'Укажите материал в каждом слоте с филаментом: от него зависят температуры тестов. «Авто» само находит слот, который в печатающей головке, и выгружает его; можно выбрать слот и вручную.'
 +  'Toolhead: slot {} was in it, now unloaded': 'Печатающая головка: в ней был слот {}, теперь выгружен'
 +  'Toolhead: slot {}': 'Печатающая головка: слот {}'
 +  'Toolhead: slot {}, {}': 'Печатающая головка: слот {}, {}'

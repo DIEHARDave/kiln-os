@@ -1,0 +1,43 @@
+From 875e1824213d9f5f52d8e27f0ddf3fdff49c9b47 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Thu, 24 Dec 2026 00:59:22 +0000
+Subject: [PATCH 23/26] dt-bindings: clock: sun6i-rtc: export
+ CLK_EXT_OSC32K_GATE
+
+A board may need the 32k fanout fed straight from the external crystal
+while the RTC's own 32k clock stays on the internal oscillator (on the
+A133 the RTC gets no clock when LOSC_CTRL selects the crystal). Export
+the external oscillator gate so assigned-clock-parents can name it.
+
+---
+ drivers/clk/sunxi-ng/ccu-sun6i-rtc.h  | 1 -
+ include/dt-bindings/clock/sun6i-rtc.h | 1 +
+ 2 files changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/clk/sunxi-ng/ccu-sun6i-rtc.h b/drivers/clk/sunxi-ng/ccu-sun6i-rtc.h
+index 4f4f4cb00..ed4160c6c 100644
+--- a/drivers/clk/sunxi-ng/ccu-sun6i-rtc.h
++++ b/drivers/clk/sunxi-ng/ccu-sun6i-rtc.h
+@@ -6,7 +6,6 @@
+ #include <dt-bindings/clock/sun6i-rtc.h>
+ 
+ #define CLK_IOSC_32K		3
+-#define CLK_EXT_OSC32K_GATE	4
+ #define CLK_OSC24M_32K		5
+ #define CLK_RTC_32K		6
+ #define CLK_OSC24M_32K_DIV	7
+diff --git a/include/dt-bindings/clock/sun6i-rtc.h b/include/dt-bindings/clock/sun6i-rtc.h
+index 5132a393c..0338c6b29 100644
+--- a/include/dt-bindings/clock/sun6i-rtc.h
++++ b/include/dt-bindings/clock/sun6i-rtc.h
+@@ -6,6 +6,7 @@
+ #define CLK_OSC32K		0
+ #define CLK_OSC32K_FANOUT	1
+ #define CLK_IOSC		2
++#define CLK_EXT_OSC32K_GATE	4
+ #define CLK_HOSC_UFS		8
+ #define CLK_HOSC_HDMI		9
+ #define CLK_HOSC_SERDES0	10
+-- 
+2.53.0
+

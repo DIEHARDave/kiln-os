@@ -18,8 +18,8 @@ it is released for today, with a Klipper driver for the AD5X's 4-colour
 IFS. Other printers are being ported by people who own them
 ([Printers](#printers)).
 
-> Not affiliated with or endorsed by Flashforge, Elegoo or any other
-> printer maker. Their names and their printers' names are their
+> Not affiliated with or endorsed by Flashforge, Elegoo, Snapmaker or any
+> other printer maker. Their names and their printers' names are their
 > trademarks. Use at your own risk: this replaces the printer's firmware.
 
 ## Printers
@@ -27,8 +27,12 @@ IFS. Other printers are being ported by people who own them
 | Printer | Status | Maintainer | Install | Docs |
 |---|---|---|---|---|
 | Flashforge Adventurer 5X (AD5X) | stable | djvalic | [Install](docs/install.md) from the stock firmware, USB stick or SSH | [About the AD5X](#flashforge-ad5x), [docs/ad5x/](docs/ad5x/device.md) |
-| Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | No install files are published | [docs/creator5/](docs/creator5/README.md) |
+| Flashforge Creator 5 / Creator 5 Pro | experimental | jolting | [docs/creator5/first-install.md](docs/creator5/first-install.md); the page says what was tested | [docs/creator5/](docs/creator5/README.md) |
 | Elegoo Neptune 4 Max | experimental | djvalic | No install files are published yet; test releases carry its update file | [docs/neptune4max/](docs/neptune4max/README.md) |
+| Snapmaker U1 | experimental | DIEHARDave | [Install](docs/snapmakeru1/install.md) with the install kit, in releases whose notes say so (from v1.3.1); not the U1 with the newer GD32H757 main board | [docs/snapmakeru1/](docs/snapmakeru1/README.md) |
+| Flashforge Adventurer 5M / 5M Pro | experimental | DIEHARDave | [docs/ad5m/README.md](docs/ad5m/README.md), with the install files in releases whose notes say so (from v1.3.1); installs beside Flashforge's system; the Pro hasn't been tried | [docs/ad5m/](docs/ad5m/README.md) |
+| FLSUN T1 Pro | experimental | DIEHARDave | [docs/flsun/install.md](docs/flsun/install.md): runs from a microSD card, FLSun's system stays on the printer. Not for the regular T1 | [docs/flsunt1/](docs/flsunt1/README.md) |
+| FLSUN V400 | experimental | DIEHARDave | [docs/flsun/install.md](docs/flsun/install.md): runs from a microSD card, FLSun's system stays on the pad | [docs/flsunv400/](docs/flsunv400/README.md) |
 
 Each status is a word, not a colour:
 
@@ -91,8 +95,10 @@ for if it goes wrong, and how to go back.
 ### Compared with the stock firmware
 
 - **Mainline Klipper everywhere.** Host and both boards (mainboard and
-  toolhead "eboard") run mainline Klipper v0.13 instead of Flashforge's
-  2024 fork. Kiln OS writes the tested board firmware itself and puts
+  toolhead "eboard") run mainline Klipper (the host v0.14, the boards'
+  firmware v0.13) instead of Flashforge's 2024 fork. By default the host
+  is kiln-host, a Klipper host written in Rust; Python klippy takes over
+  when it can't run your setup ([docs/kiln-host.md](docs/kiln-host.md)). Kiln OS writes the tested board firmware itself and puts
   Flashforge's back when you return to stock
   ([docs/ad5x/mcu-flashing.md](docs/ad5x/mcu-flashing.md)). Mainline's
   safety checks stay on: TMC driver fault checks (off in stock's fork) and
@@ -125,12 +131,13 @@ for if it goes wrong, and how to go back.
   offset test and an optional bed soak calibration
   ([docs/setup-wizard.md](docs/setup-wizard.md)).
 - **Plugins.** Optional bundles of config and Klipper extras, switched on
-  the touch screen (Settings > Plugins) or with `ENABLE_PLUGIN` /
-  `DISABLE_PLUGIN`, with a documented API for your own. The screen also
+  the touch screen (Settings > Plugins, with Settings > Advanced settings
+  on) or with `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, with a documented API
+  for your own. The screen also
   installs the tested ones from their own repositories: notifications
-  with a camera photo ([kiln-notify](https://github.com/djvalic/kiln-notify)),
-  timelapse ([kiln-timelapse](https://github.com/djvalic/kiln-timelapse)),
-  Spoolman ([kiln-spoolman](https://github.com/djvalic/kiln-spoolman)),
+  with a camera photo ([kiln-notify](https://github.com/kilnos-labs/kiln-notify)),
+  timelapse ([kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse)),
+  Spoolman ([kiln-spoolman](https://github.com/kilnos-labs/kiln-spoolman)),
   and Happy Hare for the IFS
   ([kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare), by
   its author) ([docs/plugins.md](docs/plugins.md),

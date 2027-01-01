@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 09:34:13 +0000
+Subject: [PATCH 12/17] arm64: flsun-speeder-pad: CPU frequency scaling with a
+ thermal trip
+
+The CPU ran at the 816 MHz the boot loader leaves: the A100 OPP table
+was in the device tree, but sun50i-cpufreq-nvmem was a module nothing
+loaded. Build it in, so cpufreq (schedutil, 408 to 1464 MHz) starts at
+boot.
+
+There is no cpu-supply: the CPU rail (AXP806 DCDC-A) stays at the
+1.18 V the SPL sets, which is the OPP table's voltage for 1464 MHz,
+so every OPP runs at or above its voltage. FLSun's 4.9 kernel runs the
+same rail at 1512 MHz.
+
+The A100 dtsi's thermal zones have no trips, so nothing slowed the CPU:
+at 1464 MHz under memtester, USB Ethernet and camera load it reached
+103 C. Give the CPUs #cooling-cells and cpu-thermal a passive trip at
+85 C (step_wise pulls the frequency down) and a critical one at 110 C.
+With it the same load holds at about 82 C.
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 55 +++++++++++++++++++
+ .../arm64/configs/flsun_speeder_pad_defconfig |  2 +-
+ 2 files changed, 56 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index c12c34e53..de779f18f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -17,6 +17,7 @@
+ #include "sun50i-a100-cpu-opp.dtsi"
+ 
+ #include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/interrupt-controller/irq.h>
+ 
+ / {
+@@ -294,3 +295,57 @@ bluetooth {
+ 		shutdown-gpios = <&r_pio 0 2 GPIO_ACTIVE_HIGH>; /* PL2 */
+ 	};
+ };
++
++/*
++ * CPU frequency scaling (sun50i-cpufreq-nvmem, A100 OPP table up to
++ * 1464 MHz). No cpu-supply (see the AXP806 note above): the CPU rail,
++ * DCDC-A, stays at the 1.18 V the SPL sets, which is the table's own
++ * voltage for 1464 MHz, so every OPP runs at or above its voltage.
++ * The A100 dtsi's thermal zones have no trips, so nothing slowed the CPU:
++ * at 1464 MHz under load it reached 103 C. A passive trip at 85 C lets
++ * step_wise pull the frequency down; 110 C is critical (orderly shutdown).
++ */
++&cpu0 {
++	#cooling-cells = <2>;
++};
++
++&cpu1 {
++	#cooling-cells = <2>;
++};
++
++&cpu2 {
++	#cooling-cells = <2>;
++};
++
++&cpu3 {
++	#cooling-cells = <2>;
++};
++
++&{/thermal-zones/cpu-thermal} {
++	polling-delay-passive = <1000>;
++	polling-delay = <2000>;
++
++	trips {
++		cpu_alert: cpu-alert {
++			temperature = <85000>;
++			hysteresis = <2000>;
++			type = "passive";
++		};
++
++		cpu-crit {
++			temperature = <110000>;
++			hysteresis = <0>;
++			type = "critical";
++		};
++	};
++
++	cooling-maps {
++		map0 {
++			trip = <&cpu_alert>;
++			cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++					 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++		};
++	};
++};
+diff --git a/arch/arm64/configs/flsun_speeder_pad_defconfig b/arch/arm64/configs/flsun_speeder_pad_defconfig
+index 8287a3c67..00b91e738 100644
+--- a/arch/arm64/configs/flsun_speeder_pad_defconfig
++++ b/arch/arm64/configs/flsun_speeder_pad_defconfig
+@@ -99,7 +99,7 @@ CONFIG_CPU_FREQ_GOV_USERSPACE=y
+ CONFIG_CPU_FREQ_GOV_ONDEMAND=y
+ CONFIG_CPU_FREQ_GOV_CONSERVATIVE=m
+ CONFIG_CPUFREQ_DT=y
+-CONFIG_ARM_ALLWINNER_SUN50I_CPUFREQ_NVMEM=m
++CONFIG_ARM_ALLWINNER_SUN50I_CPUFREQ_NVMEM=y
+ CONFIG_ARM_APPLE_SOC_CPUFREQ=m
+ CONFIG_ARM_ARMADA_37XX_CPUFREQ=y
+ CONFIG_ARM_SCPI_CPUFREQ=y

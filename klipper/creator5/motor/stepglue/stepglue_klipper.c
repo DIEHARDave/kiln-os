@@ -36,6 +36,10 @@ DECL_ENUMERATION("pin", "motor2_dir", STEPGLUE_VPIN_BASE + 7);
 DECL_ENUMERATION("pin", "motor2_enable", STEPGLUE_VPIN_BASE + 8);
 // The host module checks this before using the commands below
 DECL_CONSTANT("STEPGLUE", 1);
+// The voltage limit cuts open loop's current below the hold current
+// (stepglue.c, CUT_MIN_SHARE): the host keeps the hold current low without
+// this one
+DECL_CONSTANT("STEPGLUE_CUT_BELOW_HOLD", 1);
 #if STEPGLUE_STAGEC
 // ... and this before mode 3 (hybrid) and the motor_stagec_* commands
 DECL_CONSTANT("STEPGLUE_STAGEC", 1);
@@ -157,7 +161,9 @@ stepglue_shutdown(void)
 {
     stepglue_stop_all();
     need_reset = 1;
-    // Klipper's shutdown empties its timer list
+    // Klipper's shutdown empties its timer list: the next configuration
+    // adds the supervisor again (a config_reset keeps this file's state)
+    supervisor.func = NULL;
     uint8_t oid;
     struct motor *m;
     foreach_oid(oid, m, command_config_motor) {
@@ -227,7 +233,11 @@ void
 command_motor_set_current(uint32_t *args)
 {
     struct motor *m = motor_oid_lookup(args[0]);
-    check(stepglue_set_current(m->ch, args[1], args[2], args[3]));
+    // the control interrupt reads the currents and the trip level together
+    irq_disable();
+    int err = stepglue_set_current(m->ch, args[1], args[2], args[3]);
+    irq_enable();
+    check(err);
 }
 DECL_COMMAND(command_motor_set_current,
              "motor_set_current oid=%c run_ma=%hu hold_ma=%hu hold_delay_ms=%hu");
@@ -566,7 +576,7 @@ command_motor_stagec_query(uint32_t *args)
     irq_enable();
     sendf("motor_stagec_status oid=%c state=%c flags=%c load_mdeg=%i"
           " max_load_mdeg=%i alpha=%hu r_uohm=%u l_nh=%u ke_uvs=%u vdt_mv=%u"
-          " ident_r_uohm=%u ident_l_nh=%u ident_vdt_mv=%u"
+          " ident_r_uohm=%i ident_l_nh=%i ident_vdt_mv=%i"
           " handovers=%hu fallbacks=%hu stalls=%hu vel_mrad=%i"
           " reclosures=%hu"
           , args[0], st.state, st.flags, to_int(st.load_angle, RAD_TO_MDEG)

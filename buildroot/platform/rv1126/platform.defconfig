@@ -1,0 +1,26 @@
+# Platform Rockchip RV1126 family: what every image for a printer with an
+# RV1126 or RV1109 (the dual-core RV1126) has (the FLSUN T1 and T1 Pro
+# today; the S1 and S1 Pro are of the same family). tools/make_defconfig.py
+# puts it first in a defconfig whose fragment says "# platform: rv1126"
+# (docs/devices.md, "Platforms"). Only what follows from the chip: the CPU,
+# the toolchain and kernel headers, the host tools its boot needs. The
+# kernel (Rockchip's BSP, its config and device tree) and U-Boot are the
+# device's (board/<device>/).
+
+# Cortex-A7 (ARMv7-A) with NEON and VFPv4, hard float
+BR2_arm=y
+BR2_cortex_a7=y
+BR2_ARM_FPU_NEON_VFPV4=y
+BR2_ARM_EABIHF=y
+
+# Toolchain: glibc, GCC 14, headers of the 6.1 kernel (Rockchip's BSP
+# branch develop-6.1, the kernel every device on this platform runs)
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_6_1=y
+BR2_GCC_VERSION_14_X=y
+
+# mkimage and dtc: the kernel's FIT for the boot partition, the boot
+# scripts' tools and device tree edits (the board's post-image.sh)
+BR2_PACKAGE_HOST_UBOOT_TOOLS=y
+BR2_PACKAGE_HOST_UBOOT_TOOLS_FIT_SUPPORT=y
+BR2_PACKAGE_HOST_DTC=y

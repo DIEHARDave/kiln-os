@@ -651,15 +651,36 @@ LOUD = ("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n"
         "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
 
 
-def gpt_fit_problem(first, disk):
+def made_for_larger(g, disk):
+    """GPT @g is a stock one written for a larger eMMC (issues #29, #68):
+    its backup GPT or last usable sector is past this disk's end, but every
+    partition fits. Stock's 5.10 and Kiln's kernels start from it."""
+    return (g["alt"] >= disk.sectors or g["last"] >= disk.sectors) and \
+        all(e < disk.sectors for _, _, e in g["parts"].values())
+
+
+def same_entries(g, disk):
+    """The disk has the partition entries of @g where @g has them, and no
+    GPT header of another disk GUID: a damaged header (its CRCs, its sizes)
+    doesn't matter."""
+    h = disk.read(SECTOR, SECTOR)
+    if h[:8] == b"EFI PART" and h[56:72] != g["guid"]:
+        return False
+    return disk.read(g["elba"] * SECTOR, len(g["ents"])) == g["ents"]
+
+
+def gpt_fit_problem(first, disk, backup=False):
     """Why the GPT in @first (a first MiB to write) doesn't fit this disk:
     from an eMMC of another size. None when its backup GPT is at the last
     sector, or where this disk's own GPT has it (stock's layout on 58 GiB
-    eMMCs doesn't reach the end)."""
+    eMMCs doesn't reach the end), or when @first is a @backup of a stock GPT
+    made for a larger eMMC and this disk has the same partition entries."""
     g = img.first_gpt(first)
     if isinstance(g, str):
         return "it has no usable GPT (%s)" % g
     alt = g["alt"]
+    if backup and made_for_larger(g, disk) and same_entries(g, disk):
+        return None
     if alt >= disk.sectors or g["last"] >= alt or \
             any(e >= alt for _, _, e in g["parts"].values()):
         return ("its GPT is for a larger eMMC (backup GPT at LBA %d; this "
@@ -788,13 +809,17 @@ def cmd_check(a):
                "good, stock's layout, p7 %.1f GiB" %
                ((g["parts"][7][2] - g["parts"][7][1] + 1) * SECTOR / 2**30))
         b = parse_gpt(disk, g["alt"])
-        if isinstance(b, str):
+        if made_for_larger(g, disk):
+            r.line(None, "GPT (backup)", "none: the table was made for a "
+                   "larger eMMC, as on some boards from the factory. All "
+                   "partitions fit, so it starts as it is")
+        elif isinstance(b, str):
             r.line(False, "GPT (backup)", "at LBA %d: %s" % (g["alt"], b))
         else:
             r.line(b["ents"] == g["ents"], "GPT (backup)",
                    "good" if b["ents"] == g["ents"] else
                    "entries differ from the primary's")
-        if g["alt"] != disk.sectors - 1:
+        if g["alt"] != disk.sectors - 1 and not made_for_larger(g, disk):
             r.line(None, "GPT (backup)", "not at the end of the disk (LBA %d "
                    "of %d): userdata could be larger (restore --grow-data; "
                    "the disk then differs from boot.img)" %
@@ -1471,7 +1496,7 @@ def cmd_restore(a):
             fm.set(data)
             tail = (tail_lba * SECTOR, gtail)
         else:
-            why = gpt_fit_problem(fm.data, disk)
+            why = gpt_fit_problem(fm.data, disk, backup=kind == "backup")
             if why:
                 raise RepairError("first-mib: %s. --grow-data fits its GPT to "
                                   "this eMMC. Nothing written" % why)

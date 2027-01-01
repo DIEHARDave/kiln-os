@@ -252,7 +252,7 @@ baud = 9600
 firmware = "vendor"
 flash_method = "none"
 required = false
-notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/ad5x/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
+notes = "Bed weighing board (load cells): not a Klipper MCU, stock firmware, never flashed; driven by klipper/common/extras/ad5x_weight.py (docs/ad5x/bed-weighing-board.md)"
 
 [display]
 # kernel-ingenic66/README.md (ad5x-display.dtsi), docs/ad5x/pinout.md "J5 LCD"
@@ -297,7 +297,8 @@ notes = "Upstream Klipper pinned in buildroot/package/klipper/klipper.mk; kiln-h
 "probe.eddy" = false
 "probe.tare" = true
 "safety.nozzle_force" = true
-"motion.drivers" = true
+# type: the X/Y drivers' kind (Trinamic TMC2209 over UART)
+"motion.drivers" = { present = true, type = "tmc" }
 "motion.current_control" = true
 "motion.stall_detect" = true
 "chamber.heater" = false
@@ -402,6 +403,10 @@ update_format = "kiln-os-<version>-flashforge-ad5x-update.zip (+ .swu; until the
 # tools/release.sh names the files with it, Moonraker's kiln_os looks for
 # its update file by it (device.json release.asset_prefix)
 asset_prefix = "flashforge-ad5x"
+# Its install guide, and what the release text says of its files
+# (tools/release_text.py)
+first_install = "docs/install.md"
+vendor_files = "no Flashforge files in the downloads. The first install copies the drivers, the board tools and the kernel it needs from the printer itself."
 
 [kiln]
 helixscreen = true

@@ -2,9 +2,11 @@
 # Check that release files contain no Flashforge/Ingenic files.
 #
 # usage: tools/check_vendor_free.sh [-s STOCKDIR]... [--no-stock] [-q] TARGET...
-#   TARGET   a root filesystem: directory, rootfs.squashfs, rootfs.tar; an
-#            update (.zip, .swu); an install stick directory or .zip. Images
-#            and archives inside a target are unpacked and checked too.
+#   TARGET   a root filesystem: directory, rootfs.squashfs, rootfs.ext4,
+#            rootfs.tar; an update (.zip, .swu); an install stick directory
+#            or .zip; each also compressed (.xz, .gz, .zst). Images and
+#            archives inside a target are unpacked and checked too. An image
+#            or archive that can't be opened is an error, never CLEAN.
 #   -s DIR   reference stock firmware tree(s) to compare file hashes with
 #            (default, when present: firmware/ff-repo/stock5x and
 #            firmware/stock-3.1.0/unpacked, the local git-ignored download)
@@ -21,7 +23,10 @@
 #     Kiln's own kernels and Kiln's own U-Boot, usr/share/ad5x/bootloader).
 #     A U-Boot ramdisk uImage (type 3, whole by its CRCs, one newc cpio
 #     inside, raw/gzip/xz/zstd: the Neptune 4 Max recovery's uInitrd) is
-#     no kernel: its cpio is unpacked and its files checked like the rest
+#     no kernel: its cpio is unpacked and its files checked like the rest.
+#     A U-Boot script uImage (type 6, boot.scr) is no kernel either. The
+#     FLSun printers' own kernel modules pass too: lib/modules/*-kiln-*/
+#     (the T1's 6.1 kernel) and usr/lib/kiln/aic8800/ (built from source)
 #   - any file of 64 bytes or more whose sha256 equals a file of the stock
 #     firmware (when a reference tree is there); for non-ELF files that
 #     stock itself took unchanged from open-source upstreams (UPSTREAM below:
@@ -35,12 +40,24 @@ US=$REPO/buildroot/output/host/bin/unsquashfs
 [ -x "$US" ] || US=$(command -v unsquashfs || true)
 export AD5X_UNSQUASHFS=$US AD5X_REPO=$REPO
 exec python3 - "$@" <<'PY'
-import hashlib, io, os, shutil, stat, subprocess, sys, tarfile, tempfile, zipfile
+import hashlib, io, os, re, shutil, stat, struct, subprocess, sys, tarfile, tempfile, zipfile
 
 REPO = os.environ["AD5X_REPO"]
 UNSQ = os.environ.get("AD5X_UNSQUASHFS") or ""
 USAGE = "usage: tools/check_vendor_free.sh [-s STOCKDIR]... [--no-stock] [-q] TARGET..."
-OWN_KERNEL_DIR = ("usr/lib/ad5x/kernel66/", "usr/lib/ad5x/kernel-mainline/")
+OWN_KERNEL_DIR = ("usr/lib/ad5x/kernel66/", "usr/lib/ad5x/kernel-mainline/",
+                  # the FLSUN T1's AIC8800 driver (package/aic8800-sdio)
+                  "usr/lib/kiln/aic8800/")
+
+
+def own_modules(rel):
+    """Modules of a kernel Kiln builds itself, which carries "-kiln-" in
+    its release (the FLSUN T1's 6.1: lib/modules/6.1.172-kiln-t1/)."""
+    parts = rel.split("/")
+    return (len(parts) > 3 and parts[0] == "lib" and parts[1] == "modules"
+            and "-kiln-" in parts[2])
+
+
 # Kiln's own boot loader in the recovery OS (buildroot/package/ad5x-bootloader,
 # built from u-boot/): its U-Boot uImage, named "Kiln U-Boot ...", is ours
 OWN_BOOTLOADER_DIR = "usr/share/ad5x/bootloader/"
@@ -126,6 +143,12 @@ def is_elf(path):
 
 def is_uimage(path):
     return head(path, 4) == bytes.fromhex("27051956")
+
+
+def uimage_script(path):
+    """A U-Boot script uImage (ih_type 6: boot.scr made by mkimage -T
+    script), not a kernel."""
+    return head(path, 31)[30:31] == b"\x06"
 
 
 def newc_end(data):
@@ -260,12 +283,180 @@ if use_stock:
 
 findings = []
 upstream_same = [0]
+COMPRESSED = {b"\xfd7zXZ\x00": "xz", b"\x1f\x8b": "gzip", b"\x28\xb5\x2f\xfd": "zstd"}
+MAX_UNPACKED = 8 << 30          # a compressed target may not unpack to more
 tmp = tempfile.mkdtemp(prefix="check_vendor_free.")
 
 
 def flag(where, why):
     findings.append((where, why))
     print("VENDOR: %s: %s" % (where, why))
+
+
+def cant(label, why):
+    print("check_vendor_free: can't open %s: %s" % (label, why), file=sys.stderr)
+    shutil.rmtree(tmp, ignore_errors=True)
+    sys.exit(2)
+
+
+def is_ext(path):
+    """An ext2/3/4 file system (superblock magic at 1024 + 56)."""
+    with open(path, "rb") as f:
+        f.seek(1080)
+        return f.read(2) == b"\x53\xef"
+
+
+def ext_extract(path, label, out):
+    """debugfs copies the tree out without root or a mount. It exits 0
+    whatever happens, so its messages decide."""
+    r = subprocess.run(["debugfs", "-R", "rdump / %s" % out, path],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       env=dict(os.environ, LC_ALL="C"))
+    bad = [l for l in r.stdout.decode(errors="replace").splitlines()
+           if l.strip() and not l.startswith("debugfs 1.")
+           and "changing ownership" not in l]
+    if r.returncode or bad:
+        cant(label, "debugfs: %s" % (bad[:3] or r.returncode))
+    if not os.listdir(out):
+        cant(label, "the file system is empty")
+
+
+DISKS = set()      # unpack()'s folders that hold a disk image's partitions
+
+
+def is_disk(path):
+    """A whole-disk image (a card image): GPT, or an MBR with partitions
+    whose first sector isn't a FAT boot sector itself."""
+    with open(path, "rb") as f:
+        b = f.read(1024)
+    if len(b) < 1024 or b[510:512] != b"\x55\xaa":
+        return False
+    if b[512:520] == b"EFI PART":
+        return True
+    if b[54:57] == b"FAT" or b[82:87] == b"FAT32" or b[3:11] == b"EXFAT   ":
+        return False
+    return any(b[446 + 16 * i + 4] for i in range(4))
+
+
+def disk_parts(path):
+    """(number, name, first byte, size) of each partition, GPT or MBR"""
+    parts = []
+    with open(path, "rb") as f:
+        f.seek(512)
+        h = f.read(92)
+        if h[:8] == b"EFI PART":
+            lba, n, sz = struct.unpack_from("<QII", h, 72)
+            f.seek(lba * 512)
+            ent = f.read(n * sz)
+            for i in range(n):
+                r = ent[i * sz:(i + 1) * sz]
+                if len(r) < 128 or r[:16] == bytes(16):
+                    continue
+                first, last = struct.unpack_from("<QQ", r, 32)
+                name = r[56:128].decode("utf-16-le", "replace").rstrip("\0")
+                parts.append((i + 1, name, first * 512,
+                              (last - first + 1) * 512))
+        else:
+            f.seek(446)
+            tab = f.read(64)
+            for i in range(4):
+                typ = tab[16 * i + 4]
+                first, count = struct.unpack_from("<II", tab, 16 * i + 8)
+                if typ and count:
+                    parts.append((i + 1, "type%02x" % typ, first * 512,
+                                  count * 512))
+    return parts
+
+
+def is_fat(path):
+    b = head(path, 512)
+    return b[510:512] == b"\x55\xaa" and (b[54:57] == b"FAT"
+                                          or b[82:87] == b"FAT32")
+
+
+def disk_extract(path, label, out):
+    """Each partition of a card image: ext2/3/4 by debugfs, FAT by mtools,
+    anything else that isn't zeros as a plain file; the boot area between
+    the partition table and the first partition (SPL, boot loaders) as a
+    plain file too. A partition past the end of a shortened image (one
+    that ends with its last written partition) is left out."""
+    end = os.path.getsize(path)
+    parts = sorted(disk_parts(path), key=lambda p: p[2])
+    if not parts:
+        cant(label, "a disk image without partitions")
+
+    def piece(start, size, dst):
+        """bytes start..start+size into dst; False when all zeros"""
+        seen = False
+        with open(path, "rb") as f, open(dst, "wb") as o:
+            f.seek(start)
+            left = size
+            while left > 0:
+                b = f.read(min(left, 1 << 20))
+                if not b:
+                    break
+                seen = seen or b.count(0) != len(b)
+                o.write(b)
+                left -= len(b)
+        return seen
+
+    # After the GPT (34 sectors) or the MBR (1 sector)
+    skip = 34 * 512 if head(path, 520)[512:520] == b"EFI PART" else 512
+    if parts[0][2] > skip:
+        dst = os.path.join(out, "boot-area.bin")
+        if not piece(skip, parts[0][2] - skip, dst):
+            os.remove(dst)
+    for num, name, start, size in parts:
+        if start >= end:
+            continue
+        size = min(size, end - start)
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "part"
+        img = os.path.join(tempfile.mkdtemp(dir=tmp), "p%d" % num)
+        if not piece(start, size, img):
+            os.remove(img)
+            continue
+        dst = os.path.join(out, "p%d-%s" % (num, safe))
+        where = "%s partition %d (%s)" % (label, num, name)
+        if is_ext(img):
+            os.mkdir(dst)
+            ext_extract(img, where, dst)
+        elif is_fat(img):
+            os.mkdir(dst)
+            ls = subprocess.run(["mdir", "-b", "-i", img, "::/"],
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+            if ls.stdout.strip():
+                r = subprocess.run(["mcopy", "-s", "-n", "-p", "-i", img,
+                                    "::/*", dst], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT)
+                if r.returncode:
+                    cant(where, "mcopy: %s" % r.stdout.decode(
+                        errors="replace").strip()[-200:])
+        else:
+            os.rename(img, dst + ".bin")
+            continue
+        os.remove(img)
+
+
+def decompress(path, label, tool):
+    """PATH unpacked by xz, gzip or zstd into a temp file."""
+    dst = os.path.join(tempfile.mkdtemp(dir=tmp), "image")
+    p = subprocess.Popen([tool, "-dc", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    size = 0
+    with open(dst, "wb") as f:
+        while True:
+            b = p.stdout.read(1 << 20)
+            if not b:
+                break
+            size += len(b)
+            if size > MAX_UNPACKED:
+                p.kill()
+                cant(label, "unpacks to more than %d GiB" % (MAX_UNPACKED >> 30))
+            f.write(b)
+    err = p.stderr.read().decode(errors="replace")
+    if p.wait():
+        cant(label, "%s: %s" % (tool, err.strip()[-200:]))
+    return dst
 
 
 def unpack(path, label):
@@ -291,9 +482,24 @@ def unpack(path, label):
         if h[:6] in (b"070701", b"070702"):
             subprocess.run(["cpio", "-idm", "--quiet", "-D", out], stdin=open(path, "rb"), check=True)
             return out
+        # Before tar: tarfile opens compressed files too, and an ext4's
+        # zeroed first KiB passes as an empty tar
+        for magic, tool in COMPRESSED.items():
+            if h.startswith(magic):
+                img = decompress(path, label, tool)
+                return unpack(img, label) or cant(label, "no image or archive inside")
+        if is_disk(path):
+            disk_extract(path, label, out)
+            DISKS.add(out)
+            return out
+        if is_ext(path):
+            ext_extract(path, label, out)
+            return out
         if tarfile.is_tarfile(path):
             with tarfile.open(path) as t:
                 members = [m for m in t.getmembers() if not (m.isdev() or m.ischr() or m.isblk() or m.isfifo())]
+                for m in members:       # sudo is 4111: read as a user too
+                    m.mode |= 0o700 if m.isdir() else 0o400
                 t.extractall(out, members=members, filter="tar") if sys.version_info >= (3, 12) \
                     else t.extractall(out, members=members)
             return out
@@ -304,7 +510,11 @@ def unpack(path, label):
     return None
 
 
-ARCHIVE_NAMES = (".squashfs", ".zip", ".swu", ".tar")
+ARCHIVE_NAMES = (".squashfs", ".zip", ".swu", ".tar", ".ext4", ".ext4.xz",
+                 ".ext4.zst", ".squashfs.xz", ".tar.xz", ".tar.gz", ".tar.zst")
+# A target with one of these names has to open as an image or archive
+MUST_OPEN = ARCHIVE_NAMES + (".img", ".ext2", ".ext3", ".xz", ".gz", ".zst",
+                             ".cpio", ".tgz", ".7z", ".bz2")
 
 
 def scan_tree(root, label):
@@ -331,7 +541,7 @@ def scan_tree(root, label):
             # source in kernel-ingenic66/ and kernel-mainline/): no
             # kernel-type flags there; the hash
             # comparison with stock files below still applies.
-            if rel.startswith(OWN_KERNEL_DIR):
+            if rel.startswith(OWN_KERNEL_DIR) or own_modules(rel):
                 pass
             elif fn.endswith(".ko"):
                 flag(where, "kernel module (.ko)")
@@ -345,7 +555,8 @@ def scan_tree(root, label):
                 flag(where, "kernel image name")
             ramdisk = None
             if is_uimage(p) and not rel.startswith(OWN_KERNEL_DIR) and not (
-                    rel.startswith(OWN_BOOTLOADER_DIR) and head(p, 44)[32:44] == b"Kiln U-Boot "):
+                    rel.startswith(OWN_BOOTLOADER_DIR) and head(p, 44)[32:44] == b"Kiln U-Boot "
+                    ) and not uimage_script(p):
                 ramdisk = uimage_ramdisk(p)
                 if ramdisk is None:
                     flag(where, "kernel image (uImage header)")
@@ -368,7 +579,10 @@ def scan_tree(root, label):
                 sub = unpack(p, where)
                 if sub:
                     say("unpacked %s" % where)
-                    count += scan_tree(sub, where)
+                    n = scan_tree(sub, where)
+                    if not n:
+                        cant(where, "no files inside")
+                    count += n
     return count
 
 
@@ -378,11 +592,25 @@ for t in targets:
         total += scan_tree(t, t)
     elif os.path.isfile(t):
         sub = unpack(t, t)
+        if sub is None and t.lower().endswith(MUST_OPEN):
+            cant(t, "not an image or archive this check can read")
         if sub is None:
             # a single plain file
             d = tempfile.mkdtemp(dir=tmp)
             shutil.copy(t, os.path.join(d, os.path.basename(t)))
             total += scan_tree(d, os.path.dirname(t) or ".")
+        elif sub in DISKS:
+            # Each partition is a root of its own: the path rules
+            # (lib/modules/..., usr/share/...) read paths inside it
+            say("unpacked %s (a disk image)" % t)
+            for name in sorted(os.listdir(sub)):
+                part = os.path.join(sub, name)
+                if os.path.isdir(part):
+                    total += scan_tree(part, "%s:/%s" % (t, name))
+                else:
+                    d = tempfile.mkdtemp(dir=tmp)
+                    shutil.move(part, os.path.join(d, name))
+                    total += scan_tree(d, t)
         else:
             say("unpacked %s" % t)
             total += scan_tree(sub, t)
@@ -391,6 +619,9 @@ for t in targets:
         shutil.rmtree(tmp, ignore_errors=True)
         sys.exit(2)
 shutil.rmtree(tmp, ignore_errors=True)
+if not total:
+    print("check_vendor_free: no files in %s: nothing was checked" % " ".join(targets), file=sys.stderr)
+    sys.exit(2)
 if findings:
     print("check_vendor_free: FOUND %d vendor file(s) in %d files checked" % (len(findings), total))
     sys.exit(1)

@@ -1,0 +1,14 @@
+# Vendor files this printer needs from its own stock system (docs/devices.md,
+# "Vendor files"). One file per line: PATH SHA256[,SHA256...] WHY.
+# S63u1-camera and S60u1-flow-calc copy them from the other slot (u1-vendor.sh).
+# Hashes: firmware 2.2.0, 2.1.2, 2.1.0 (firmware built on 2.1.x has the same
+# files); flow_calc_server is the same file in 2.2.0 and in firmware built on
+# 2.1.2.
+#
+# Nothing else: the kernel is Rockchip's BSP built from source, the Wi-Fi
+# firmware is linux-firmware's (AP6212), Klipper and the boards' firmware are
+# built from Snapmaker's GPL source. The boot loaders stay the printer's own.
+/usr/bin/rkaiq_3A_server 8b92b4b928ad2ae08a6494f10f71b29d7a0ee71c253b14b21befeee6d123d871,ff6153aaf6fd9a2863e2bad82a1745e2d8b10f80df8282ce2710d0d7bfe3185e,a11803ae177e86ad153bc015f5cba049a6e0bdbb06595f7ef5ac22157350b75c the camera: exposure and color control (Rockchip)
+/usr/lib/librkaiq.so 3320ce81238fb21526c19e353da7950174ce2178dd4792c429eed4c5a8fade1f,40c032c4673e338e6c89430f73e0893e23fd5c7f3774e0173a229add614bd8b5,2d9d0292420addeca294d87356e07a49f1601e27745556b7813c070678c53a2e its library
+/etc/iqfiles/gc2053_default_JX8006.json ecf388812c9761113a136099ae9ffbd22e616f5766d46daca664e665c8ae42e7,3f483e9b06e5200934a4134ce9290389bca4be0390fc479dc28e6476ba87a92c Snapmaker's tuning for this camera
+/usr/bin/flow_calc_server f6fb78e6f3d9965bd7e21d62881ec8339c647395f24402380c632dea1862c2fe flow calibration: works out the K from the measurements (Snapmaker)

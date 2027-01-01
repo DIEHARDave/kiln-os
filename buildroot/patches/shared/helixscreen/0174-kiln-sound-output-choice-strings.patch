@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Mon, 21 Dec 2026 22:00:00 -0700
+Subject: [PATCH] sound: the Sound Output row's strings
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The texts of flsunv400/0174-kiln-sound-output-choice.patch in en.yml and
+ru.yml: the row's name and description, and Buzzer (Speaker is
+upstream's, Динамик in Russian).
+
+Upstream-Status: Inappropriate [Kiln-specific]
+
+Kiln per-printer split: 0174-kiln-sound-output-choice.patch's strings, in
+the shared string catalog (the code is in
+flsunv400/0174-kiln-sound-output-choice.patch).
+
+---
+diff --git a/translations/en.yml b/translations/en.yml
+index 4cc791c..0c98c93 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -8020,3 +8020,7 @@ translations:
+   "only {}": "only {}"
+   "no toolhead on the carriage": "no toolhead on the carriage"
+   "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it."
++  # Kiln OS: where the sounds play, on a printer with a buzzer and a speaker (patch 0174)
++  'Sound Output': 'Sound Output'
++  'Where the printer''s and the screen''s sounds play': 'Where the printer''s and the screen''s sounds play'
++  'Buzzer': 'Buzzer'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 81cf242..a1f1263 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -8068,3 +8068,7 @@ translations:
+   "only {}": "только {}"
+   "no toolhead on the carriage": "на каретке нет головки"
+   "On this printer you change the filament by hand, at the toolhead. The lever on its side frees the filament when you press it halfway and cuts it when you press it all the way. Tap Change: the screen takes you through it.": "На этом принтере филамент меняют вручную, у печатающей головки. Рычаг сбоку, нажатый наполовину, освобождает филамент, а нажатый до упора — обрезает. Нажмите «Изменить»: экран проведёт вас по шагам."
++  # Kiln OS: where the sounds play, on a printer with a buzzer and a speaker (patch 0174)
++  'Sound Output': 'Вывод звука'
++  'Where the printer''s and the screen''s sounds play': 'Где звучат звуки принтера и экрана'
++  'Buzzer': 'Зуммер'

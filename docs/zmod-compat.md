@@ -16,6 +16,22 @@ Checked against the developer's G-code files (about 140, two profile families):
 batch runs of their tool-change blocks against the fake IFS: every command
 exists and does what is described below.
 
+## The Creator 5
+
+zmod-compat 1.7.0 also runs on the Creator 5 (off by default:
+`ENABLE_PLUGIN NAME=zmod-compat`). Its macros are in two parts
+(`plugin.json` `parts`), and each printer loads only its own: `ad5x.cfg`
+(the printer has Flashforge's IFS, `filament.ifs`) holds everything in
+this page, unchanged; `creator5.cfg` (several tools, `tool.multi`) holds
+the two commands of zMod's Creator 5 and 5 Pro profiles (ghzserg/
+zmod_preprocess `profiles/Creator_5`): `START_PRINT EXTRUDER_TEMP=
+BED_TEMP= MESH=<bed temperature>` runs the Creator 5's `PRINT_START`
+(`FORCE_LEVELING=`, `FORCE_KAMP=`, `TOOL=`, `SOAK=` and `BRIM=` as on the
+AD5X; `MESH=`, `Z_OFFSET=`, `INTERNAL=` and `EXTERNAL=` are left out), and
+`END_PRINT` runs `PRINT_END`. The profiles' `M190`, `M104 T<n>`,
+`SET_PRINT_STATS_INFO` and the slicer's own `T<n>` need nothing from the
+plugin. Not checked against real zMod files for the Creator 5 yet.
+
 ## Command mapping
 
 | zMod / slicer | Count in the files | Here | Plugin |
@@ -23,6 +39,7 @@ exists and does what is described below.
 | `START_PRINT EXTRUDER_TEMP= BED_TEMP=` | 140 | `PRINT_START EXTRUDER= BED=`, which draws the prime line (zMod's line purge); `LINE_PURGE` after it only when that line is off (`[gcode_macro _PRIME_LINE] variable_prime_line: 0`), so the line is drawn once either way; without `EXTRUDER_TEMP=`/`BED_TEMP=` the temperatures the file already set (its own `M104`/`M140`), else zMod's 245 / 80. A temperature that is not a number or is out of range stops the start (see the rule below) | zmod-compat |
 | `START_PRINT` without `FORCE_*` | | `PRINT_START` decides: the printer's `macros/print_start.cfg` does what the saved `KILN_Z_MODE` says, by default a mesh of the print area every print (zMod's `print_leveling: 1` + `use_kamp: 1`; `SAVE_ZMOD_DATA MESH_TEST=` / `PRINT_LEVELING=` set the mode, "Z before each print" below); the factory one does the stock Z check. The bed heat soak applies too; `SOAK=<s>` and `BRIM=<mm>` (the prime line keeps clear of the brim) are passed on (ours, not zMod's). Since v1.2 the bed heats while the printer homes, the nozzle waits at 140 C (`standby_temp`) for the homing, soak and mesh, parked over the purge box, and heats to the file's temperature in the box at the end; the front-edge probe and scrub is gone (`docs/print-start.md`) | zmod-compat |
 | `START_PRINT FORCE_LEVELING=1` / `FORCE_KAMP=1` | | `PRINT_START LEVEL=1 ADAPTIVE=0` / `ADAPTIVE=1` | zmod-compat |
+| `START_PRINT` without `TOOL=` (zMod's profiles) | | with the IFS, the file's first tool change: the first `T<n>` line in the first 3000 G-code lines (comment lines, thumbnails among them, not counted), as zMod's `find_t_code`, found by `IFS_FILE_FIRST_TOOL` and passed as `PRINT_START TOOL=n` (next row). The first colour is then loaded before the prime line, as zMod loads it before the print; the file's own `T<n>` finds it loaded and does nothing. A file without a `T<n>` (one colour) loads none: the loaded slot prints. Without the IFS, no tool (zmod-compat 1.7.0) | zmod-compat |
 | `START_PRINT TOOL=n` (Bambufy) | | `PRINT_START TOOL=n`: since v1.2 the slot `START_PRINT`'s tool map gives tool n (`IFS_MAP_MODE MODE=loaded ZMOD=1`, zMod's mapping of the file's tools to the loaded slots; with `AUTO_ASSIGN_COLORS=0` the printer's own map) is changed at the purge box right after homing, while the bed heats, and only when it isn't already in the nozzle; already in: no swap and no purge at the box, the prime line flushes the nozzle. TOOL must be a whole number or -1 (see the rule below) | zmod-compat |
 | `START_PRINT SKIP_LEVELING= MESH= INTERNAL= EXTERNAL=` | | accepted, not needed | zmod-compat |
 | `START_PRINT MESH_TEST= PRINT_LEVELING=` | | not `START_PRINT` parameters on zMod either (its `START_PRINT` doesn't read them): a line each, the saved `KILN_Z_MODE` runs, nothing saved | zmod-compat |
@@ -38,12 +55,13 @@ exists and does what is described below.
 | `_DISABLE_SENSOR` / `_ENABLE_SENSOR` | 81 / 81 | toolhead runout sensor (`toolhead`) off / back on, only if it was on | zmod-compat |
 | `_NOPOOP` | 1,962 | next tool change: prime only (the prime tower purges) | bambufy-compat |
 | `_M106 FAN_MAX_SPEED=` | | part fan at the percentage x 0.5 | bambufy-compat |
-| `TIMELAPSE_TAKE_FRAME` | 9,469 | nothing; the `timelapse` plugin ([kiln-timelapse](https://github.com/djvalic/kiln-timelapse)) replaces it | zmod-compat |
+| `TIMELAPSE_TAKE_FRAME` | 9,469 | nothing; the `timelapse` plugin ([kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse)) replaces it | zmod-compat |
 | `SET_ACTIVE_SPOOL ID=` / `CLEAR_ACTIVE_SPOOL` | 9 | Spoolman through Moonraker once `variable_spoolman: 1` (otherwise a message; without Moonraker's `[spoolman]` Klipper would stop the print) | zmod-compat |
 | `SET_PRINT_STATS_INFO` | 138 | Klipper's, plus pause at a layer | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
 | `SET_PAUSE_NEXT_LAYER`, `SET_PAUSE_AT_LAYER` | | pause when the layer starts (`MACRO=` default `PAUSE`); Mainsail's and Fluidd's names, not zMod's own | Kiln OS itself (every printer; in zmod-compat up to 1.5.2) |
-| `M600` | | filament change: `PAUSE`, Z +50 mm (the bed lowers; zMod's park lift, at most to 5 mm under the top of Z; `variable_lift` in `local.cfg`), then `_GOTO_TRASH` into the purge box. `RESUME` goes back like the IFS swap: still lifted, Y first (out of the box), then X, then Z down over the print position, ending in the same G-code state (modes, speed, E) as before; a filament purged by hand at the box no longer gets dragged onto the bed or the print. `T=`/`TRASH=` do nothing on the AD5X, as in zMod. Not homed: pauses only. The plugin's `PAUSE`/`RESUME` call `ad5x.cfg`'s (`_KILN_PAUSE`/`_KILN_RESUME`): since 1.5.0 every pause parks in the purge box (`M600` then lifts to its 50 mm there, only up: a park already lower near the bottom switch stays) and `RESUME` heats, primes and brushes at the box and goes back lifted, Y then X, then Z, at `M600`'s height after an `M600`. A print that stopped inside the box column (past Y 220, a slicer purge at the box) goes back X first at Y 220, then along Y. With the pause park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as above and a pause without `M600` resumes with Klipper's single move. Since 1.6.1 the travel height is also at least 10 mm (`_KILN_PRINT_TOP` `clearance`) above a part printed earlier that is taller (a print by object, Discord report #15), within the same cap | zmod-compat |
+| `M600` | | filament change: `PAUSE`, Z +50 mm (the bed lowers; zMod's park lift, at most to 5 mm under the top of Z; `variable_lift` in `local.cfg`), then `_GOTO_TRASH` into the purge box. `RESUME` goes back like the IFS swap: still lifted, Y first (out of the box), then X, then Z down over the print position, ending in the same G-code state (modes, speed, E) as before; a filament purged by hand at the box no longer gets dragged onto the bed or the print. `T=`/`TRASH=` do nothing on the AD5X, as in zMod. Not homed: pauses only. The plugin's `PAUSE`/`RESUME` call `ad5x.cfg`'s (`_KILN_PAUSE`/`_KILN_RESUME`): since 1.5.0 every pause parks in the purge box (`M600` then lifts to its 50 mm there, only up: a park already lower near the bottom switch stays) and `RESUME` heats, primes and brushes at the box and goes back lifted, Y then X, then Z, at `M600`'s height after an `M600`. A print that stopped inside the box column (past Y 220, a slicer purge at the box) goes back X first at Y 220, then along Y. With the pause park off (`[gcode_macro _KILN_PAUSE_PARK]` `variable_enable: False`) `M600` returns its own way as above and a pause without `M600` resumes with Klipper's single move. Since 1.6.1 the travel height is also at least 10 mm (`_KILN_PRINT_TOP` `clearance`) above a part printed earlier that is taller (a print by object, Discord report #15), within the same cap. With no filament in the toolhead `RESUME` is refused before the head moves (1.7.2, as Kiln's own `RESUME`; `RESUME FORCE=1` goes on) | zmod-compat |
 | `LINE_PURGE` | | `_PRIME_LINE FORCE=1` (line in front of the labelled objects; the printer's `macros/prime_line.cfg`, a message without it). During a print, skipped with a console line once `PRINT_START` has drawn its prime line; `LINE_PURGE FORCE=1` draws anyway ("KAMP" below) | zmod-compat |
+| `BED_MESH_PROFILE LOAD=auto` | | zMod's nopoop profile runs it after `START_PRINT`: `auto` is the profile zMod saves its bed mesh under. In a print after a print start (`PRINT_START`, `START_PRINT`, or a start of a plugin's that calls `_KILN_START_DONE RESET=1`) the mesh in use stays, with one console line, also when a profile `auto` is saved here: that one is older than the start's mesh, and with `KILN_Z_MODE` auto or stock the Z check compared with the `default` one. In a print with a start of your own, a saved `auto` is loaded; none saved: the mesh in use stays, no error. Everything else (outside a print, in a pause, other names, `SAVE=`, `REMOVE=`) is Klipper's own (1.7.1) | zmod-compat |
 | `LED_ON`, `LED_OFF`, `LED S=0-100` | | chamber light | zmod-compat |
 | `NOZZLE_CONTROL WEIGHT=<g>` | | the nozzle-guard plugin's limit, saved, and the guard on: `NOZZLE_GUARD ENABLE=1 THRESHOLD=<g>` (no `WEIGHT=`: only the report, `NOZZLE_GUARD`; zMod would set its default 1500 g); `WEIGHT=0`: `NOZZLE_GUARD ENABLE=0`. No restart (zMod restarts Klipper or the printer). zMod's usual 800-1500 g are far less sensitive than the guard's 300 g; the value is used as given. Not a number or under 20 g: a line, nothing changed ("Nozzle control" below) | zmod-compat + nozzle-guard |
 | `ZCONTROL_ON`, `ZCONTROL_PAUSE`, `ZCONTROL_AUTO` / `ZCONTROL_OFF` | | `NOZZLE_GUARD ARM=1` / `ARM=0`: watch / stop watching for the rest of the print (arming works during a print only) | zmod-compat + nozzle-guard |
@@ -53,13 +71,14 @@ exists and does what is described below.
 | `M300`, `PLAY_MIDI FILE=` | | the speaker (`ad5x_sound`, system): beep, MIDI files from the config folder's `midi/` or the image's sounds | system |
 | `G10`, `G11`, `SET_RETRACTION` | 128,759 / 128,704 / 2 | Klipper `[firmware_retraction]`: 0.7 mm at 35 mm/s (zMod's values; the Home profile says 1.4 mm, which zMod didn't apply) | core (`ad5x.cfg`) |
 | `G17` (and `G2`/`G3`) | 3,527 | Klipper `[gcode_arcs]` | core |
-| `SET_VELOCITY_LIMIT`, `M204`, `M220`, `M106`, `SET_FAN_SPEED FAN=fanM106`, `G92`, `M104`/`M109`/`M190`, `M400`, `G4`, `M73`, `RESPOND`, `SAVE_VARIABLE`, `EXCLUDE_OBJECT_*`, `SET_PRESSURE_ADVANCE` | | Klipper's own, or `ad5x.cfg` (M106 P2 is ignored: no chamber fan) | core |
+| `SET_VELOCITY_LIMIT`, `M204`, `M220`, `M106`, `SET_FAN_SPEED FAN=fanM106`, `G92`, `M104`/`M109`/`M190`, `M400`, `G4`, `M73`, `RESPOND`, `SAVE_VARIABLE`, `EXCLUDE_OBJECT_*`, `SET_PRESSURE_ADVANCE` | | Klipper's own, or `ad5x.cfg` (M106 P2 is ignored unless a config defines `chamber_fan`, as the aux-fan plugin does) | core |
 | `ENABLE_PLUGIN NAME=`, `DISABLE_PLUGIN NAME=` | | plugin manager (`docs/plugins.md`), plus `LIST_PLUGINS` | core |
 | `CLEAR_NOZZLE`, `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `AUTO_FULL_BED_LEVEL`, `BED_LEVEL_SCREWS_TUNE` | | the printer's `macros/quick_actions.cfg` (screen quick actions, `docs/config-layout.md`) | core |
 | `LOAD_CELL_TARE` | | `ad5x.cfg` (strain-gauge tare) | core |
 
 `TOOL=` rule (issue #12, same check as `PRINT_START`): a whole number
-loads that slicer tool; `-1` or no `TOOL=` loads none. Anything else loads
+loads that slicer tool; `-1` loads none; no `TOOL=` takes the file's first
+tool (row above). Anything else loads
 no tool and the console shows an error. That covers an unexpanded
 placeholder such as `TOOL=[initial_tool]` (before this check it became tool
 0) and an empty `TOOL=`, which used to load tool 0 and now loads none. Use
@@ -82,8 +101,8 @@ own `M104`/`M140`, else the default (above).
 Not provided (no file calls them; zMod-only machinery): zMod's other
 `SAVE_ZMOD_DATA` settings (see the table), `REBOOT` / `SHUTDOWN` (shell
 access from Klipper), `PID_TUNE_BED` / `PID_TUNE_EXTRUDER` (use
-`SETUP_WIZARD_STEP STEP=pid`: its results are kept in `ad5x-tuning.cfg`,
-which `SAVE_CONFIG` can't), `COLDPULL`, zMod's
+`SETUP_WIZARD_STEP STEP=pid`, or `PID_CALIBRATE` and `SAVE_CONFIG`: both
+keep the results in `ad5x-tuning.cfg`), `COLDPULL`, zMod's
 camera, MIDI, Telegram and display macros, Bambufy's colour dialogs,
 `POOP` and port sensors, QuickSwap's calibration macros (`IFS_TUNE` does
 that here).
@@ -209,11 +228,34 @@ at the start of each file (the Home profile files don't set it;
 | 2 | slicer-controlled purge | the layer-1 way (prime at the box) on every layer; the slicer then flushes at the box itself (`_GOTO_TRASH`, `G1 E...`, `_SBROS_TRASH`) |
 | 1, unset, anything else | (default) | full purge at the box as stock: rounds of 90 mm push + flush |
 
-With 0 or 2, `PRINT_START` doesn't purge at the box either: a first
-colour it has to change (v1.2: at the box while the bed heats) only
-primes there, and one already in the nozzle isn't touched. The prime line
+With 0, `PRINT_START` doesn't purge at the box either: a first colour
+it has to change (v1.2: at the box while the bed heats) only primes
+there, and one already in the nozzle isn't touched. The prime line
 flushes the nozzle, as zMod's line purge (`docs/print-start.md`, "Purge
-modes").
+modes"). With 2 that first change purges in full at the box: the file
+has no prime tower, and the slicer doesn't flush before the first tool.
+
+With 2 the file must flush by itself. When a print starts, `ifs.py` reads
+the slicer's settings in the file (`; change_filament_gcode`, PrusaSlicer's
+`; toolchange_gcode`, and the filament start and end G-code, in the first
+and last 128 KB) and warns on the console, once, when they have no flush:
+no `_GOTO_TRASH` or `_SBROS_TRASH` and no `G1` with a positive `E`. The
+mode is the one the file's start G-code sets, else the saved one. It says
+nothing when that isn't certain: no such setting in the file, a macro in
+it that may flush, a prime tower that takes the purge, one colour only, or
+`T0` handled by a plugin (AFC, bambufy-compat). It only warns; use
+`use_trash_on_print` 1 for such files.
+
+With 2 the file must also set the new filament's temperature itself: a
+tool change here, as on zMod, keeps the temperature that is set. zMod's
+AD5X "Slicerpoop" profiles without ghzserg/zmod_preprocess #14 set it
+only after the flush and don't wait for it. With two filaments that need
+different temperatures (PLA and PETG, say), the flush and the first lines
+then run at the old filament's temperature. The fix is in the slicer: in
+the printer profile's "Change filament G-code", put `M104
+S[new_filament_temp]` on a line before `T[next_extruder]`, and `M109
+S[new_filament_temp]` on a line after the first `_GOTO_TRASH`, then slice
+again. Files with the purge in a type 2 prime tower set it in time.
 
 - Outside a print (console, screen, `IFS_LOAD`) every swap purges, as on
   zMod.
@@ -238,33 +280,43 @@ Differences from zMod:
   file in mode 0 without a prime tower gets the bead on the part there.
 - The flatten move here is a 3 mm square around the bead without
   extrusion (`prime_at_print_gcode`), not zMod's pattern.
-- The first tool after `START_PRINT` in a mode-0/2 file only primes, as
-  on zMod. Neither purges at the box at the start: zMod's line purge (with
-  KAMP) and the prime line here flush the nozzle. When `PRINT_START` loads
-  the first colour itself (`TOOL=`), the prime line runs after that load,
-  so it flushes the new colour.
+- The first colour: zMod loads it before the print, with a full purge
+  (`find_t_code` reads the file's first `T<n>`), in every mode. Here
+  `START_PRINT` passes the file's first tool to `PRINT_START` (`TOOL=`,
+  row above), which loads it at the box while the bed heats, before the
+  prime line, so the line is drawn in the new colour. In modes 1 and 2 it
+  purges in full, as zMod. In mode 0 it only primes: Kiln's own choice
+  (issue #38), the prime line and the prime tower flush the nozzle. A
+  first colour already in the nozzle isn't touched.
 - The prime length: zMod inserts 12 mm (plus its
   `filament_unload_before_cutting`, 0 by default); QuickSwap's
   `insert_base_distance` was 8 mm on the developer's printer, plus its own
   pre-cut retract. This system doesn't retract before the cut by
-  default, so 12 mm is the starting point. Thin first prime-tower lines:
+  default (`pre_cut_retract_length` below), so 12 mm is the starting
+  point. Thin first prime-tower lines:
   raise `prime_length` in `local.cfg` (`[ifs]`); blobs on the tower:
   lower it.
 - Pre-cut retract (experimental, off by default; PR #99): zMod's
   `filament_unload_before_cutting` here is `[ifs] pre_cut_retract_length`
   (mm, 0 = off, at most 20) with `pre_cut_retract_speed` (mm/min, at most
-  600, default 600). Only in a print in mode 2 (the slicer's flush at the
-  box), PLA to PLA, with the slot loaded by Kiln itself, the toolhead
-  sensor seeing filament, the nozzle hot and flow and speed at 100 %: the
-  lane is released and the extruder pulls the old strand back that far
-  before the cut, and the prime then feeds `prime_length` plus that much,
-  so the nozzle ends up as full as without it. Less of the old colour
-  stays below the cutter, so a smaller flush in the slicer may do (not
-  guaranteed: check the colour). Any other swap (mode 0 and 1, outside a
-  print, an auto-refill, PETG) runs as before; `klippy.log` says why
-  (`pre-cut retract skipped: ...`). If the toolhead sensor clears during
-  the retract the swap stops before the cut with an error, as any failed
-  swap does. Start with 5 to 10 mm and watch the filament path:
+  600, default 600). As zMod, at every tool change in a print, in every
+  purge mode, the print's first change and changes that purge at the box
+  included: the lane is released and the extruder pulls the old strand
+  back that far before the cut. A change that only primes then feeds
+  `prime_length` plus that much, so the nozzle ends up as full as without
+  it; one that purges at the box needs nothing added. Less of the old
+  colour stays below the cutter, so a smaller flush in the slicer may do
+  (not guaranteed: check the colour). Still experimental, so only PLA to
+  PLA, with the toolhead sensor seeing filament, the IFS seeing both
+  slots, the nozzle hot and flow and speed at 100 % (zMod checks only
+  the nozzle temperature). Not outside a print, not an auto-refill's
+  change, and not a change that primes at the print (`prime_at_print`,
+  mode 0 from layer 2: the bead on the prime tower stays `prime_length`);
+  those run as before, and `klippy.log` says why (`pre-cut retract
+  skipped: ...`). Before v1.3.1 it ran only in mode 2, on changes that
+  only primed, from a slot Kiln had loaded itself. If the toolhead sensor
+  clears during the retract the swap stops before the cut with an error,
+  as any failed swap does. Start with 5 to 10 mm and watch the filament path:
   retracting soft PLA far up the hotend can jam it.
 
   ```
@@ -280,17 +332,17 @@ Differences from zMod:
 
 | zMod (variables.cfg / user.cfg) | Here |
 |---|---|
-| plugins recommend, nopoop, quickswap | `recommend`, `nopoop` plugins (migration enables them); QuickSwap: `IFS_TUNE` |
+| plugins recommend, nopoop, quickswap | `nopoop` plugin (on by default); `recommend` plugin: not turned on by the move from zMod, `ENABLE_PLUGIN NAME=recommend`, then the Z offset step again (it changes the probe speed, which moves the Z offset); QuickSwap: `IFS_TUNE` |
 | `use_trash_on_print = 0` (global) | set by each Nopoop file; Home files leave the last value |
 | `clear = 'LINE_PURGE'`, `disable_priming = 0` | `START_PRINT` `variable_line_purge: 1`; the line itself: `macros/prime_line.cfg` (`_PRIME_LINE`) |
 | `remove_filament = 1` | `END_PRINT` `variable_unload_filament` (0 by default; set 1 in `local.cfg` to unload at the end; the bed goes off before the unload, and a failed unload still ends with the heaters and part fan off) |
 | `load_zoffset = 1` | always: the saved Z offset (`zoffset`) |
 | `use_kamp = 1`, `print_leveling = 1` | the default: `PRINT_START` meshes the print area every print (`KILN_Z_MODE` mesh, `variable_adaptive_mesh: 1` in `macros/print_start.cfg`; `KILN_Z_MODE MODE=stock` for the stock Z check, `MODE=auto` for zMod's AutoZOffset, `MODE=none` for its `mesh_test = 0`, no probing); no KAMP include needed ("KAMP" below) |
 | `auto_assign_colors` | the same save variable (`SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=`; "Tool map at the print start" above) |
-| `mesh_test` | `KILN_Z_MODE` ("Z before each print" below; `SAVE_ZMOD_DATA MESH_TEST=` sets it) |
+| `mesh_test` | `KILN_Z_MODE` ("Z before each print" above; `SAVE_ZMOD_DATA MESH_TEST=` sets it) |
 | `[extruder] pressure_advance: 0.035` (0.6 nozzle) | the files set it with `SET_PRESSURE_ADVANCE`; for others put it in `local.cfg` |
 | `[quickswap] insert_base_distance: 8.0` | `[ifs] prime_length` (see above) |
-| `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, mode 2 PLA only; see above) |
+| `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, every change in a print, PLA to PLA only; see above) |
 | `[zmod_ifs]` | none needed (`klipper/ad5x/extras/ifs.py`) |
 
 Example `local.cfg` lines:
@@ -370,14 +422,19 @@ details and the settings to let the slicer's mesh or line run instead.
 
 ## First tool load of a print
 
-With the slicer's prime tower on (`use_trash_on_print` 0 or 2), the first tool
+With the slicer's prime tower on (`use_trash_on_print` 0), the first tool
 change after a print starts only primes (the nozzle is filled), and the bed
-prime tower purges it. On 2026-10-17 a nopoop print started with the previous
+prime tower purges it. In mode 2 (the slicer flushes at the box) the first
+change purges in full at the box: those files have no prime tower, and the
+slicer doesn't flush before the first tool. On 2026-10-17 a nopoop print started with the previous
 colour in its first layer, which is why the box purge existed; in trash mode
 (`use_trash_on_print` 1) that box purge still runs. Later changes follow
 `use_trash_on_print`. A resume from pause is not
-a new print. A first tool that is already in the nozzle is not purged
+a new print. A change from layer 1 on (`SET_PRINT_STATS_INFO`) is never the
+first load, whatever Kiln saw before it (AFC may have loaded the first
+colour), and any swap, one in a pause too, ends the first load. A first tool that is already in the nozzle is not purged
 in any mode (v1.2: `PRINT_START` no longer purges at the box first; the
 prime line flushes the nozzle). One `PRINT_START` has to change is
-changed at the box while the bed heats: in trash mode with the full
-purge, in mode 0 or 2 only primed.
+changed at the box while the bed heats: in modes 1 and 2 with the full
+purge, in mode 0 only primed. zMod-profile files have no `TOOL=` on their
+`START_PRINT`: it takes the file's first `T<n>` (command table above).

@@ -10,12 +10,12 @@ The tools only fail on *new* findings: today's findings are recorded in
 ([baseline](code-standards-baseline.md)). Existing code is not reformatted
 for style. A cleanup happens only when the maintainer asks for it, as one
 tool, one folder, one commit, listed in `.git-blame-ignore-revs`. The
-stable branch (v1.1.x) gets no style changes, only what a fix needs.
+stable branch gets no style changes, only what a fix needs.
 
 ```
 python3 tools/lint_baseline.py            # fails on new findings only
 python3 tools/lint_baseline.py --report   # counts per rule and folder
-ruff check klipper/ad5x/extras/ad5x_log.py     # one file, all its findings
+ruff check klipper/common/extras/ad5x_log.py     # one file, all its findings
 shellcheck buildroot/package/kiln-system/init.d/S61klipper
 ```
 
@@ -57,13 +57,13 @@ a style change; `tools/test_kiln_host_native.py` (builder step
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
-| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/ad5x/extras/ad5x_log.py:1-19` | 15/15 | [review] |
+| Header: what the module does, its commands, then `# This file may be distributed under the terms of the GNU GPLv3 license.` | `klipper/common/extras/ad5x_log.py:1-19` | 15/15 | [review] |
 | At most 80 columns (Klipper's `scripts/check_whitespace.py`) | | 26 lines over, 22 of them in `ifs.py` | [tool] E501 |
 | No blank line between methods, one class per object, `load_config(config)` at the end | `klipper/common/extras/pcb_fan_watch.py:30,71` | 87 % of methods (418/481) | [review] |
 | `%` formatting in log and error text, not f-strings | `klipper/ad5x/extras/ifs.py:697` | consistent | [review] (UP031 deliberately off) |
 | Log lines start with the module name: `logging.info("ifs: ...")` | `klipper/ad5x/extras/ifs.py:697` | 115/118 | [review] |
-| Bad config raises `config.error(...)`; G-code errors raise `gcmd.error(...)` | `klipper/ad5x/extras/ad5x_weight.py:31` | consistent | [review] |
-| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/common/extras/ad5x_resume.py:193` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't (kiln-host pins that file: comment it with its next port) | [tool] S110, S112 |
+| Bad config raises `config.error(...)`; G-code errors raise `gcmd.error(...)` | `klipper/common/extras/ad5x_weight.py:31` | consistent | [review] |
+| `except Exception:` only with `logging.exception(...)` or a comment saying why it is safe; never a silent `pass` | `klipper/common/extras/ad5x_resume.py:248` | 2 silent ones: `ad5x_log.py:195` says why, `ad5x_nozzle_guard.py:167` doesn't (kiln-host pins that file: comment it with its next port) | [tool] S110, S112 |
 | `import logging, os` on one line is fine here (Klipper's habit) | | | E401 off for `klipper/` |
 | Keyword arguments for `re.split`/`re.sub` counts and flags (positional ones are deprecated since 3.13) | | 3 positional, all in `ad5x_plugins.py`, `ad5x_setup.py` | [tool] B034 |
 | Quotes: either. The code mixes them (about 57 % double); keep each file's habit | | | none (formatter `preserve`) |
@@ -75,7 +75,7 @@ hints, f-strings, double quotes, a blank line between methods,
 `load_component(config)` at the end (`moonraker/components/kiln_lanes.py:65,381`).
 Consistent in both files. [review]
 
-### Tools, tests and the image's Python programs: `tools/`, `u-boot/tools/`, `kernel-mainline/tools/`, `recovery-ui/`, `buildroot/**.py`, `ad5x-system/bin/ad5x-{fb-progress,fb-show,sound,touch-units}`
+### Tools, tests and the image's Python programs: `tools/`, `u-boot/tools/`, `kernel-mainline/tools/`, `recovery-ui/`, `buildroot/**.py`, `ad5x-system/bin/ad5x-{fb-progress,touch-units}`, `kiln-system/bin/ad5x-{fb-show,sound}`
 
 | Rule | Example | Today | Check |
 |---|---|---|---|
@@ -142,7 +142,7 @@ The dialect comes from the first line:
 ## Rust
 
 There is no `rust/` on this branch: kiln-host is its own repository
-(github.com/djvalic/kiln-host, the `kiln-host` and `kiln-rust` packages).
+(github.com/kilnos-labs/kiln-host, the `kiln-host` and `kiln-rust` packages).
 The rules for that repository, to be set there:
 `rustfmt.toml`, `[workspace.lints]` with `clippy::pedantic` at warn
 (priority -1) and noisy lints allowed with a reason,

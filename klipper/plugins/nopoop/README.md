@@ -32,10 +32,14 @@ every change at the box, put this in `local.cfg`:
     [ifs]
     prime_at_print: False
 
-With `0` or `2`, a first colour that `PRINT_START` has to load only
-primes at the box (no purge rounds): the prime line flushes the nozzle
-(`docs/print-start.md`). A colour already in the nozzle gets no purge at
-the box in any mode. Set the variable before `PRINT_START` in the start
+With `0`, a first colour that `PRINT_START` has to load only primes at
+the box (no purge rounds): the prime line and the prime tower flush the
+nozzle (`docs/print-start.md`). With `2` it purges in full at the box:
+those files have no prime tower, and the slicer doesn't flush before the
+first tool. A colour already in the nozzle gets no purge at
+the box in any mode. With `2` and a filament change G-code without a flush
+nobody purges: the console warns when the print starts, use `1` for such a
+file. Set the variable before `PRINT_START` in the start
 G-code.
 
 Enabled by default (nothing changes until a file sets the variable).

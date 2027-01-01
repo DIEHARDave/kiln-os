@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:00:00 -0500
+Subject: [PATCH] ad5x: setup wizard, soak from cold, then a hot, settled bed (strings)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The texts of ad5x/0145 in en.yml and ru.yml: the soak takes about 30
+minutes, the mesh step waits for the bed to settle, and two new ones.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ translations/en.yml | 6 ++++--
+ translations/ru.yml | 6 ++++--
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/translations/en.yml b/translations/en.yml
+index 3aa1903..9bdaca7 100644
+--- a/translations/en.yml
++++ b/translations/en.yml
+@@ -7507,7 +7507,7 @@ translations:
+   'CALIBRATE': 'CALIBRATE'
+   'Calibrate the bed soak at {} °C?': 'Calibrate the bed soak at {} °C?'
+   'CALIBRATED': 'CALIBRATED'
+-  'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. Skip it if you don''t need it.'
++  'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don''t need it.'
+   'CALIBRATING': 'CALIBRATING'
+   'Calibration stopped. Heaters off, nothing saved.': 'Calibration stopped. Heaters off, nothing saved.'
+   'Can''t boot into recovery: {}': 'Can''t boot into recovery: {}'
+@@ -7546,7 +7546,7 @@ translations:
+   'First-layer test print with live adjustment': 'First-layer test print with live adjustment'
+   'Heating nozzle to {}°C': 'Heating nozzle to {}°C'
+   'Heating nozzle to {}°C ({}°C)': 'Heating nozzle to {}°C ({}°C)'
+-  'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.': 'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.'
++  'Heats the bed to 60 °C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.': 'Heats the bed to 60 °C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.'
+   'Homing and heating...': 'Homing and heating...'
+   'Homing the IFS': 'Homing the IFS'
+   'HUB': 'HUB'
+@@ -7739,6 +7739,7 @@ translations:
+   'Waiting for you': 'Waiting for you'
+   'Saving': 'Saving'
+   'Letting the bed cool': 'Letting the bed cool'
++  'Letting the bed settle': 'Letting the bed settle'
+   'Calibrating the bed soak': 'Calibrating the bed soak'
+   'Slot {}, {}, {}/{} °C': 'Slot {}, {}, {}/{} °C'
+   '{}, {}/{} °C': '{}, {}/{} °C'
+@@ -7755,6 +7756,7 @@ translations:
+   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.'
+   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.'
+   'Remove the test print from the bed before you retry.': 'Remove the test print from the bed before you retry.'
++  'Careful: the bed is still hot.': 'Careful: the bed is still hot.'
+   'Use the filament in the toolhead as it is': 'Use the filament in the toolhead as it is'
+   'Toolhead: strand in the tube, slot unknown': 'Toolhead: strand in the tube, slot unknown'
+   'Toolhead: filament kept as it is': 'Toolhead: filament kept as it is'
+diff --git a/translations/ru.yml b/translations/ru.yml
+index 59037ba..0663709 100644
+--- a/translations/ru.yml
++++ b/translations/ru.yml
+@@ -1609,7 +1609,7 @@ translations:
+   'First-layer test print with live adjustment': 'Тестовая печать первого слоя с подстройкой на ходу'
+   'Heating nozzle to {}°C': 'Нагрев сопла до {}°C'
+   'Heating nozzle to {}°C ({}°C)': 'Нагрев сопла до {}°C ({}°C)'
+-  'Heats the bed to 60 °C and probes the whole bed to measure its shape. Keep the bed clear. The bed stays warm for the Z offset test that follows.': 'Нагревает стол до 60 °C и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся тёплым для следующего теста смещения по Z.'
++  'Heats the bed to 60 °C, lets it settle (up to 25 minutes from cold) and probes the whole bed to measure its shape. Keep the bed clear. The bed stays hot for the Z offset test that follows.': 'Нагревает стол до 60 °C, даёт ему прогреться (до 25 минут с холодного) и проходит датчиком по всему столу, чтобы измерить его форму. Стол должен быть пустым. Стол остаётся горячим для следующего теста смещения по Z.'
+   'Homing and heating...': 'Парковка и нагрев...'
+   'Homing the IFS': 'Парковка IFS'
+   'HUB': 'ХАБ'
+@@ -2236,6 +2236,7 @@ translations:
+   'The Z offset is saved. Take the test print off the bed so the next steps don''t probe or print on it, then tap Done.': 'Смещение по Z сохранено. Снимите тестовый образец со стола, чтобы на следующих шагах принтер не измерял стол по нему и не печатал поверх него, затем нажмите «Готово».'
+   'No slot cleared the toolhead. Cut the filament at the toolhead if it isn''t cut, pull it out at the top by hand, then tap Retry.': 'Ни один слот не освободил печатающую головку. Обрежьте филамент у головки, если он не обрезан, вытяните его сверху рукой и нажмите «Повторить».'
+   'Remove the test print from the bed before you retry.': 'Перед повтором уберите тестовый образец со стола.'
++  'Careful: the bed is still hot.': 'Осторожно: стол ещё горячий.'
+   'Use the filament in the toolhead as it is': 'Использовать филамент в печатающей головке как есть'
+   'Toolhead: strand in the tube, slot unknown': 'Печатающая головка: филамент остался в трубке, слот неизвестен'
+   'Toolhead: filament kept as it is': 'Печатающая головка: филамент оставлен как есть'
+@@ -4595,6 +4596,7 @@ translations:
+   'Waiting for you': 'Ожидает вашего действия'
+   'Saving': 'Сохранение'
+   'Letting the bed cool': 'Остывание стола'
++  'Letting the bed settle': 'Выдержка стола при температуре'
+   'Calibrating the bed soak': 'Калибровка прогрева стола'
+   'Slot {}, {}, {}/{} °C': 'Слот {}, {}, {}/{} °C'
+   '{}, {}/{} °C': '{}, {}/{} °C'
+@@ -7922,7 +7924,7 @@ translations:
+   'CALIBRATE': 'КАЛИБРОВАТЬ'
+   'Calibrate the bed soak at {} °C?': 'Откалибровать прогрев стола при {} °C?'
+   'CALIBRATED': 'ОТКАЛИБРОВАНО'
+-  'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 15 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 15 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.'
++  'Calibrates the bed heat soak: how long the bed keeps warming after it reaches 60 °C, so the first layer stays flat. Takes about 30 minutes and starts from a cold bed. Skip it if you don''t need it.': 'Калибрует прогрев стола: сколько стол ещё прогревается после достижения 60 °C, чтобы первый слой оставался ровным. Занимает около 30 минут и начинается с холодного стола. Если это не нужно, пропустите шаг.'
+   'CALIBRATING': 'ИДЁТ КАЛИБРОВКА'
+   'Calibration stopped. Heaters off, nothing saved.': 'Калибровка остановлена. Нагреватели выключены, ничего не сохранено.'
+   'Can''t boot into recovery: {}': 'Не удалось загрузиться в систему восстановления: {}'

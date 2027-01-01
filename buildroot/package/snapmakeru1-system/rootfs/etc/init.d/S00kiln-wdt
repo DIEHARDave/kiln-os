@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the SoC's watchdog, from the first start script on: a hang
+# resets the printer, and U-Boot counts a failed start of a slot that isn't
+# confirmed yet (u1-slot; seven tries, then the other slot).
+case "$1" in
+start)
+	[ -c /dev/watchdog ] || { echo "kiln-wdt: no /dev/watchdog"; exit 0; }
+	watchdog -T 60 -t 10 /dev/watchdog && echo "kiln-wdt: watchdog on (60 s)"
+	pid=$(pidof watchdog) && echo -1000 > "/proc/${pid%% *}/oom_score_adj" 2>/dev/null
+	;;
+esac
+exit 0

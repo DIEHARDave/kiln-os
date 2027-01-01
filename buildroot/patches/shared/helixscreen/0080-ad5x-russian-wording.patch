@@ -20,6 +20,10 @@ Russian wording made consistent with the rest of Kiln OS:
   0071 and 0075 ("Перезагрузить сейчас?", "после перезагрузки"), and
   the notice's Russian now says it is off by default, as the English
   does.
+- HelixScreen's "Home" is "Парковка" (homing), not "Главная" (home
+  page): every place that shows it means homing (the row beside
+  All / X / Y / Z on Controls, a filament unit's Home button, a
+  Snapmaker load step). Reported by jolting (issue #146).
 
 No test reads these strings.
 
@@ -58,6 +62,15 @@ diff --git a/translations/ru.yml b/translations/ru.yml
 index 0818faaa85..e2edd45c57 100644
 --- a/translations/ru.yml
 +++ b/translations/ru.yml
+@@ -2627,7 +2627,7 @@ translations:
+   Holding nozzle at {} to purge previous filament.: Удержание сопла при {} для очистки от предыдущего филамента.
+   'Holding {}: the rest print at this height': 'Держим {}: остальное печатается на этой высоте'
+   Holds temperature better when the fan changes · +3 min: Лучше держит температуру при смене оборотов вентилятора · +3 мин
+-  Home: Главная
++  Home: Парковка
+   Home & Continue: Запарковать и продолжить
+   Home All: "Парковка всех осей"
+   Home X and Y before Z: Выполните парковку X и Y перед Z
 @@ -2802,7 +2802,7 @@ translations:
    'Purge box': 'Лоток для отходов'
    'Remove {}?': 'Удалить {}?'
@@ -68,7 +81,7 @@ index 0818faaa85..e2edd45c57 100644
    'Retracting filament': 'Втягивание филамента'
    'Retracting {}': 'Втягивание: {}'
 @@ -4881,7 +4881,7 @@ translations:
-   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина продувки и тест первого слоя. Изменить его можно позже в настройках.'
+   'The nozzle fitted to the printer. Line widths, purge lengths and the first-layer test use it. Change it later in Settings.': 'Сопло, установленное на принтере. От него зависят ширина линий, длина прочистки и тест первого слоя. Изменить его можно позже в настройках.'
    'The nozzle size can''t change during a print': 'Размер сопла нельзя изменить во время печати'
    'The printer restarts into the recovery OS, where it can''t print. To come back, tap Boot main OS on its screen.': 'Принтер перезапустится в систему восстановления, где печать недоступна. Чтобы вернуться, нажмите на её экране «Запустить ОС».'
 -  'The printer restarts into the recovery OS. There, check what it found and tap Return to Flashforge firmware to start. Nothing is changed before that tap.': 'Принтер перезапустится в систему восстановления. Там проверьте, что она нашла, и нажмите «Вернуть прошивку Flashforge», чтобы начать. До этого нажатия ничего не меняется.'

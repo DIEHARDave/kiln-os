@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS's firmware onto the FLSUN V400's accelerometer board, for the root
+# agent's device mode ("adxl-flash": Klipper's KILN_ADXL_FLASH, the Flash or
+# Check button of the on-screen prompt). The agent starts it detached and
+# goes on. This runs kiln-flsun-adxl flash as root (Klipper keeps running:
+# the board isn't in its config while it has FLSun's firmware), its output
+# in /kiln/adxl-flash.out and on the touchscreen too (screen-log.py), then
+# restarts Klipper so that it reads the board's new config
+# (/run/kiln/adxl/adxl.cfg). On a board that runs Kiln's firmware already
+# it only writes that config. The PID file tells Klipper's module a flash
+# runs.
+set -u
+umask 022
+LOG=/kiln/adxl-flash.out
+PID=/run/kiln-adxl-flash.pid
+TOOL=/usr/bin/kiln-flsun-adxl
+SCREEN_LOG=/usr/lib/kiln/screen-log.py
+
+if [ -f $PID ] && kill -0 "$(cat $PID 2>/dev/null)" 2>/dev/null; then
+	echo "adxl-flash: a flash runs already" >&2
+	exit 3
+fi
+echo $$ > $PID
+trap 'rm -f $PID' EXIT
+
+# Klipper's print_stats state through Moonraker; empty without an answer
+print_state() {
+	wget -q -T 5 -O- 'http://127.0.0.1:7125/printer/objects/query?print_stats=state' \
+		2>/dev/null | sed -n 's/.*"state": *"\([a-z_]*\)".*/\1/p' | head -n 1
+}
+
+{
+	echo "== $(date '+%Y-%m-%d %H:%M:%S') kiln-flsun-adxl flash"
+	if [ -f $SCREEN_LOG ] && [ -c /dev/fb0 ]; then
+		python3 $SCREEN_LOG --title "Accelerometer firmware - do not unplug it" \
+			-- $TOOL flash --yes
+	else
+		$TOOL flash --yes
+	fi
+	rc=$?
+	echo "== exit $rc"
+	# the printer's features (motion.accelerometer) for Moonraker
+	[ ! -x /usr/lib/kiln/device/probe-features ] ||
+		/usr/lib/kiln/device/probe-features
+	# Klipper reads the board's config (or its removal) at a restart; not
+	# during a print (none can start meanwhile: the agent refused one)
+	st=$(print_state)
+	case "$st" in
+	printing|paused)
+		echo "== a print runs: restart Klipper after it" ;;
+	*)
+		echo "== restarting Klipper ($st)"
+		wget -q -T 10 -O- --post-data= http://127.0.0.1:7125/printer/restart \
+			> /dev/null 2>&1 || echo "== no answer from Moonraker" ;;
+	esac
+} > $LOG 2>&1 < /dev/null

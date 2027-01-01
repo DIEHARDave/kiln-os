@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Wi-Fi driver, picked by the SDIO chip's vendor ID:
+#   0x02d0 Broadcom: the T1's AP6212 (BCM43430A1) on the kernel's own
+#          brcmfmac with linux-firmware's blobs.
+#   0xc8a1 AIC: boards with an AIC8800D80 (package aic8800-sdio, modules in
+#          /usr/lib/kiln/aic8800). Kiln OS doesn't ship the chip's
+#          firmware (no licence to pass it on): the owner puts the folder
+#          aic8800D80 from the printer's own FLSun system on KILNLOG
+#          (/kiln/aic8800D80) or in /data/kiln/vendor (docs/flsun/wifi.md);
+#          without it the driver isn't loaded.
+#          Built from the SDK release FLSun used; not tested on hardware.
+# The SDIO card shows up once the RK809's 32 kHz clock is on.
+# Problems: run kiln-wifi-report.
+umask 022
+AIC=/usr/lib/kiln/aic8800
+
+# The folder with the owner's firmware, or nothing
+aic_fw() {
+	for d in /data/kiln/vendor/aic8800D80 /kiln/aic8800D80; do
+		[ -n "$(ls "$d"/fmacfw*.bin 2>/dev/null)" ] && { echo "$d"; return; }
+	done
+}
+
+case "$1" in
+start)
+	wait=10
+	if grep -q '^0x02d0$' /sys/bus/sdio/devices/*/vendor 2>/dev/null; then
+		modprobe brcmfmac && echo "kiln: brcmfmac loaded"
+	elif grep -q '^0xc8a1$' /sys/bus/sdio/devices/*/vendor 2>/dev/null; then
+		fw=$(aic_fw)
+		if [ -f $AIC/aic8800_fdrv.ko ] && [ -z "$fw" ]; then
+			echo "kiln: AIC8800 Wi-Fi without its firmware: put the folder aic8800D80 from FLSun's system on KILNLOG (docs/flsun/wifi.md)"
+			exit 0
+		elif [ -f $AIC/aic8800_fdrv.ko ]; then
+			# fdrv powers the chip, loads the firmware, then waits up to
+			# 2 s for the SDIO probe: give wlan0 longer to appear
+			insmod $AIC/aic8800_bsp.ko aic_fw_path="$fw" &&
+				insmod $AIC/aic8800_fdrv.ko && echo "kiln: aic8800 loaded"
+			wait=20
+		else
+			echo "kiln: AIC8800 Wi-Fi, but this image has no aic8800 driver"
+		fi
+	elif [ -n "$(ls /sys/bus/sdio/devices 2>/dev/null)" ]; then
+		echo "kiln: SDIO Wi-Fi $(cat /sys/bus/sdio/devices/*/vendor /sys/bus/sdio/devices/*/device 2>/dev/null | tr '\n' ' ')has no driver"
+	fi
+	i=0; while [ $i -lt $wait ] && [ ! -d /sys/class/net/wlan0 ]; do sleep 1; i=$((i+1)); done
+	;;
+esac
+exit 0

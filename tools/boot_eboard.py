@@ -6,11 +6,14 @@ Sending 'A' makes it answer 0x06 (ACK) and jump to the application (Klipper),
 which then talks at 230400. Run this once before klippy starts.
 
 usage: boot_eboard.py [--port /dev/ttyS5] [--baud 115200] [--tries 20] [--listen]
+                      [--strict]
 
 Exit codes: 0 app started, 1 no ACK, 2 nothing heard from the board (already
 running the app, or not powered), 3 port error. With --listen it only checks
 that the bootloader is waiting ("Ready") and sends nothing: 0 waiting, 2 not
-(ad5x-mcu flashes the board while it waits).
+(ad5x-mcu flashes the board while it waits). With --strict 'A' is sent
+only after a whole "Ready": a board whose application runs and talks gets
+nothing (2).
 
 Written from the behaviour described in docs/motion-mcu.md; no vendor code.
 """
@@ -37,19 +40,22 @@ def open_port(port, baud):
     termios.tcflush(fd, termios.TCIFLUSH)
     return fd
 
-def boot(fd, tries, log, listen=False):
-    heard = False
+def boot(fd, tries, log, listen=False, strict=False):
+    heard = ready = False
+    seen = b""
     for _ in range(tries):
         data = os.read(fd, 64)
         if not data:
             continue
         heard = True
         log("recv %r" % (data,))
-        if b"Ready" in data:
+        seen = (seen + data)[-64:]
+        if b"Ready" in (seen if strict else data):
+            ready = True
             if listen:
                 return 0
             break
-    if not heard or listen:
+    if not heard or listen or (strict and not ready):
         return 2
     for _ in range(tries):
         os.write(fd, b"A")
@@ -66,6 +72,8 @@ def main():
     ap.add_argument("--tries", type=int, default=20)
     ap.add_argument("--listen", action="store_true",
                     help="only check that the bootloader waits; send nothing")
+    ap.add_argument("--strict", action="store_true",
+                    help="answer only a whole \"Ready\"")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     log = (lambda m: print("boot_eboard: " + m, file=sys.stderr)) \
@@ -76,7 +84,7 @@ def main():
         print("boot_eboard: %s: %s" % (args.port, e), file=sys.stderr)
         return 3
     try:
-        rc = boot(fd, args.tries, log, args.listen)
+        rc = boot(fd, args.tries, log, args.listen, args.strict)
     finally:
         os.close(fd)
     if args.listen:
@@ -85,7 +93,7 @@ def main():
         return rc
     msg = {0: "eboard application started",
            1: "no ACK from the eboard bootloader",
-           2: "nothing heard from the eboard (already running, or no power)"}
+           2: "no eboard boot loader heard (already running, or no power)"}
     print("boot_eboard: " + msg[rc], file=sys.stderr)
     return rc
 

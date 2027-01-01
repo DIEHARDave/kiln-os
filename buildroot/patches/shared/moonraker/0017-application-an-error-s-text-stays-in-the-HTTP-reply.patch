@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:00:00 +0000
+Subject: [PATCH] application: an error's text stays in the HTTP reply
+
+Since upstream's a07e982 ("application: refactor exception handling") a
+component's ServerError reaches HTTP clients without its message:
+{"code": 400, "message": "Bad Request"} instead of "Invalid root path
+(nowhere)". JSON-RPC (websocket) replies still have it. Kiln's API puts
+its reason there over HTTP too (docs/api.md, Errors: "[printing] A print
+is running").
+
+_handle_request_exception() makes an HTTPError of the ServerError, but
+tornado calls send_error() with sys.exc_info(), the ServerError still
+being handled, and reads a reason only from an HTTPError. send_error()
+now passes the ServerError's text as the reason, as the reply had it
+before that commit.
+
+Upstream: not submitted (AD5X open OS)
+---
+ moonraker/components/application.py | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/moonraker/components/application.py b/moonraker/components/application.py
+index 0b5ccb8..b034c12 100644
+--- a/moonraker/components/application.py
++++ b/moonraker/components/application.py
+@@ -566,6 +566,14 @@ class AuthorizedRequestHandler(tornado.web.RequestHandler):
+         self.set_header("Content-Type", "application/json; charset=UTF-8")
+         self.finish(jsonw.dumps({'error': err}))
+ 
++    def send_error(self, status_code: int = 500, **kwargs) -> None:
++        # Tornado takes the reply's text from the exception being handled:
++        # still the ServerError, not the HTTPError made of it below
++        exc = kwargs.get("exc_info", (None, None, None))[1]
++        if isinstance(exc, ServerError):
++            kwargs["reason"] = str(exc)
++        super().send_error(status_code, **kwargs)
++
+     def _handle_request_exception(self, e: BaseException) -> None:
+         if isinstance(e, ServerError):
+             err = tornado.web.HTTPError(e.status_code, str(e))

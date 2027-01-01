@@ -611,6 +611,17 @@ if [ -n "$disk_ok" ] && cur_mib "$CUR"; then
 		bad "$(cat "$T/gpt.why"): refused (the SPL range must stay clear of the GPT)"; disk_ok=
 	else
 		ok "first MiB: boot ROM block, GPT entries at LBA $RCG_LBA end at $(printf '0x%x' $RCG_END) (the SPL starts at 0x4400)"
+		# A header written for a larger eMMC (issues #29, #68): Kiln's
+		# kernels take it. Kiln's U-Boot does from u-boot/ patch 0062,
+		# whose warning text is in its image; an older U-Boot finds no
+		# partitions there (no records, no /data, no 7.3). Read only.
+		if gb_why=$(gpt_beyond "$CUR" "$(cat "$AD5X_SYS/class/block/$dn/size" 2>/dev/null)"); then
+			if grep -qF "GPT header written for a larger disk" "$BL_FILES/u-boot-emmc.img" 2>/dev/null; then
+				note "$gb_why: Kiln's U-Boot reads it (its partitions all fit on the eMMC)"
+			else
+				bad "$gb_why: this U-Boot would find no partitions on it"
+			fi
+		fi
 	fi
 else
 	[ -n "$disk_ok" ] && bad "can't read the first MiB"

@@ -1,0 +1,721 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:22:49 -0500
+Subject: [PATCH] kiln: Skip and Cancel work while a touch calibration captures
+
+A capture runs under the device's declared range in place of the stored one
+(0093, issue #90), so a finger on Skip reads somewhere else: on the AD5X the
+lowest line it can reach is about 404 of 480 and the first setup's buttons
+start at 422. The capture surface got the press, and Skip began the
+calibration or counted as a touch on the target. The Cancel chip of the
+Settings screen had the same fault, also after an earlier calibration alone
+(its affine is off during a capture).
+
+The controller now knows the screen's exit control. A capture press that the
+mapping of before the session puts on one of its buttons is that button's: it
+is no sample, and the release clicks the button. The points are captured from
+the same readings as before.
+
+The mapping of before may be the wrong one, the reason to calibrate, and could
+put a finger on a target onto the button. So the capture mapping has to agree:
+the press is nearer to the button than to the target asked for (the middle of
+the screen while any tap starts the capture). Where the capture runs under the
+mapping of before, nothing changes: LVGL finds the button by itself.
+
+Upstream-Status: Inappropriate [Kiln-specific]
+---
+ include/touch_calibration_controller.h        |  20 +
+ .../touch_calibration_controller.cpp          | 109 +++--
+ .../ui_touch_calibration_overlay.cpp          |   3 +
+ src/ui/wizard/ui_wizard_touch_calibration.cpp |   2 +
+ .../touch_calibration_overlay_test_access.h   |   5 +
+ tests/unit/test_kiln_touch_cal_exit.cpp       | 430 ++++++++++++++++++
+ 6 files changed, 543 insertions(+), 26 deletions(-)
+ create mode 100644 tests/unit/test_kiln_touch_cal_exit.cpp
+
+diff --git a/include/touch_calibration_controller.h b/include/touch_calibration_controller.h
+index de291e8..dd33b40 100644
+--- a/include/touch_calibration_controller.h
++++ b/include/touch_calibration_controller.h
+@@ -107,6 +107,16 @@ class TouchCalibrationController {
+     /// Persist the calibration and close the session.
+     CommitOutcome commit();
+ 
++    /// Kiln OS: the screen's way out of a capture (the wizard's button row with
++    /// Skip, the overlay's Cancel chip), or null when there is none. A capture
++    /// under another range than the stored one moves a finger on that button
++    /// away from it, onto the capture surface: such a press clicks the button
++    /// and is not a sample. The view clears it before the control goes.
++    void set_exit_control(lv_obj_t* control) {
++        exit_control_ = control;
++        exit_pressed_ = nullptr;
++    }
++
+     /// Which calibration target is being captured: 0, 1 or 2, or -1 when none is
+     /// (idle, verifying, or done). The views place their own crosshair; this is the
+     /// decision they were both making separately.
+@@ -141,6 +151,16 @@ class TouchCalibrationController {
+     void clear_pending();
+ 
+   private:
++    /// Kiln OS: where a capture press lands under the mapping live before the
++    /// session. @p captured is the point LVGL has, @p device_raw the digitizer
++    /// reading behind it or null.
++    Point pre_session_point(Point captured, const Point* device_raw) const;
++    /// Kiln OS: the button of the exit control a capture press is meant for, or
++    /// null (set_exit_control).
++    lv_obj_t* exit_button_at(Point captured, const Point* device_raw) const;
++
++    lv_obj_t* exit_control_ = nullptr;
++    lv_obj_t* exit_pressed_ = nullptr; ///< its button, from the press to the release
+     std::unique_ptr<TouchCalibrationPanel> panel_;
+     TouchCalibrationSession session_;
+     ITouchCalibrationView* view_ = nullptr;
+diff --git a/src/ui/calibration/touch_calibration_controller.cpp b/src/ui/calibration/touch_calibration_controller.cpp
+index 99dd03b..6428b04 100644
+--- a/src/ui/calibration/touch_calibration_controller.cpp
++++ b/src/ui/calibration/touch_calibration_controller.cpp
+@@ -46,6 +46,7 @@ void TouchCalibrationController::begin() {
+ }
+ 
+ void TouchCalibrationController::end() {
++    exit_pressed_ = nullptr;
+     if (panel_) {
+         panel_->cancel();
+     }
+@@ -55,6 +56,69 @@ void TouchCalibrationController::end() {
+     }
+ }
+ 
++Point TouchCalibrationController::pre_session_point(Point captured, const Point* device_raw) const {
++    Point landed = captured;
++    // Kiln OS: a capture under the declared range in place of the stored
++    // one (issue #90) is not the pre-session evdev space either. Take the
++    // digitizer reading through the stored range as lv_evdev did, then to
++    // the screen as the read path does (frame hook, rotation; the affine is
++    // off during capture), before the pre-session affine below.
++    lv_indev_t* indev = lv_indev_active();
++    lv_display_t* indev_disp = indev ? lv_indev_get_display(indev) : nullptr;
++    if (session_.capture_range() && session_.range_backup().valid && device_raw && indev_disp) {
++        const Point native =
++            evdev_point_from_raw(*device_raw, session_.range_backup(),
++                                 lv_display_get_original_horizontal_resolution(indev_disp),
++                                 lv_display_get_original_vertical_resolution(indev_disp));
++        const lv_point_t on_screen =
++            map_touch_point_to_screen(indev, lv_point_t{native.x, native.y});
++        landed = Point{static_cast<int>(on_screen.x), static_cast<int>(on_screen.y)};
++    }
++    const TouchCalibration& pre_session = session_.backup();
++    if (pre_session.valid) {
++        lv_display_t* disp = lv_display_get_default();
++        const int max_x = disp ? lv_display_get_horizontal_resolution(disp) - 1 : 0;
++        const int max_y = disp ? lv_display_get_vertical_resolution(disp) - 1 : 0;
++        landed = transform_point(calibration_at_scale(pre_session, display_render_scale()), landed,
++                                 max_x, max_y);
++    }
++    return landed;
++}
++
++lv_obj_t* TouchCalibrationController::exit_button_at(Point captured,
++                                                     const Point* device_raw) const {
++    const bool capturing =
++        panel_->get_state() == TouchCalibrationPanel::State::IDLE || active_target_index() >= 0;
++    // Under the mapping of before, the button gets its presses from LVGL. With
++    // another range but no digitizer reading, where the press was then is unknown.
++    if (!exit_control_ || !capturing || (!session_.capture_range() && !session_.backup().valid) ||
++        (session_.capture_range() && !device_raw)) {
++        return nullptr;
++    }
++    const Point landed = pre_session_point(captured, device_raw);
++    lv_point_t p{landed.x, landed.y};
++    lv_obj_t* button = lv_indev_search_obj(exit_control_, &p);
++    if (!button || !lv_obj_check_type(button, &lv_button_class) ||
++        lv_obj_has_state(button, LV_STATE_DISABLED)) {
++        return nullptr;
++    }
++
++    // The mapping of before may be the wrong one, and then a finger on a target
++    // can seem to be on the button. The capture mapping has to agree: the press
++    // is nearer to the button than to the target asked for (the middle of the
++    // screen while any tap starts the capture).
++    lv_area_t area;
++    lv_obj_get_coords(button, &area);
++    const Point other = active_target_index() >= 0
++                            ? active_target_position()
++                            : Point{lv_obj_get_width(lv_screen_active()) / 2,
++                                    lv_obj_get_height(lv_screen_active()) / 2};
++    const auto square = [](int32_t dx, int32_t dy) { return dx * dx + dy * dy; };
++    const int32_t to_button = square(captured.x - LV_CLAMP(area.x1, captured.x, area.x2),
++                                     captured.y - LV_CLAMP(area.y1, captured.y, area.y2));
++    return to_button < square(captured.x - other.x, captured.y - other.y) ? button : nullptr;
++}
++
+ void TouchCalibrationController::on_press() {
+     if (!panel_) {
+         return;
+@@ -91,6 +155,14 @@ void TouchCalibrationController::on_press() {
+     // coordinate and not to some later motion event (#1259, #1276).
+     Point device_raw{};
+     const bool has_device_raw = get_last_raw_touch(device_raw);
++
++    // Kiln OS: a finger on Skip or Cancel, which the capture mapping moved off it
++    exit_pressed_ = exit_button_at({point.x, point.y}, has_device_raw ? &device_raw : nullptr);
++    if (exit_pressed_) {
++        spdlog::info("[TouchCalController] Press at ({}, {}) is on the exit button, not a sample",
++                     point.x, point.y);
++        return;
++    }
+     panel_->on_press({point.x, point.y}, has_device_raw ? &device_raw : nullptr);
+ 
+     // Feedback belongs on a real calibration point, not on the "tap anywhere to
+@@ -108,32 +180,8 @@ void TouchCalibrationController::on_press() {
+         // calibration the user's touches were tracking under when the session
+         // opened. A first-ever calibration has no backup, and the pre-calibration
+         // state really is that far off, so it shows at the raw point.
+-        Point landed{point.x, point.y};
+-        // Kiln OS: a capture under the declared range in place of the stored
+-        // one (issue #90) is not the pre-session evdev space either. Take the
+-        // digitizer reading through the stored range as lv_evdev did, then to
+-        // the screen as the read path does (frame hook, rotation; the affine is
+-        // off during capture), before the pre-session affine below.
+-        lv_indev_t* indev = lv_indev_active();
+-        lv_display_t* indev_disp = indev ? lv_indev_get_display(indev) : nullptr;
+-        if (session_.capture_range() && session_.range_backup().valid && has_device_raw &&
+-            indev_disp) {
+-            const Point native =
+-                evdev_point_from_raw(device_raw, session_.range_backup(),
+-                                     lv_display_get_original_horizontal_resolution(indev_disp),
+-                                     lv_display_get_original_vertical_resolution(indev_disp));
+-            const lv_point_t on_screen =
+-                map_touch_point_to_screen(indev, lv_point_t{native.x, native.y});
+-            landed = Point{static_cast<int>(on_screen.x), static_cast<int>(on_screen.y)};
+-        }
+-        const TouchCalibration& pre_session = session_.backup();
+-        if (pre_session.valid) {
+-            lv_display_t* disp = lv_display_get_default();
+-            const int max_x = disp ? lv_display_get_horizontal_resolution(disp) - 1 : 0;
+-            const int max_y = disp ? lv_display_get_vertical_resolution(disp) - 1 : 0;
+-            landed = transform_point(calibration_at_scale(pre_session, display_render_scale()),
+-                                     landed, max_x, max_y);
+-        }
++        const Point landed =
++            pre_session_point({point.x, point.y}, has_device_raw ? &device_raw : nullptr);
+         view_->on_capture_feedback(landed);
+     }
+ 
+@@ -149,6 +197,15 @@ void TouchCalibrationController::on_release() {
+     if (!panel_) {
+         return;
+     }
++    // Kiln OS: the press was the exit button's, so the lift is its click. Last
++    // here: the click may end the session. A button hidden since then gets none.
++    if (lv_obj_t* button = exit_pressed_) {
++        exit_pressed_ = nullptr;
++        if (!lv_obj_is_hidden(button)) {
++            lv_obj_send_event(button, LV_EVENT_CLICKED, lv_indev_active());
++        }
++        return;
++    }
+     // Forward the finger-lift so a pending press commits (#943). No-op when
+     // debounce is off. Main-thread input only.
+     panel_->on_release();
+diff --git a/src/ui/calibration/ui_touch_calibration_overlay.cpp b/src/ui/calibration/ui_touch_calibration_overlay.cpp
+index 34480e5..7f20fea 100644
+--- a/src/ui/calibration/ui_touch_calibration_overlay.cpp
++++ b/src/ui/calibration/ui_touch_calibration_overlay.cpp
+@@ -296,6 +296,7 @@ void TouchCalibrationOverlay::on_ui_destroyed() {
+     capture_overlay_ = nullptr;
+     capture_orig_parent_ = nullptr;
+     raised_cancel_ = {};
++    controller_.set_exit_control(nullptr);
+ }
+ 
+ void TouchCalibrationOverlay::hide() {
+@@ -348,6 +349,7 @@ void TouchCalibrationOverlay::on_activate() {
+     // so it stays clickable, then pin it to the screen's bottom-left corner
+     // (independent of content layout — the capture surface is screen-absolute).
+     raised_cancel_ = helix::ui::raise_control_above_capture(overlay_root_, "cancel_chip");
++    controller_.set_exit_control(raised_cancel_.obj);
+     if (raised_cancel_.obj) {
+         constexpr int32_t kCancelChipInset = 12;
+         lv_obj_t* scr = lv_screen_active();
+@@ -683,6 +685,7 @@ void TouchCalibrationOverlay::update_instruction_text() {
+ 
+ void TouchCalibrationOverlay::restore_reparented_widgets() {
+     // Cancel chip back into the overlay subtree.
++    controller_.set_exit_control(nullptr);
+     helix::ui::restore_raised_control(raised_cancel_);
+     raised_cancel_ = {};
+ 
+diff --git a/src/ui/wizard/ui_wizard_touch_calibration.cpp b/src/ui/wizard/ui_wizard_touch_calibration.cpp
+index d25cd69..fb3cb63 100644
+--- a/src/ui/wizard/ui_wizard_touch_calibration.cpp
++++ b/src/ui/wizard/ui_wizard_touch_calibration.cpp
+@@ -195,6 +195,7 @@ lv_obj_t* WizardTouchCalibrationStep::create(lv_obj_t* parent) {
+     // Back is hidden on this first step.
+     raised_skip_ = helix::ui::raise_control_above_capture(
+         lv_obj_find_by_name(lv_screen_active(), "wizard_footer"), "cal_footer_row");
++    controller_.set_exit_control(raised_skip_.obj);
+ 
+     test_touch_area_ = helix::ui::find_required(screen_root_, "test_touch_area", get_name());
+ 
+@@ -252,6 +253,7 @@ void WizardTouchCalibrationStep::cleanup() {
+     center_wizard_subtitle(false);
+ 
+     // Restore Next/Skip group to its original parent before deleting reparented widgets
++    controller_.set_exit_control(nullptr);
+     helix::ui::restore_raised_control(raised_skip_);
+     raised_skip_ = {};
+ 
+diff --git a/tests/test_helpers/touch_calibration_overlay_test_access.h b/tests/test_helpers/touch_calibration_overlay_test_access.h
+index dbae735..aba53b6 100644
+--- a/tests/test_helpers/touch_calibration_overlay_test_access.h
++++ b/tests/test_helpers/touch_calibration_overlay_test_access.h
+@@ -24,6 +24,11 @@ class TouchCalibrationOverlayTestAccess {
+             o.controller_.session().begin_capture(*sink);
+         }
+     }
++
++    /// Kiln OS: what show() runs before NavigationManager takes over.
++    static void before_show(TouchCalibrationOverlay& o) {
++        o.before_show();
++    }
+ };
+ 
+ } // namespace helix::ui
+diff --git a/tests/unit/test_kiln_touch_cal_exit.cpp b/tests/unit/test_kiln_touch_cal_exit.cpp
+new file mode 100644
+index 0000000..2c8cc28
+--- /dev/null
++++ b/tests/unit/test_kiln_touch_cal_exit.cpp
+@@ -0,0 +1,430 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//
++// Kiln OS: Skip and Cancel work while a touch calibration captures.
++//
++// A capture runs under the device's declared range, not the stored one (issue
++// #90), so a finger on the button reads somewhere else: on the AD5X the lowest
++// line it can reach is about 404 of 480, and the first setup's Skip (422 and
++// below) could not be pressed. Every tap goes through LVGL here, from the
++// digitizer reading to the button's click.
++//
++// Run with: ./build/bin/helix-tests "[kiln][touch-cal-exit]"
++
++#include "ui_touch_calibration_overlay.h"
++#include "ui_wizard_touch_calibration.h"
++
++#include "../lvgl_ui_test_fixture.h"
++#include "../test_helpers/touch_calibration_overlay_test_access.h"
++#include "../test_helpers/wizard_touch_calibration_test_access.h"
++#include "misc/lv_event_private.h" // lv_event_dsc_t::filter
++#include "touch_calibration_controller.h"
++#include "touch_calibration_wrapper.h"
++
++#include <cstdlib>
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix;
++using State = TouchCalibrationPanel::State;
++
++namespace {
++
++constexpr int kW = kTestDisplayWidth;
++constexpr int kH = kTestDisplayHeight;
++
++TouchRangeSettings range_of(int min_x, int max_x, int min_y, int max_y, bool swap = false) {
++    return TouchRangeSettings{true, swap, min_x, max_x, min_y, max_y};
++}
++
++/// The AD5X: the seed's stored range on Kiln's kernel, true for this panel, and
++/// the kernel's declared one
++const TouchRangeSettings kPanel = range_of(307, 3702, 3482, 649);
++const TouchRangeSettings kDeclared = range_of(0, 4095, 0, 4095);
++
++struct RangeSink : ICalibrationSink {
++    LiveTouchRange live{kPanel, TouchRangeSource::Stored};
++    LiveTouchRange declared{kDeclared, TouchRangeSource::Declared};
++    TouchCalibration stored{};
++    CalibrationContext* read_path = nullptr;
++
++    TouchCalibration current_calibration() const override {
++        return stored;
++    }
++    bool apply_calibration(const TouchCalibration& cal) override {
++        if (!cal.valid) {
++            return false;
++        }
++        stored = cal;
++        enable_affine();
++        return true;
++    }
++    void disable_affine() override {
++        read_path->calibration = {};
++    }
++    void enable_affine() override {
++        read_path->calibration = stored;
++    }
++    void clear_calibration() override {
++        stored = {};
++        enable_affine();
++    }
++    bool apply_touch_range(bool swap, int min_x, int min_y, int max_x, int max_y,
++                           TouchRangeSource source) override {
++        live = {range_of(min_x, max_x, min_y, max_y, swap), source};
++        return true;
++    }
++    LiveTouchRange current_touch_range() const override {
++        return live;
++    }
++    LiveTouchRange declared_touch_range() const override {
++        return declared;
++    }
++};
++
++/// The panel under the finger. LVGL's read callback has no user data to use here.
++struct Finger {
++    bool down = false;
++    Point raw{};
++    RangeSink* sink = nullptr;
++};
++Finger s_finger;
++
++void finger_read(lv_indev_t* /*indev*/, lv_indev_data_t* data) {
++    const Point p = evdev_point_from_raw(s_finger.raw, s_finger.sink->live.range, kW, kH);
++    data->point = {p.x, p.y};
++    data->state = s_finger.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
++}
++
++class ExitFixture : public LVGLUITestFixture {
++  public:
++    ExitFixture() {
++        sink.read_path = &context;
++        s_finger = Finger{};
++        s_finger.sink = &sink;
++        touch = lv_indev_create();
++        lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
++        lv_indev_set_read_cb(touch, finger_read);
++        // Read by hand, one reading per tick step
++        lv_timer_pause(lv_indev_get_read_timer(touch));
++        install_calibration_wrapper(touch, context, TouchCalibration{}, kW, kH);
++        context.raw_source = [](int& x, int& y) {
++            x = s_finger.raw.x;
++            y = s_finger.raw.y;
++            return true;
++        };
++    }
++    ~ExitFixture() override {
++        uninstall_calibration_wrapper(touch, context);
++        lv_indev_delete(touch);
++    }
++
++    /// What the panel (its true edges @p panel) reads under a finger at @p px
++    void finger_to(Point px) {
++        const auto on = [](int v, int span, int from, int to) {
++            return from + (v * (to - from) + (to > from ? span / 2 : -span / 2)) / span;
++        };
++        const int x = on(px.x, kW - 1, panel_edges.min_x, panel_edges.max_x);
++        const int y = on(px.y, kH - 1, panel_edges.min_y, panel_edges.max_y);
++        s_finger.raw = panel_edges.swap_axes ? Point{y, x} : Point{x, y};
++    }
++    void read_for(uint32_t ms) {
++        for (uint32_t t = 0; t < ms; t += 10) {
++            lv_tick_inc(10);
++            lv_indev_read(touch);
++        }
++    }
++    void press(Point px) {
++        finger_to(px);
++        s_finger.down = true;
++        read_for(80);
++    }
++    void lift() {
++        s_finger.down = false;
++        read_for(400);
++    }
++    void tap(Point px) {
++        press(px);
++        lift();
++    }
++
++    /// Count @p button's clicks in place of what its XML callback does (the next
++    /// wizard step, leaving the overlay)
++    void count_clicks(lv_obj_t* button) {
++        for (uint32_t i = lv_obj_get_event_count(button); i-- > 0;) {
++            if (lv_obj_get_event_dsc(button, i)->filter == LV_EVENT_CLICKED) {
++                lv_obj_remove_event(button, i);
++            }
++        }
++        lv_obj_add_event_cb(
++            button, [](lv_event_t* e) { ++*static_cast<int*>(lv_event_get_user_data(e)); },
++            LV_EVENT_CLICKED, &clicks);
++    }
++
++    static Point middle_of(lv_obj_t* obj) {
++        lv_obj_update_layout(lv_screen_active());
++        lv_area_t a;
++        lv_obj_get_coords(obj, &a);
++        return Point{(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2};
++    }
++
++    /// Tap the target asked for until the sequence goes on
++    void tap_target(TouchCalibrationPanel& panel, int step) {
++        const State before = panel.get_state();
++        for (int i = 0; i < 12 && panel.get_state() == before; ++i) {
++            tap(panel.get_target_position(step));
++        }
++        REQUIRE(panel.get_state() != before);
++    }
++
++    RangeSink sink;
++    TouchRangeSettings panel_edges = kPanel;
++    lv_indev_t* touch = nullptr;
++    CalibrationContext context;
++    int clicks = 0;
++};
++
++/// The first setup's touch page in the wizard's own frame
++class WizardExitFixture : public ExitFixture {
++  public:
++    void open() {
++        frame = static_cast<lv_obj_t*>(lv_xml_create(test_screen(), "wizard_container", nullptr));
++        REQUIRE(frame != nullptr);
++        step.init_subjects();
++        step.register_callbacks();
++        WizardTouchCalibrationTestAccess::set_calibration_sink(step, &sink);
++        REQUIRE(step.create(lv_obj_find_by_name(frame, "wizard_content")) != nullptr);
++        panel = WizardTouchCalibrationTestAccess::panel(step);
++        skip = lv_obj_find_by_name(test_screen(), "btn_skip");
++        next = lv_obj_find_by_name(test_screen(), "btn_next");
++        REQUIRE(skip != nullptr);
++        REQUIRE(next != nullptr);
++        count_clicks(skip);
++        count_clicks(next);
++        REQUIRE(middle_of(skip).y > 404);
++    }
++    ~WizardExitFixture() override {
++        if (frame) {
++            step.cleanup();
++            WizardTouchCalibrationTestAccess::set_calibration_sink(step, nullptr);
++            lv_obj_delete(frame);
++        }
++    }
++
++    // The XML callbacks reach the process-wide step
++    WizardTouchCalibrationStep& step = *get_wizard_touch_calibration_step();
++    TouchCalibrationPanel* panel = nullptr;
++    lv_obj_t* frame = nullptr;
++    lv_obj_t* skip = nullptr;
++    lv_obj_t* next = nullptr;
++};
++
++} // namespace
++
++TEST_CASE_METHOD(WizardExitFixture, "Kiln touch calibration: Skip skips at every step",
++                 "[touch][kiln][touch-cal-exit]") {
++    SECTION("X and Y as the AD5X has them") {}
++    SECTION("the axes swapped") {
++        panel_edges = range_of(307, 3702, 3482, 649, true);
++        sink.live.range = panel_edges;
++    }
++    open();
++    REQUIRE(WizardTouchCalibrationTestAccess::session(step).capture_range() != nullptr);
++
++    tap(middle_of(skip));
++    CHECK(clicks == 1);
++    CHECK(panel->get_state() == State::IDLE);
++
++    tap(Point{400, 240}); // "tap anywhere to begin"
++    REQUIRE(panel->get_state() == State::POINT_1);
++    for (int target = 0; target < 3; ++target) {
++        CAPTURE(target);
++        const State state = panel->get_state();
++        clicks = 0;
++        tap(middle_of(skip));
++        CHECK(clicks == 1);
++        CHECK(panel->get_state() == state);
++        CHECK(panel->get_progress().current_sample == 0);
++        tap_target(*panel, target);
++        CHECK(clicks == 1);
++    }
++    CHECK(panel->get_state() == State::COMPLETE);
++}
++
++TEST_CASE_METHOD(WizardExitFixture, "Kiln touch calibration: Next and Retry after Skip's rule",
++                 "[touch][kiln][touch-cal-exit]") {
++    open();
++    tap(Point{400, 240});
++    for (int target = 0; target < 3; ++target) {
++        tap_target(*panel, target);
++    }
++    REQUIRE(panel->get_state() == State::COMPLETE);
++    CHECK(clicks == 0);
++    // The solve is the panel's own range, from the untouched readings
++    CHECK(std::abs(sink.live.range.min_x - kPanel.min_x) <= 40);
++    CHECK(std::abs(sink.live.range.max_x - kPanel.max_x) <= 40);
++    CHECK(std::abs(sink.live.range.min_y - kPanel.min_y) <= 40);
++    CHECK(std::abs(sink.live.range.max_y - kPanel.max_y) <= 40);
++
++    tap(middle_of(next));
++    CHECK(clicks == 1);
++
++    WizardTouchCalibrationTestAccess::invoke_retry(step);
++    REQUIRE(panel->get_state() == State::POINT_1);
++    tap(middle_of(skip));
++    CHECK(clicks == 2);
++    CHECK(panel->get_state() == State::POINT_1);
++}
++
++TEST_CASE_METHOD(WizardExitFixture, "Kiln touch calibration: the click comes with the release",
++                 "[touch][kiln][touch-cal-exit]") {
++    open();
++    press(middle_of(skip));
++    CHECK(clicks == 0);
++    SECTION("lifted") {
++        lift();
++        CHECK(clicks == 1);
++        lift();
++        CHECK(clicks == 1);
++    }
++    SECTION("the button went away before") {
++        lv_obj_set_hidden(skip, true);
++        lift();
++        CHECK(clicks == 0);
++    }
++}
++
++TEST_CASE_METHOD(WizardExitFixture,
++                 "Kiln touch calibration: beside Skip, or on a disabled one, is no Skip",
++                 "[touch][kiln][touch-cal-exit]") {
++    open();
++    SECTION("in the button row, not on a button") {
++        lv_area_t a;
++        lv_obj_get_coords(skip, &a);
++        tap(Point{a.x1 - 60, (a.y1 + a.y2) / 2});
++    }
++    SECTION("disabled") {
++        lv_obj_add_state(skip, LV_STATE_DISABLED);
++        tap(middle_of(skip));
++    }
++    CHECK(clicks == 0);
++    CHECK(panel->get_state() == State::POINT_1);
++}
++
++TEST_CASE_METHOD(WizardExitFixture,
++                 "Kiln touch calibration: a wrong earlier calibration does not skip",
++                 "[touch][kiln][touch-cal-exit]") {
++    // The stored mapping puts a finger on `finger` onto Skip: the edges are the
++    // panel's, moved by the distance between the two
++    int target = GENERATE(-1, 0, 1, 2);
++    CAPTURE(target);
++    bool with_affine = GENERATE(false, true);
++    CAPTURE(with_affine);
++    TouchCalibrationPanel layout;
++    layout.set_screen_size(kW, kH);
++    const Point finger = target < 0 ? Point{400, 240} : layout.get_target_position(target);
++
++    // Skip's place, from the page opened once with the right calibration
++    open();
++    const Point on_skip = middle_of(skip);
++    step.cleanup();
++    lv_obj_delete(frame);
++    frame = nullptr;
++    const int dx = on_skip.x - finger.x;
++    const int dy = on_skip.y - finger.y;
++    if (with_affine) {
++        sink.stored = TouchCalibration{
++            true, 1.0f, 0.0f, static_cast<float>(dx), 0.0f, 1.0f, static_cast<float>(dy)};
++    } else {
++        const int x = dx * (kPanel.max_x - kPanel.min_x) / (kW - 1);
++        const int y = dy * (kPanel.max_y - kPanel.min_y) / (kH - 1);
++        sink.live = {
++            range_of(kPanel.min_x - x, kPanel.max_x - x, kPanel.min_y - y, kPanel.max_y - y),
++            TouchRangeSource::Stored};
++    }
++
++    open();
++    tap(Point{400, 240});
++    REQUIRE(panel->get_state() == State::POINT_1);
++    for (int t = 0; t < 3; ++t) {
++        tap_target(*panel, t);
++    }
++    CHECK(clicks == 0);
++    CHECK(panel->get_state() == State::COMPLETE);
++}
++
++TEST_CASE_METHOD(WizardExitFixture,
++                 "Kiln touch calibration: a button in reach is clicked once, as before",
++                 "[touch][kiln][touch-cal-exit]") {
++    SECTION("the stored range is the declared one") {
++        panel_edges = range_of(0, 4095, 4095, 0);
++        sink.live.range = panel_edges;
++    }
++    SECTION("no stored range") {
++        panel_edges = kDeclared;
++        sink.live = {kDeclared, TouchRangeSource::Declared};
++    }
++    SECTION("no range known") {
++        panel_edges = kDeclared;
++        sink.live = {kDeclared, TouchRangeSource::DisplaySize};
++        sink.declared = {};
++    }
++    open();
++    CHECK(WizardTouchCalibrationTestAccess::session(step).capture_range() == nullptr);
++    tap(middle_of(skip));
++    CHECK(clicks == 1);
++    CHECK(panel->get_state() == State::IDLE);
++}
++
++TEST_CASE_METHOD(WizardExitFixture, "Kiln touch calibration: Skip on a turned display",
++                 "[touch][kiln][touch-cal-exit]") {
++    lv_display_t* disp = lv_display_get_default();
++    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
++    open();
++    // The driver's point is the panel's own, half a turn from the screen's
++    const auto turned = [](Point p) { return Point{kW - 1 - p.x, kH - 1 - p.y}; };
++    tap(turned(middle_of(skip)));
++    CHECK(clicks == 1);
++    CHECK(panel->get_state() == State::IDLE);
++    tap(turned(Point{400, 240}));
++    CHECK(clicks == 1);
++    CHECK(panel->get_state() == State::POINT_1);
++    lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_0);
++}
++
++TEST_CASE_METHOD(ExitFixture, "Kiln touch calibration: the Settings screen's Cancel cancels",
++                 "[touch][kiln][touch-cal-exit]") {
++    helix::ui::TouchCalibrationOverlay& overlay = helix::ui::get_touch_calibration_overlay();
++    overlay.init_subjects();
++    overlay.register_callbacks();
++    overlay.set_calibration_sink(&sink);
++    lv_obj_t* root = overlay.create(test_screen());
++    REQUIRE(root != nullptr);
++    lv_obj_set_hidden(root, false);
++    lv_obj_set_pos(root, 0, 0);
++    lv_obj_set_size(root, kW, kH);
++    helix::ui::TouchCalibrationOverlayTestAccess::before_show(overlay);
++    overlay.on_activate();
++    lv_obj_t* chip = lv_obj_find_by_name(test_screen(), "cancel_chip");
++    REQUIRE(chip != nullptr);
++    count_clicks(chip);
++    TouchCalibrationPanel* panel = overlay.get_panel();
++
++    tap(Point{400, 240});
++    REQUIRE(panel->get_state() == State::POINT_1);
++    for (int target = 0; target < 3; ++target) {
++        CAPTURE(target);
++        const State state = panel->get_state();
++        clicks = 0;
++        tap(middle_of(chip));
++        CHECK(clicks == 1);
++        CHECK(panel->get_state() == state);
++        CHECK(panel->get_progress().current_sample == 0);
++        tap_target(*panel, target);
++        CHECK(clicks == 1);
++    }
++    CHECK(panel->get_state() == State::VERIFY);
++
++    overlay.cleanup();
++    overlay.set_calibration_sink(nullptr);
++    lv_obj_delete(root);
++}

@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Vendor files this printer needs from its own stock system (upstream
+# docs/devices.md, "Vendor files"). Nothing listed here is ever put in a
+# repository, an image or a download: Kiln's install copies each file from
+# the printer itself and checks its hash. Like LineageOS's
+# proprietary-files.txt.
+#
+# One file per line, three fields separated by blanks:
+#   PATH-ON-THE-STOCK-SYSTEM  SHA256  WHY (the rest of the line)
+# Lines starting with # and empty lines are ignored.
+#
+# None: Kiln's V400 image needs nothing from FLSun's system, and nothing is
+# read from the pad's eMMC. The loaders are mainline TF-A and U-Boot
+# (uboot/), the kernel is mainline Linux (linux/), both built from source,
+# and the Wi-Fi firmware and the AP6212 module's NVRAM are linux-firmware's.
+# The stock mainboard firmware is not a vendor file either: kiln-flsun-mcu
+# backs up each printer's own flash into /kiln/mcu-backup before it flashes
+# anything, and only that backup can put it back.

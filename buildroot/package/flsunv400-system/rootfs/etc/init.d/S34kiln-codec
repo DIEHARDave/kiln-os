@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The pad's sound card: the A133's codec, card "Codec" (the kernel's
+# sun4i-codec, "A100 Audio Codec"; kernel patches 0017-0021). Its
+# amplifier, which the driver switches on (PH7) for each sound, feeds the
+# EAR jack; a speaker plugged in there is one of the two sound outputs
+# (SOUND_SETUP OUTPUT=codec; docs/sound.md). The driver powers the line
+# and the headphone outputs together while a sound plays (the device
+# tree routes both to the jack).
+#
+# Every output stage on, at full gain: with a passive speaker in the EAR
+# jack, the line output and the headphone outputs together were the
+# loudest (2026-12-21); either alone was too quiet in a workshop. The
+# volume is the player's (SOUND_SETUP VOLUME=: the amplitude it plays
+# at). /etc/asound.conf makes the card the default device, through dmix.
+# Before S35ad5x-sound, which finds the card (device.toml "sound.buzzer"
+# card). The driver is a module: udev loads it, so wait a moment for it.
+umask 022
+CARD=Codec
+case "$1" in
+start)
+	n=0
+	until grep -q "\[$CARD *\]" /proc/asound/cards 2>/dev/null; do
+		[ $n -lt 5 ] || exit 0
+		n=$((n + 1))
+		sleep 1
+	done
+	amixer -q -c $CARD sset DAC 63
+	amixer -q -c $CARD sset 'Line Out' 31 on
+	amixer -q -c $CARD sset Headphone 7
+	amixer -q -c $CARD sset Speaker on
+	;;
+esac
+exit 0

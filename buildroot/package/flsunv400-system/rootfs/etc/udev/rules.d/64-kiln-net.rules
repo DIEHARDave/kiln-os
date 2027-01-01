@@ -1,0 +1,7 @@
+# FLSUN V400: a wired interface (a USB Ethernet adapter) that appears after
+# boot gets DHCP: plugged in later, or back after dropping off the bus (it
+# comes back as a new interface; the udhcpc left from before is stopped).
+# At start S41kiln-usb-net runs kiln-net-hotplug for the interfaces present
+# then.
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="eth*|en*|usb*", RUN+="/usr/libexec/kiln-net-hotplug add $name"
+SUBSYSTEM=="net", ACTION=="remove", KERNEL=="eth*|en*|usb*", RUN+="/usr/libexec/kiln-net-hotplug remove $kernel"

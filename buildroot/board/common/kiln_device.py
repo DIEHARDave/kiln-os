@@ -62,8 +62,10 @@ plugins' root scripts, Moonraker's restart for plugins and, with [updates]
 package, Kiln OS updates through the device's own installer
 (/usr/lib/kiln/device/os-update). The AD5X's agent always runs in full and
 doesn't set it. [updates] package names the format of the device's Kiln OS
-update file, published as kiln-os-<version>-<id>-update.<package> (only
-"squashfs" today: a system image for the slot that isn't running); it needs
+update file, published as kiln-os-<version>-<id>-update.<package> ("squashfs" or
+"ext4.xz": a system image for the slot that isn't running; "swu": an
+update its recovery OS installs after a restart; "tar": its files, for a
+printer that keeps its systems as folders, the AD5M); it needs
 root_agent. device.json has it as updates.package, only when set, so the
 AD5X's device.json stays as it was.
 
@@ -77,7 +79,8 @@ device.json, so the AD5X's device.json stays as it was.
 KEY for get: id, codename, name, status, board, hw_revision, klipper_host,
 platform, root_agent ("true" or "false"), package ("" when unset),
 chainload_cmdline, vendor_kernel_runs_recovery, vendor_kernel_runs_main,
-confirm, asset_prefix ("" when unset).
+confirm, asset_prefix, install, release_notes, vendor_files ("" when
+unset), first_install (docs/<id>/install.md when unset).
 [release] asset_prefix is the maker and model in the device's release
 file names,
 kiln-os-<version>-<asset_prefix>-update.zip ("flashforge-ad5x"): lower
@@ -85,7 +88,9 @@ case words joined by "-", ending in "-<id>", one per printer. Required
 for a device in Kiln's tree, like [soc] platform; tools/release.sh reads
 it with get, and device.json has it as release.asset_prefix, which
 Moonraker's kiln_os reads to find the printer's update file
-(docs/releasing.md, "File names").
+(docs/releasing.md, "File names"). [release] notes, optional: one line the
+release notes add for this printer (where its guide is), for a printer
+built elsewhere (tools/release_device.py); not in device.json.
 
 Python 3.11 or newer (tomllib), standard library only: the build runs it
 with Buildroot's host Python. Exit codes: 0 fine, 1 invalid, 2 usage or
@@ -131,7 +136,7 @@ CONFIRMS = ("ssh", "printer-stack")
 STATUSES = ("official", "community", "experimental")
 # [updates] package: the formats a device's Kiln OS update file may have
 # (docs/devices.md, "Root agent"); the AD5X's zip and swu keep their names
-PACKAGES = ("squashfs",)
+PACKAGES = ("squashfs", "ext4.xz", "swu", "tar")
 ID_RE = re.compile(r"^[a-z][a-z0-9]*$")
 # [release] asset_prefix: maker and model, "flashforge-ad5x"
 ASSET_PREFIX_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)+$")
@@ -409,6 +414,19 @@ def release_errors(path, data):
     rel = data.get("release", {})
     if not isinstance(rel, dict):
         return ["[release]: a table"]
+    for key in ("notes", "vendor_files"):
+        text = rel.get(key)
+        if text is not None and not (isinstance(text, str) and text
+                                     and text.isprintable()):
+            return [f"[release] {key} {text!r}: one line of text"]
+    guide = rel.get("first_install")
+    if guide is not None and not (isinstance(guide, str) and re.fullmatch(
+            r"docs/[A-Za-z0-9/-]+\.md", guide)):
+        return [f"[release] first_install {guide!r}: a page in docs/"]
+    inst = rel.get("install")
+    if inst is not None and not (
+            isinstance(inst, str) and re.fullmatch(r"[a-z0-9.]+", inst)):
+        return [f"[release] install {inst!r}: the install file's extension"]
     pre = rel.get("asset_prefix")
     if pre is None:
         return ["[release] asset_prefix missing: maker and model for the "
@@ -622,7 +640,17 @@ def get(data, key):
             "confirm": boot.get("confirm", CONFIRMS[0]),
             # the release file names' maker and model ([release]
             # asset_prefix); empty without one
-            "asset_prefix": asset_prefix(data)}
+            "asset_prefix": asset_prefix(data),
+            # its release files (tools/release.sh --printer): the first
+            # install's file extension; the release text's lines
+            # (tools/release_text.py): what to know first and the maker's
+            # files; empty without them. The install guide:
+            # docs/<id>/install.md unless it names another page
+            "install": data.get("release", {}).get("install", ""),
+            "first_install": data.get("release", {}).get(
+                "first_install", f"docs/{dev['id']}/install.md"),
+            "release_notes": data.get("release", {}).get("notes", ""),
+            "vendor_files": data.get("release", {}).get("vendor_files", "")}
     if key not in vals:
         raise KeyError(key)
     return vals[key]
@@ -646,11 +674,16 @@ def page(data):
             data.get("updates", {}).get("package"):
         # Its update file is in each release (the update builder; for the
         # Neptune 4 Max tools/release.sh --neptune4max), off on a printer
-        # until its owner turns updates on
+        # until its owner turns updates on. [release] install: each
+        # release has the files of its first install too
+        guide = get(data, "first_install") if get(data, "install") else ""
+        files = f"install files (`{guide}`) and its update file" \
+            if guide else "update file"
         lines += [
-            "**Experimental.** Kiln OS is in bring-up on this printer: no "
-            "install files are published for it; each release carries its "
-            "update file, installed only where the printer's owner turned "
+            "**Experimental.** Kiln OS is in bring-up on this printer: "
+            + ("" if guide else "no install files are published for it; ")
+            + f"each release carries its {files}, "
+            "installed only where the printer's owner turned "
             "updates on, and nothing here is for a printer you rely on "
             "(`docs/devices.md`, \"Status\").",
             "",

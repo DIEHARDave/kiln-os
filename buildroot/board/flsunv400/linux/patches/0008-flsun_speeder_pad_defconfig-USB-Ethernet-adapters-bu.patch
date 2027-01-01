@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Mon, 21 Dec 2026 15:40:55 +0000
+Subject: [PATCH 08/17] flsun_speeder_pad_defconfig: USB Ethernet adapters
+ built in
+
+usbnet was a module, so the ASIX (AX88179/178A, AX88772) and CDC ECM/NCM
+drivers that come with it were modules too, and the pad's root
+filesystem carries no modules for them (only the Wi-Fi set). Built in,
+as Kiln's AD5X and Creator 5 kernels have them, so an adapter that works
+on one Kiln printer also works on the pad under the mainline kernel.
+The other usbnet drivers the defconfig names stay modules.
+
+Checked with olddefconfig: AX8817X, AX88179_178A, CDCETHER, CDC_NCM,
+NET1080, CDC subset, Zaurus, RTL8153_ECM, PHYLINK and AX88796B_PHY go
+from m to y and nothing else changes; the kernel release is still
+-kiln-v400. Not built yet.
+
+---
+ arch/arm64/configs/flsun_speeder_pad_defconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/configs/flsun_speeder_pad_defconfig b/arch/arm64/configs/flsun_speeder_pad_defconfig
+index 81000d75e..8287a3c67 100644
+--- a/arch/arm64/configs/flsun_speeder_pad_defconfig
++++ b/arch/arm64/configs/flsun_speeder_pad_defconfig
+@@ -473,7 +473,7 @@ CONFIG_USB_PEGASUS=m
+ CONFIG_USB_RTL8150=m
+ CONFIG_USB_RTL8152=y
+ CONFIG_USB_LAN78XX=m
+-CONFIG_USB_USBNET=m
++CONFIG_USB_USBNET=y
+ CONFIG_USB_NET_DM9601=m
+ CONFIG_USB_NET_SR9800=m
+ CONFIG_USB_NET_SMSC75XX=m

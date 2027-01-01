@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# FLSUN V400: kiln-net-watchdog, which resets a USB Ethernet adapter that
+# stops sending (see the script).
+PID=/var/run/kiln-net-watchdog.pid
+
+case "$1" in
+start)
+	start-stop-daemon -S -b -m -p $PID -x /usr/libexec/kiln-net-watchdog
+	;;
+stop)
+	start-stop-daemon -K -p $PID
+	rm -f $PID
+	;;
+restart|reload)
+	"$0" stop
+	"$0" start
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart}"
+	exit 1
+	;;
+esac
+exit 0

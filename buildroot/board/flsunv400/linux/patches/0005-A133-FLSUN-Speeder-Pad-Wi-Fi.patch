@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Sat, 19 Dec 2026 22:05:30 +0000
+Subject: [PATCH 05/17] A133 FLSUN Speeder Pad: Wi-Fi
+
+The pad's SDIO Wi-Fi (BCM43430A1) on mmc1 with brcmfmac:
+- WL_REG_ON (PL5) as a fixed regulator, the module's vmmc supply.
+  mmc-pwrseq-simple's reset-gpios now go through reset-gpio, which
+  does not take sunxi's 3-cell GPIO specifiers (-ENOENT).
+- host-wake on PL6.
+- 32 kHz LPO: the RTC's 32k output, already on from reset.
+- defconfig: RESET_GPIO; brcmfmac stays a module so its firmware
+  (linux-firmware brcmfmac43430-sdio.bin + clm_blob, board nvram as
+  brcmfmac43430-sdio.flsun,speeder-pad.txt) loads from the rootfs.
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 32 +++++++++++++++++++
+ .../arm64/configs/flsun_speeder_pad_defconfig |  2 +-
+ 2 files changed, 33 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index da95a786c..57198eead 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -160,3 +160,35 @@ i2c0_ph_pins: i2c0-ph-pins {
+ 		function = "i2c0";
+ 	};
+ };
++
++/ {
++	/* AP6212-type module (BCM43430A1): WL_REG_ON on PL5, switched as the
++	 * module's supply (mmc-pwrseq-simple's reset-gpios goes through
++	 * reset-gpio, which does not take sunxi's 3-cell GPIOs). Its 32 kHz
++	 * LPO is the RTC's 32k output, on from reset. */
++	reg_wifi: regulator-wifi {
++		compatible = "regulator-fixed";
++		regulator-name = "wl-reg-on";
++		regulator-min-microvolt = <3300000>;
++		regulator-max-microvolt = <3300000>;
++		gpio = <&r_pio 0 5 GPIO_ACTIVE_HIGH>; /* PL5 */
++		enable-active-high;
++		startup-delay-us = <200000>;
++	};
++};
++
++&mmc1 {
++	vmmc-supply = <&reg_wifi>;
++	vqmmc-supply = <&reg_vcc3v3>;
++	bus-width = <4>;
++	non-removable;
++	status = "okay";
++
++	brcmf: wifi@1 {
++		reg = <1>;
++		compatible = "brcm,bcm4329-fmac";
++		interrupt-parent = <&r_pio>;
++		interrupts = <0 6 IRQ_TYPE_LEVEL_LOW>; /* PL6 */
++		interrupt-names = "host-wake";
++	};
++};
+diff --git a/arch/arm64/configs/flsun_speeder_pad_defconfig b/arch/arm64/configs/flsun_speeder_pad_defconfig
+index ecc2305d3..e0d7f1607 100644
+--- a/arch/arm64/configs/flsun_speeder_pad_defconfig
++++ b/arch/arm64/configs/flsun_speeder_pad_defconfig
+@@ -1582,7 +1582,7 @@ CONFIG_QCOM_PDC=y
+ CONFIG_QCOM_MPM=y
+ CONFIG_TI_SCI_INTR_IRQCHIP=y
+ CONFIG_TI_SCI_INTA_IRQCHIP=y
+-CONFIG_RESET_GPIO=m
++CONFIG_RESET_GPIO=y
+ CONFIG_RESET_IMX7=y
+ CONFIG_RESET_QCOM_AOSS=y
+ CONFIG_RESET_QCOM_PDC=m

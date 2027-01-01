@@ -196,7 +196,8 @@ notes = "430 x 430 x 505 mm. Stock config from OpenNept4une's printer-confs/n4ma
 "probe.eddy" = "runtime"
 "bed.mesh" = true
 "z.multi" = false
-"motion.drivers" = true
+# type: the X/Y drivers' kind (TMC2209 over UART)
+"motion.drivers" = { present = true, type = "tmc" }
 "motion.current_control" = true
 "motion.stall_detect" = true
 "motion.accelerometer" = false
@@ -256,6 +257,9 @@ package = "squashfs"
 # tools/release.sh names the files with it, Moonraker's kiln_os looks for
 # its update file by it (device.json release.asset_prefix)
 asset_prefix = "elegoo-neptune4max"
+# What the release text says of it (tools/release_text.py)
+notes = "Only the Neptune 4 Max whose print head hangs on a ribbon cable (mainboard ZNP-K1 V2.0), no other Neptune 4. Back up its eMMC module before a first install: that backup is the way back."
+vendor_files = "nothing is taken from Elegoo's system, neither in the downloads nor by the install."
 
 [kiln]
 helixscreen = false

@@ -1,0 +1,231 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Kiln OS USB installer for the FLSUN T1, stage 2 (EXPERIMENTAL): the
+# ramdisk's /init. update.sh (stage 1, run by FLSun's system from the USB
+# stick) wrote this ramdisk, with Kiln's kernel, into FLSun's recovery
+# partition and restarted into it ("reboot recovery", for this one start).
+#
+# From RAM (nothing of the eMMC is in use):
+#   1. finds the stick: kiln-usb-install/ with flsunt1-emmc.tar and
+#      flsunt1-system.ext4 (stage 1 put them there)
+#   2. mounts flsunt1-system.ext4 read-only (a loop device) and runs that
+#      system's kiln-emmc-install in it: a backup of the whole eMMC to the
+#      stick (kiln-usb-install/kiln-emmc-backup/), then Kiln OS onto the
+#      eMMC, as from a Kiln microSD card (docs/flsun/emmc-install.md)
+#      It asks for a Kiln OS microSD card in the slot first and checks it
+#      (the way to repair an install that fails half way); without one it
+#      refuses. The card can't be in earlier: the printer would start it.
+#   3. done: asks to take the card out, then restarts into Kiln OS. Refused (nothing written): puts FLSun's
+#      recovery partition back (flsun-recovery.img on the stick) and
+#      restarts into FLSun's system. Failed after the eMMC was written: says
+#      so on the screen and stops; a Kiln microSD card repairs it (restore
+#      the backup from the stick, or install again).
+# Messages go to the screen (the kernel's console), the serial console and
+# kiln-usb-install/install.log on the stick.
+#
+# The same ramdisk is Kiln OS's RAM tool: with kiln.ram=factory on the
+# kernel's command line (boot.cmd, once, after kiln-flsun-factory write on
+# Kiln OS on the eMMC) it writes FLSun's factory system to the eMMC from
+# the stick's kiln-factory/ (flsun-factory-write), then restarts: into
+# FLSun's system when done, into Kiln OS when it refused (nothing
+# written). Its log is kiln-factory/factory.log.
+PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs tmpfs /tmp
+mkdir -p /mnt/stick /mnt/sys
+
+STICK=/mnt/stick
+SYS=/mnt/sys
+D=
+LOGF=/tmp/install.log
+LOGN=install.log
+
+# The screen's console is narrow (60 columns with the kernel's 8x8 font on
+# the T1's 480 pixels): its copy of a message is folded at spaces, and the
+# partition table's lines lose their IDs there. The log and the serial
+# console keep every line whole.
+COLS=$(stty -F /dev/tty1 size 2>/dev/null | cut -d' ' -f2)
+[ "${COLS:-0}" -gt 20 ] 2>/dev/null || COLS=60
+screen_text() {
+	echo "$*" | sed -E 's/^( *p[0-9]+ +[a-z_]+ +[0-9]+ +[0-9]+) +[0-9a-f-]{36}$/\1/' |
+		fold -s -w "$COLS"
+}
+
+msg() {
+	echo "$*" >> "$LOGF"
+	echo "$*" > /dev/console 2>/dev/null
+	[ -c /dev/tty1 ] && screen_text "$*" > /dev/tty1 2>/dev/null
+	[ -n "$D" ] && cp "$LOGF" "$D/$LOGN" 2>/dev/null
+}
+
+stop_here() {
+	msg ""
+	msg "$*"
+	sync
+	while true; do sleep 3600; done
+}
+
+restart() {
+	sync
+	[ -n "$D" ] && cp "$LOGF" "$D/$LOGN" 2>/dev/null
+	umount "$SYS/mnt" "$SYS/dev" "$SYS/proc" "$SYS/sys" "$SYS/tmp" "$SYS/run" 2>/dev/null
+	umount "$SYS" 2>/dev/null
+	losetup -d /dev/loop0 2>/dev/null
+	umount "$STICK" 2>/dev/null
+	sync
+	sleep 5
+	reboot -f
+}
+
+# FLSun's recovery partition back, then FLSun's system (nothing else written)
+back_to_flsun() {
+	msg "$*"
+	if [ -n "$D" ] && [ -f "$D/flsun-recovery.img" ]; then
+		dd if="$D/flsun-recovery.img" of=/dev/mmcblk0p4 bs=1M conv=fsync 2>/dev/null &&
+			cmp -n "$(wc -c < "$D/flsun-recovery.img")" "$D/flsun-recovery.img" /dev/mmcblk0p4 >/dev/null &&
+			msg "FLSun's recovery partition is back." ||
+			msg "Putting FLSun's recovery partition back failed (FLSun's system still starts)."
+	fi
+	msg "Nothing else was written. Restarting into FLSun's system in 30 s."
+	sleep 30
+	restart
+}
+
+# find_stick DIR FILE...: mounts the stick with DIR/FILE... on $STICK and
+# sets D=$STICK/DIR; tries for a minute
+find_stick() {
+	_dir=$1
+	shift
+	i=0
+	while [ $i -lt 30 ] && [ -z "$D" ]; do
+		for dev in /dev/sd[a-z][0-9] /dev/sd[a-z]; do
+			[ -b "$dev" ] || continue
+			for t in vfat exfat; do
+				if mount -t "$t" "$dev" "$STICK" 2>/dev/null; then
+					ok=1
+					for f in "$@"; do
+						[ -f "$STICK/$_dir/$f" ] || ok=
+					done
+					if [ -n "$ok" ]; then
+						D=$STICK/$_dir
+						break 2
+					fi
+					umount "$STICK"
+				fi
+			done
+		done
+		[ -n "$D" ] && break
+		i=$((i + 1))
+		sleep 2
+	done
+}
+
+# The RAM tool: FLSun's factory system back on the eMMC
+factory() {
+	LOGN=factory.log
+	msg "Kiln OS: FLSun's factory system back on the eMMC (FLSUN T1)"
+	msg "Looking for the USB stick..."
+	find_stick kiln-factory plan.txt
+	if [ -z "$D" ]; then
+		msg "No USB stick with kiln-factory/ was found. Nothing was written."
+		msg "Restarting into Kiln OS in 30 s."
+		sleep 30
+		restart
+	fi
+	msg "Stick: $D"
+	msg "Do not switch off: this takes about 15 minutes."
+	msg "If the power is cut: start the printer from a Kiln OS microSD card with this stick in, and run kiln-flsun-factory write again."
+	rm -f /tmp/factory-rc
+	{ flsun-factory-write "$D"; echo $? > /tmp/factory-rc; } 2>&1 |
+		while IFS= read -r l; do msg "$l"; done
+	rc=$(cat /tmp/factory-rc 2>/dev/null)
+	if [ "$rc" = 0 ]; then
+		msg ""
+		msg "FLSun's factory system is on the eMMC. Restarting into it in 30 s."
+		msg "Its first start takes longer: it grows its file system."
+		sleep 30
+		restart
+	fi
+	if [ -f /tmp/kiln-emmc-writing ]; then
+		stop_here "FAILED after the eMMC was written: neither system starts from it now.
+Do not switch off yet: note the message above. To repair it, start the
+printer from a Kiln OS microSD card with this stick in and run
+kiln-flsun-factory write again (or kiln-emmc-install)."
+	fi
+	msg "Nothing was written. Restarting into Kiln OS in 30 s."
+	sleep 30
+	restart
+}
+
+case " $(cat /proc/cmdline) " in
+*" kiln.ram=factory "*) factory ;;
+esac
+
+msg "Kiln OS USB installer (FLSUN T1)"
+msg "Looking for the USB stick..."
+find_stick kiln-usb-install flsunt1-emmc.tar flsunt1-system.ext4
+[ -n "$D" ] || back_to_flsun "No USB stick with kiln-usb-install/ was found."
+# stage 1's log first
+[ -f "$D/install.log" ] && cat "$D/install.log" "$LOGF" > /tmp/l 2>/dev/null && mv /tmp/l "$LOGF"
+msg "Stick: $D"
+
+losetup -r /dev/loop0 "$D/flsunt1-system.ext4" &&
+	mount -t ext4 -o ro /dev/loop0 "$SYS" ||
+	back_to_flsun "Mounting flsunt1-system.ext4 from the stick failed."
+for m in dev proc sys; do
+	mount -o bind "/$m" "$SYS/$m" || back_to_flsun "Preparing the system failed ($m)."
+done
+mount -t tmpfs tmpfs "$SYS/tmp" && mount -t tmpfs tmpfs "$SYS/run" &&
+	mount -o bind "$STICK" "$SYS/mnt" ||
+	back_to_flsun "Preparing the system failed (tmp, run, mnt)."
+
+b=kiln-emmc-backup
+n=1
+while [ -e "$D/$b" ]; do n=$((n + 1)); b=kiln-emmc-backup-$n; done
+
+msg "Installing Kiln OS on the eMMC. Do not switch off."
+if [ -f "$D/no-backup" ]; then
+	# KILN-NO-BACKUP.txt on the stick (update.sh)
+	msg "NO backup of the eMMC (KILN-NO-BACKUP.txt): about 10 minutes."
+	bk="--no-backup"
+else
+	msg "First a backup of the whole eMMC to the stick (about an hour)."
+	bk="--backup-dir /mnt/kiln-usb-install/$b"
+fi
+# shellcheck disable=SC2086 # $bk: one or two words on purpose
+chroot "$SYS" /usr/bin/env KILN_EMMC_INSTALLER=1 KILN_EMMC_LOG=/tmp/emmc-install.log \
+	/usr/bin/kiln-emmc-install install /mnt/kiln-usb-install/flsunt1-emmc.tar \
+	--yes --no-data $bk 2>&1 |
+	while IFS= read -r l; do msg "$l"; done
+# the pipe hides kiln-emmc-install's exit code: read its last words instead
+rc=1
+grep -q "kiln-emmc-install: done\." "$SYS/tmp/emmc-install.log" 2>/dev/null && rc=0
+if [ "$rc" = 0 ]; then
+	msg ""
+	msg "Kiln OS is installed."
+	[ -f "$D/no-backup" ] ||
+		msg "The backup of FLSun's system is on the stick in kiln-usb-install/$b: copy it to a computer and keep it."
+	# with the card in, the printer would start from the card
+	n=0
+	while grep -qsx SD /sys/block/mmcblk*/device/type && [ $n -lt 120 ]; do
+		[ $n = 0 ] && msg "Now take the microSD card out (keep it): the printer restarts by itself."
+		n=$((n + 1))
+		sleep 5
+	done
+	msg "Restarting into Kiln OS in 30 s."
+	sleep 30
+	restart
+fi
+if [ -f "$SYS/tmp/kiln-emmc-writing" ]; then
+	stop_here "FAILED after the eMMC was written: FLSun's system is gone.
+Do not switch off yet: note the message above. To repair it, start the
+printer from a Kiln OS microSD card and run kiln-emmc-install (restore
+the backup from the stick, kiln-usb-install/$b, or install again)."
+fi
+# the backup is not complete: don't leave it on the stick as one
+rm -rf "${D:?}/$b"
+back_to_flsun "The install stopped before the eMMC was written."

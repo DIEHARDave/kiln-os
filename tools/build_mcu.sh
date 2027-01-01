@@ -2,8 +2,9 @@
 # Build Klipper MCU firmware for the boards around the SoC (Nations N32G455;
 # the Creator 5 level board: N32G430; the Creator 5 main board: GD32H757).
 #
-# usage: tools/build_mcu.sh [--printer ad5x|creator5 [--stage-b] [--bench]] [mainline|xblax] [klipper checkout]
+# usage: tools/build_mcu.sh [--printer ad5x|ad5m|creator5 [--stage-b] [--bench]] [mainline|xblax] [klipper checkout]
 #   --printer ad5x (default): the AD5X's mainboard, eboard and IFS
+#   --printer ad5m:     the Adventurer 5M's mainboard and eboard, mainline only
 #   --printer creator5: the Creator 5's heater board, toolhead (eboard),
 #                       level board and main board, mainline only
 #                       (docs/creator5/board-firmware.md,
@@ -25,6 +26,7 @@
 #   xblax:              xblax/klipper (AD5M mod fork), klipper/mcu-configs/ad5x-<board>.config
 #   The checkout defaults to firmware/builds/klipper-<source>.
 # Output: firmware/builds/<version>/{mainboard.bin,eboard.hex,*.dict} (AD5X),
+#         firmware/builds/ad5m/<version>/ with the same files (AD5M),
 #         firmware/builds/creator5/<version>/{heaterboard,eboard,levelboard}.hex,
 #         mainboard.bin (and mainboard.elf), *.dict; with --stage-b also
 #         mainboard-stageb.bin, .elf and .dict; with --bench
@@ -48,7 +50,7 @@ if [ "${1:-}" = --printer ]; then
     shift 2
 fi
 case "$PRINTER" in
-    ad5x|creator5) ;;
+    ad5x|ad5m|creator5) ;;
     *) echo "unknown printer: $PRINTER" >&2; exit 1 ;;
 esac
 STAGE_B=0
@@ -103,6 +105,18 @@ if [ "$SOURCE" = mainline ]; then
     done
 fi
 
+# The boards' files are only the same on another machine with the same compiler
+# package: "GCC 10.3" alone is two of them, Arm's 10.3-2021.10 and Debian and
+# Ubuntu's 10.3-2021.07, and they make different code from the same sources.
+# tools/arm_toolchain.version names the one the released files are built with.
+WANT_CC=$(cat "$REPO/tools/arm_toolchain.version")
+HAVE_CC=$(arm-none-eabi-gcc --version | head -n 1)
+case "$HAVE_CC" in
+    *"$WANT_CC"*) ;;
+    *) echo "build_mcu: this compiler is not $WANT_CC, the released files' own:" \
+            "$HAVE_CC. The files work the same way but have other checksums." >&2 ;;
+esac
+
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 VERSION=""
@@ -116,15 +130,36 @@ if [ "$PRINTER" = creator5 ]; then
         # SimpleFOC, pinned and patched (klipper/mcu-deps/simplefoc)
         arm_toolchain_cxx || exit 1
         SIMPLEFOC=${SIMPLEFOC_SRC:-$REPO/firmware/builds/simplefoc}
-        SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/test_creator5_simplefoc.sh" --fetch-only
+        SIMPLEFOC_SRC=$SIMPLEFOC "$REPO/tools/fetch_simplefoc.sh"
     fi
-    [ "$BENCH" = 1 ] && BOARDS="$BOARDS mainboard-bench"
+    # mainboard-stageb last: it gets a commit of its own (motor_commit)
+    [ "$BENCH" = 1 ] && BOARDS="${BOARDS/mainboard/mainboard-bench mainboard}"
 else
     BOARDS="mainboard eboard"
     # The IFS (filament unit) firmware is built for the mainline source only.
-    [ "$SOURCE" = mainline ] && BOARDS="$BOARDS ifs"
+    [ "$SOURCE" = mainline ] && [ "$PRINTER" = ad5x ] && BOARDS="$BOARDS ifs"
 fi
+# motor_commit: the motor control's sources are outside Klipper's tree, so
+# Klipper's version (git describe) didn't change with them: two different main
+# board files said v0.13.0-822-g37d3df6ef (2026-12-30), and nothing on the
+# printer could tell them apart. An empty commit that names the sources' hash,
+# with fixed author and date, makes the version follow them: the same sources
+# give the same version on every machine. Not the simulation (sim/), nor m7/
+# (a stand-alone test build).
+motor_commit() {
+    local sum
+    sum=$(cd "$REPO/klipper" && find creator5/motor/firmware.mk creator5/motor/simplefoc.mk \
+        creator5/motor/shim creator5/motor/stagec creator5/motor/stepglue \
+        mcu-deps/simplefoc mcu-configs/creator5-mainboard-stageb.mainline.config \
+        -type f ! -name '*.md' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
+    GIT_AUTHOR_NAME=kiln GIT_AUTHOR_EMAIL=kiln@localhost GIT_AUTHOR_DATE="2026-12-08T00:00:00Z" \
+    GIT_COMMITTER_NAME=kiln GIT_COMMITTER_EMAIL=kiln@localhost \
+    GIT_COMMITTER_DATE="2026-12-08T00:00:00Z" \
+        git -C "$KLIPPER" commit -q --allow-empty --no-verify --no-gpg-sign \
+        -m "Kiln: the Creator 5's motor control ${sum%% *}"
+}
 for board in $BOARDS; do
+    [ "$board" = mainboard-stageb ] && motor_commit
     cp "$REPO/klipper/mcu-configs/$PRINTER-$board$SUFFIX.config" "$WORK/$board.config"
     # The motor control's sources outside Klipper's tree (patch 0012)
     MOTOR=()
@@ -147,8 +182,11 @@ for board in $BOARDS; do
     RESET=$(od -An -tx4 -j4 -N4 "$WORK/out-$board/klipper.bin" | tr -d ' ')
     arm-none-eabi-objcopy -O ihex --gap-fill 0x00 --set-start=0x$RESET \
         "$WORK/out-$board/klipper.elf" "$WORK/out-$board/klipper.hex"
-    VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
+    v=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' \
         "$WORK/out-$board/klipper.dict")
+    # The folder's version is the other boards'; the main board with motor
+    # control has its own (MAINBOARD_VERSION below)
+    if [ "$board" = mainboard-stageb ]; then MOTOR_VERSION=$v; else VERSION=$v; fi
 done
 
 if [ "$PRINTER" = creator5 ]; then
@@ -239,7 +277,11 @@ PY
         cp "$WORK/out-$board/klipper.dict" "$DEST/$board.dict"
     done
     SUMS=(heaterboard.hex eboard.hex levelboard.hex mainboard.bin)
-    [ "$STAGE_B" = 1 ] && SUMS+=(mainboard-stageb.bin)
+    if [ "$STAGE_B" = 1 ]; then
+        SUMS+=(mainboard-stageb.bin)
+        echo "$MOTOR_VERSION" > "$DEST/MAINBOARD_VERSION"
+        echo "Main board with motor control: $MOTOR_VERSION"
+    fi
     [ "$BENCH" = 1 ] && SUMS+=(mainboard-bench.bin)
     (cd "$DEST" && sha256sum "${SUMS[@]}" > SHA256SUMS)
     echo "Built $VERSION in $DEST"
@@ -247,6 +289,7 @@ PY
 fi
 
 DEST="$REPO/firmware/builds/$VERSION"
+[ "$PRINTER" = ad5m ] && DEST="$REPO/firmware/builds/ad5m/$VERSION"
 mkdir -p "$DEST"
 # The mainboard is flashed as a raw image (NationsCommand), the eboard as hex (IAPCommand).
 cp "$WORK/out-mainboard/klipper.bin"  "$DEST/mainboard.bin"

@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Tue, 22 Dec 2026 12:36:02 +0000
+Subject: [PATCH 14/17] thermal/drivers/sun8i: hold back a lone outlier reading
+
+On the A133 (FLSUN Speeder Pad), under heavy load (memtester, USB
+Ethernet and camera traffic), one read of the CPU sensor returned
+100.3 C while reads 16 s before and after gave 77 C. Klipper's host
+temperature check (limit 100 C) read it and shut the printer down; a
+critical trip point would have powered the board off.
+
+Die temperature cannot move by 15 C between two reads less than 2 s
+apart, so such a reading is held back once and the last accepted
+value is returned. A jump that is still there on the next read is
+accepted, so a real rise is reported at most one read later.
+
+Sampling the three sensors at 10 to 50 Hz for 3 to 10 minutes, idle
+and under memtester, gave no such jumps, so normal readings are not
+affected.
+
+---
+ drivers/thermal/sun8i_thermal.c | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+
+diff --git a/drivers/thermal/sun8i_thermal.c b/drivers/thermal/sun8i_thermal.c
+index 284684137..71ccaeaf8 100644
+--- a/drivers/thermal/sun8i_thermal.c
++++ b/drivers/thermal/sun8i_thermal.c
+@@ -13,6 +13,7 @@
+ #include <linux/clk.h>
+ #include <linux/device.h>
+ #include <linux/interrupt.h>
++#include <linux/jiffies.h>
+ #include <linux/module.h>
+ #include <linux/nvmem-consumer.h>
+ #include <linux/of.h>
+@@ -63,8 +64,24 @@ struct tsensor {
+ 	struct ths_device		*tmdev;
+ 	struct thermal_zone_device	*tzd;
+ 	int				id;
++	/* last accepted reading, for the outlier filter in get_temp */
++	int				last_temp;
++	unsigned long			last_jiffies;
++	bool				have_last;
++	bool				held;
+ };
+ 
++/*
++ * A single reading far from the last one is held back once: real die
++ * temperature cannot move this much between two reads a short time apart,
++ * while a lone bad sample (seen on the A133 under heavy load: one read of
++ * 100 C between reads of 77 C) would trip Klipper's host temperature limit
++ * or a critical trip point. A jump that is still there on the next read is
++ * accepted.
++ */
++#define THS_OUTLIER_MC		15000
++#define THS_OUTLIER_WINDOW	(2 * HZ)
++
+ struct ths_thermal_chip {
+ 	bool            has_mod_clk;
+ 	bool            has_bus_clk_reset;
+@@ -138,6 +155,20 @@ static int sun8i_ths_get_temp(struct thermal_zone_device *tz, int *temp)
+ 	 */
+ 	*temp += tmdev->chip->ft_deviation;
+ 
++	if (s->have_last && !s->held &&
++	    time_before(jiffies, s->last_jiffies + THS_OUTLIER_WINDOW) &&
++	    abs(*temp - s->last_temp) > THS_OUTLIER_MC) {
++		dev_dbg(tmdev->dev, "sensor %d: held back %d (last %d)\n",
++			s->id, *temp, s->last_temp);
++		s->held = true;
++		*temp = s->last_temp;
++		return 0;
++	}
++	s->held = false;
++	s->have_last = true;
++	s->last_temp = *temp;
++	s->last_jiffies = jiffies;
++
+ 	return 0;
+ }
+ 

@@ -12,8 +12,16 @@
 // Touches are written into the touch panel's own evdev node (no uinput in
 // this kernel); the screen reads them like real ones. HelixScreen maps raw
 // panel values to pixels in two steps, inverted here from its settings.json:
-// the linear touch_range scale (LVGL evdev), then the affine calibration
-// (a..f, rotation 0). Re-read when settings.json changes.
+// the linear touch_range scale (LVGL evdev; without one, the panel's own
+// ABS_X/ABS_Y range), then the affine calibration (a..f, rotation 0).
+// Re-read when settings.json changes.
+//
+// A screen drawn rotated (settings.json display.rotate: the Creator 5's
+// panel is portrait, 480x800, and HelixScreen draws the landscape screen
+// into it with rotate 90) is turned back upright in the stream, and a
+// click on the upright picture is turned back into the framebuffer's
+// pixel before the touch mapping above (which works in the
+// framebuffer's own orientation).
 //
 // The touch panel can't tell these touches from a finger, so each one is
 // first recorded in MARKER (default /run/ad5x/remote-touch, root's): one
@@ -56,6 +64,19 @@
 #include <drm/drm_fourcc.h>
 #include <drm/drm_mode.h>
 #include <jpeglib.h>
+
+// Older kernel headers (the FLSUN V400's 4.9, the Adventurer 5M's
+// 5.4): no GETFB2
+// (5.17; its number and struct are stable ABI) and the input_event time
+// as a struct timeval (input_event_sec/usec came with 4.16, the same
+// fields when time_t is 32-bit)
+#ifndef DRM_IOCTL_MODE_GETFB2
+#define DRM_IOCTL_MODE_GETFB2 DRM_IOWR(0xCE, struct drm_mode_fb_cmd2)
+#endif
+#ifndef input_event_sec
+#define input_event_sec time.tv_sec
+#define input_event_usec time.tv_usec
+#endif
 
 static const char *fbdev = "/dev/fb0";
 static const char *drmdev = "/dev/dri/card0";
@@ -106,18 +127,51 @@ static uint8_t channel(uint32_t px, const struct fb_bitfield *f)
 // The pixels of one frame and how to read them
 struct frame {
 	const uint8_t *base;
-	unsigned w, h, bpp;	// bpp in bytes: 2 or 4
+	unsigned w, h, bpp;	// bpp in bytes: 2, 3 or 4
+	int rot;		// display.rotate: 0, 90, 180 or 270
 	size_t pitch;
 	struct fb_bitfield red, green, blue;
 };
+
+// The settings' display.rotate (read with the touch calibration)
+static int screen_rot;
+
+// A pixel u,v of the upright picture -> the framebuffer's x,y (w x h).
+// rotate 90 (the Creator 5, checked 2026-12-14: HelixScreen's screen
+// lies on its side in the framebuffer, its top to the left): the picture
+// is the framebuffer turned clockwise. 180 and 270 by the same rule.
+static void upright_to_fb(int rot, unsigned w, unsigned h, unsigned u,
+			  unsigned v, unsigned *x, unsigned *y)
+{
+	switch (rot) {
+	case 90:
+		*x = v;
+		*y = h - 1 - u;
+		break;
+	case 180:
+		*x = w - 1 - u;
+		*y = h - 1 - v;
+		break;
+	case 270:
+		*x = w - 1 - v;
+		*y = u;
+		break;
+	default:
+		*x = u;
+		*y = v;
+	}
+}
 
 // JPEG of a frame into a malloc'd buffer
 static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 {
 	struct jpeg_compress_struct c;
 	struct jpeg_error_mgr err;
-	unsigned x, y;
-	uint8_t *row = malloc(f->w * 3);
+	unsigned u, v;
+	// The picture upright: 90 and 270 swap the sides
+	int turn = f->rot == 90 || f->rot == 270;
+	unsigned ow = turn ? f->h : f->w, oh = turn ? f->w : f->h;
+	uint8_t *row = malloc(ow * 3);
 
 	if (!row)
 		return -1;
@@ -133,21 +187,29 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 	unsigned long jlen = 0;
 #endif
 	jpeg_mem_dest(&c, out, &jlen);
-	c.image_width = f->w;
-	c.image_height = f->h;
+	c.image_width = ow;
+	c.image_height = oh;
 	c.input_components = 3;
 	c.in_color_space = JCS_RGB;
 	jpeg_set_defaults(&c);
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
-	for (y = 0; y < f->h; y++) {
-		const uint8_t *src = f->base + (size_t)y * f->pitch;
-		for (x = 0; x < f->w; x++) {
-			uint32_t px = f->bpp == 4 ? ((const uint32_t *)src)[x]
-						  : ((const uint16_t *)src)[x];
-			row[x * 3] = channel(px, &f->red);
-			row[x * 3 + 1] = channel(px, &f->green);
-			row[x * 3 + 2] = channel(px, &f->blue);
+	for (v = 0; v < oh; v++) {
+		for (u = 0; u < ow; u++) {
+			unsigned x, y;
+			upright_to_fb(f->rot, f->w, f->h, u, v, &x, &y);
+			const uint8_t *src = f->base + (size_t)y * f->pitch;
+			uint32_t px;
+			if (f->bpp == 4)
+				px = ((const uint32_t *)src)[x];
+			else if (f->bpp == 3)	// packed, little-endian (24bpp fbdev)
+				px = src[x * 3] | src[x * 3 + 1] << 8
+				     | (uint32_t)src[x * 3 + 2] << 16;
+			else
+				px = ((const uint16_t *)src)[x];
+			row[u * 3] = channel(px, &f->red);
+			row[u * 3 + 1] = channel(px, &f->green);
+			row[u * 3 + 2] = channel(px, &f->blue);
 		}
 		JSAMPROW r = row;
 		jpeg_write_scanlines(&c, &r, 1);
@@ -160,7 +222,7 @@ static int encode(const struct frame *f, unsigned char **out, size_t *out_len)
 }
 
 // The visible part of /dev/fb0 (double-buffered: yoffset)
-static int fb_grab(unsigned char **out, size_t *out_len)
+static int fb_grab(unsigned char **out, size_t *out_len, int rot)
 {
 	struct fb_var_screeninfo var;
 	struct frame f;
@@ -168,7 +230,8 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 	if (fb_fd < 0 || ioctl(fb_fd, FBIOGET_VSCREENINFO, &var) < 0)
 		return -1;
 	f.bpp = var.bits_per_pixel / 8;
-	if (f.bpp != 2 && f.bpp != 4)
+	// 3: the FLSun V400 Speeder Pad's panel (Allwinner fbdev, 24bpp BGR)
+	if (f.bpp != 2 && f.bpp != 3 && f.bpp != 4)
 		return -1;
 	if ((size_t)(var.yoffset + var.yres) * fix.line_length > fb_len)
 		var.yoffset = 0;
@@ -177,6 +240,7 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 	f.w = var.xres;
 	f.h = var.yres;
 	f.pitch = fix.line_length;
+	f.rot = rot;
 	f.red = var.red;
 	f.green = var.green;
 	f.blue = var.blue;
@@ -187,7 +251,7 @@ static int fb_grab(unsigned char **out, size_t *out_len)
 // HelixScreen draws through DRM, and /dev/fb0 (the kernel's fbdev
 // emulation) then keeps showing the boot splash. Reading another
 // client's buffer needs root (GETFB2 returns no handle otherwise).
-static int drm_grab(unsigned char **out, size_t *out_len)
+static int drm_grab(unsigned char **out, size_t *out_len, int rot)
 {
 	uint32_t crtcs[8];
 	struct drm_mode_card_res res = { 0 };
@@ -250,6 +314,7 @@ static int drm_grab(unsigned char **out, size_t *out_len)
 	if (crtc.x + f.w > fb.width || crtc.y + f.h > fb.height)
 		crtc.x = crtc.y = 0;
 	f.pitch = fb.pitches[0];
+	f.rot = rot;
 	map.handle = fb.handles[0];
 	if (ioctl(drm_fd, DRM_IOCTL_MODE_MAP_DUMB, &map) < 0)
 		goto out;
@@ -294,11 +359,14 @@ static void drm_open(void)
 }
 
 // JPEG of the visible screen into a malloc'd buffer
+static int settings_rot(void);
+
 static int grab_jpeg(unsigned char **out, size_t *out_len)
 {
-	if (drm_grab(out, out_len) == 0)
+	int rot = settings_rot();
+	if (drm_grab(out, out_len, rot) == 0)
 		return 0;
-	return fb_grab(out, out_len);
+	return fb_grab(out, out_len, rot);
 }
 
 // --- Touch ---------------------------------------------------------------
@@ -311,23 +379,59 @@ static int cal_valid;
 static int range[4];				// min_x max_x min_y max_y
 static int range_valid;
 static int range_swap;				// touch_range swap_axes
+// The panel's own ABS_X/ABS_Y min and max (EVIOCGABS), what LVGL evdev
+// scales from when settings.json has no touch_range: the FLSUN V400's
+// Goodix reports 0..799 x 0..479 for its 1024x600 screen
+static int panel[4];
+static int panel_valid;
 
-// Number after "key": inside the object that follows "section": (enough
-// for HelixScreen's settings.json; not a general JSON parser)
+// Number after "key": directly inside the object that follows "section":
+// (enough for HelixScreen's settings.json; not a general JSON parser).
+// Objects nested in it are skipped, with their keys: HelixScreen saves some
+// in "display" ahead of "rotate" (gcode_preview_rate).
 static int json_num(const char *js, const char *section, const char *key,
 		    double *out)
 {
 	char pat[64];
-	const char *p, *end;
+	const char *p = js, *s;
+	size_t n = strlen(key);
+	int depth = 0;
 	snprintf(pat, sizeof(pat), "\"%s\"", section);
-	if (!(p = strstr(js, pat)) || !(p = strchr(p, '{')))
+	while ((p = strstr(p, pat))) {
+		p += strlen(pat);
+		p += strspn(p, " \t\r\n");
+		if (*p != ':')
+			continue;
+		p++;
+		p += strspn(p, " \t\r\n");
+		if (*p == '{')
+			break;
+	}
+	if (!p)
 		return -1;
-	end = strchr(p, '}');
-	snprintf(pat, sizeof(pat), "\"%s\"", key);
-	if (!(p = strstr(p, pat)) || (end && p > end) || !(p = strchr(p, ':')))
-		return -1;
-	*out = strtod(p + 1, NULL);
-	return 0;
+	for (; *p; p++) {
+		if (*p == '{' || *p == '[') {
+			depth++;
+		} else if (*p == '}' || *p == ']') {
+			if (--depth == 0)
+				return -1;
+		} else if (*p == '"') {
+			for (s = ++p; *p && *p != '"'; p++)
+				if (*p == '\\' && p[1])
+					p++;
+			if (!*p)
+				return -1;
+			if (depth != 1 || (size_t)(p - s) != n
+			    || strncmp(s, key, n))
+				continue;
+			s = p + 1 + strspn(p + 1, " \t\r\n");
+			if (*s != ':')
+				continue;	// a value, not a key
+			*out = strtod(s + 1, NULL);
+			return 0;
+		}
+	}
+	return -1;
 }
 
 static void load_calibration(void)
@@ -371,25 +475,78 @@ static void load_calibration(void)
 		const char *re = rp ? strchr(rp, '}') : NULL;
 		const char *sw = rp ? strstr(rp, "\"swap_axes\": true") : NULL;
 		range_swap = range_valid && sw && (!re || sw < re);
+		double rot;
+		screen_rot = 0;
+		if (json_num(js, "display", "rotate", &rot) == 0
+		    && (rot == 90 || rot == 180 || rot == 270))
+			screen_rot = (int)rot;
 	}
 	free(js);
 	fclose(f);
 }
 
+// display.rotate now (settings.json re-read when it changed)
+static int settings_rot(void)
+{
+	int rot;
+	pthread_mutex_lock(&touch_lock);
+	load_calibration();
+	rot = screen_rot;
+	pthread_mutex_unlock(&touch_lock);
+	return rot;
+}
+
+#define BITS_LONG (8 * sizeof(long))
+#define TEST_BIT(b, a) (((a)[(b) / BITS_LONG] >> ((b) % BITS_LONG)) & 1)
+
+static int is_touchscreen(int fd)
+{
+	unsigned long keys[KEY_MAX / BITS_LONG + 1] = { 0 };
+	unsigned long abs[ABS_MAX / BITS_LONG + 1] = { 0 };
+	if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0
+	    || ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs) < 0)
+		return 0;
+	return TEST_BIT(BTN_TOUCH, keys) && TEST_BIT(ABS_X, abs)
+	    && TEST_BIT(ABS_Y, abs);
+}
+
+// The panel's axis ranges, read once its node is open
+static int panel_range(int fd)
+{
+	struct input_absinfo ax, ay;
+	if (fd >= 0 && ioctl(fd, EVIOCGABS(ABS_X), &ax) == 0
+	    && ioctl(fd, EVIOCGABS(ABS_Y), &ay) == 0
+	    && ax.maximum > ax.minimum && ay.maximum > ay.minimum) {
+		panel[0] = ax.minimum;
+		panel[1] = ax.maximum;
+		panel[2] = ay.minimum;
+		panel[3] = ay.maximum;
+		panel_valid = 1;
+	}
+	return fd;
+}
+
 static int find_touch(void)
 {
 	char path[64], name[128];
-	int i, fd;
+	int i, fd, pass;
 	if (touchdev)
-		return open(touchdev, O_WRONLY);
-	for (i = 0; i < 16; i++) {
-		snprintf(path, sizeof(path), "/dev/input/event%d", i);
-		if ((fd = open(path, O_RDWR)) < 0)
-			continue;
-		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0
-		    && strstr(name, "ouch"))
-			return fd;
-		close(fd);
+		return panel_range(open(touchdev, O_WRONLY));
+	// First a device with "touch" in its name, as before ("gt9xx_ts": the
+	// FLSUN V400's, FLSun's 4.9 kernel); then, since not every touch
+	// driver says so (the Snapmaker U1's and the FLSUN T1's are "generic
+	// ft5x06 (0a)"), a device with BTN_TOUCH and absolute X and Y
+	for (pass = 0; pass < 2; pass++) {
+		for (i = 0; i < 16; i++) {
+			snprintf(path, sizeof(path), "/dev/input/event%d", i);
+			if ((fd = open(path, O_RDWR)) < 0)
+				continue;
+			if (pass == 0 ? ioctl(fd, EVIOCGNAME(sizeof(name)), name) > 0
+					&& (strstr(name, "ouch") || strstr(name, "gt9xx"))
+				      : is_touchscreen(fd))
+				return panel_range(fd);
+			close(fd);
+		}
 	}
 	return -1;
 }
@@ -441,6 +598,12 @@ static void to_raw(double sx, double sy, int *rx, int *ry)
 		// swap_axes: LVGL takes x from ABS_Y and y from ABS_X
 		*rx = range_swap ? y : x;
 		*ry = range_swap ? x : y;
+	} else if (panel_valid) {
+		// no touch_range: LVGL evdev scales the panel's own range
+		int x = roundi(panel[0] + px * (panel[1] - panel[0]) / (screen_w - 1));
+		int y = roundi(panel[2] + py * (panel[3] - panel[2]) / (screen_h - 1));
+		*rx = clampi(x, panel[0], panel[1]);
+		*ry = clampi(y, panel[2], panel[3]);
 	} else {
 		*rx = (int)px;
 		*ry = (int)py;
@@ -501,6 +664,21 @@ static int touch(const char *state, double x, double y)
 		return -1;
 	}
 	load_calibration();
+	// A click on the upright picture -> the framebuffer's pixel
+	if (screen_rot && screen_w && screen_h) {
+		unsigned u = x < 0 ? 0 : (unsigned)(x + 0.5);
+		unsigned v = y < 0 ? 0 : (unsigned)(y + 0.5);
+		unsigned ow = screen_rot == 180 ? screen_w : screen_h;
+		unsigned oh = screen_rot == 180 ? screen_h : screen_w;
+		unsigned fx, fy;
+		if (u >= ow)
+			u = ow - 1;
+		if (v >= oh)
+			v = oh - 1;
+		upright_to_fb(screen_rot, screen_w, screen_h, u, v, &fx, &fy);
+		x = fx;
+		y = fy;
+	}
 	to_raw(x, y, &rx, &ry);
 	emit(EV_ABS, ABS_X, rx);
 	emit(EV_ABS, ABS_Y, ry);

@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The display at start-up.
+#
+# Draws the Kiln boot logo into fb0 (bootlogo.py 32: the kernel's
+# framebuffer, sun4i-drm's fbdev, is XRGB8888), which stays on the screen
+# until HelixScreen draws. The kernel's own boot logo (fbcon, the same
+# picture) is already on the screen by now; fbcon's cursor is turned off so
+# it doesn't blink over the logo.
+#
+# And it starts the display engine when its top registers (clock gate
+# 0x06000000, bus gate 0x06000004, reset 0x06000008) read 0: setting the
+# three registers and blanking/unblanking fb0 (which makes the kernel write
+# the mixer setup again) brings a black screen back. Watched for the first
+# two minutes, not checked once: the registers can drop to 0 later in boot.
+umask 022
+
+case "$1" in
+	start) ;;
+	*) exit 0 ;;
+esac
+
+fb=/sys/class/graphics/fb0
+case "$(cat $fb/bits_per_pixel 2>/dev/null)" in
+	32) logo=/usr/share/kiln/bootlogo-32.rgb.gz ;;
+	*) logo= ;;
+esac
+echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null
+if [ -n "$logo" ] && [ -f "$logo" ] && [ -c /dev/fb0 ] &&
+	[ "$(cat $fb/pan 2>/dev/null)" = "0,0" ]; then
+	gunzip -c "$logo" > /dev/fb0 2>/dev/null
+fi
+
+fix() {
+	echo "kiln-display: starting the display engine"
+	for reg in 0x06000000 0x06000004 0x06000008; do
+		busybox devmem "$reg" 32 1
+	done
+	echo 1 > /sys/class/graphics/fb0/blank
+	echo 0 > /sys/class/graphics/fb0/blank
+}
+
+(
+	i=0
+	while [ $i -lt 60 ]; do
+		[ "$(busybox devmem 0x06000000 32)" = "0x00000000" ] && fix
+		sleep 2
+		i=$((i + 1))
+	done
+) </dev/null >/dev/console 2>&1 &

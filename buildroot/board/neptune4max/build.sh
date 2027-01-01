@@ -77,7 +77,7 @@ br() {
 	# Kiln's own packages (sources in this tree) are installed again every
 	# time: Buildroot would keep the first copy it rsynced, and the files
 	# an earlier copy installed are taken out first, so one it no longer
-	# installs doesn't stay in the image (refresh-packages.sh).
+	# installs doesn't stay in the image (board/common/refresh-packages.sh).
 	# display-connector: upstream's source, but Kiln's kiln_screen is
 	# installed with it (2026-12-13: an output built before kiln_screen
 	# existed kept the old install, and the image had no screen mirror)
@@ -87,7 +87,7 @@ br() {
 			refresh+=("$p")
 		fi
 	done
-	[ ${#refresh[@]} -eq 0 ] || "$BOARD/refresh-packages.sh" "$out" "${refresh[@]}"
+	[ ${#refresh[@]} -eq 0 ] || "$BR/board/common/refresh-packages.sh" "$out" "${refresh[@]}"
 	rm -f "$out/.build-rc"
 	{ make -C "$SRC" O="$out" BR2_EXTERNAL="$BR" -j"$JOBS" 2>&1; echo $? > "$out/.build-rc"; } |
 		tee "$out/build.log" | grep -aE --line-buffered '>>>|Error|error:|kernel config:' || true

@@ -8,6 +8,7 @@ is split into folders:
 | `shared/` | Changes every printer gets: Kiln's own features, X2600 support, fixes | first, in every build |
 | `ad5x/` | Changes only the Flashforge AD5X has: its IFS, its setup wizard, its boot loader, its device tree | after `shared/`, in the AD5X build |
 | `creator5/` | Changes only the Flashforge Creator 5 and 5 Pro have | after `shared/`, in the Creator 5 build |
+| `ad5m/` | Changes only the Flashforge Adventurer 5M needs: eudev on a kernel without inotify | after `shared/`, in the AD5M build |
 
 Here (`buildroot/patches/<folder>/<package>/`) for the Buildroot packages:
 the defconfig's `BR2_GLOBAL_PATCH_DIR` lists `shared` and the printer's

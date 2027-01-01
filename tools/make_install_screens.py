@@ -3,6 +3,7 @@
 
 usage: make_install_screens.py OUTDIR
        make_install_screens.py --boards OUTDIR
+       make_install_screens.py --install-turned OUTDIR   (the Creator 5's)
 Writes step1.jpg .. step6.jpg, done.jpg, powercycle.jpg, failed.jpg,
 refused.jpg, retry.jpg, restart.jpg and installed.jpg in the brand's look (tools/make_logo.py: the mark, the Nord
 colours, Noto Sans; no Fira, so the builder can make them).
@@ -38,6 +39,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 
 from PIL import Image, ImageDraw
 
@@ -336,30 +338,38 @@ def updating(out):
         fh.write("\n")
 
 
-def boards(out):
+def boards(out, one="the toolhead board", tool="ad5x-mcu"):
     os.makedirs(out, exist_ok=True)
     updating(out)
     screen(os.path.join(out, "mcu-powercycle.jpg"), "power", "Switch off and on",
-           "To finish updating the toolhead board,",
+           "To finish updating %s," % one,
            "switch the printer off, wait 5 seconds, switch it on.",
            foot="")
     screen(os.path.join(out, "mcu-failed.jpg"), "fail", "Board update failed",
            "Klipper can't start. Switch off and on to retry.",
-           "Details: ad5x-mcu status, /data/ad5x/mcu/log", foot="")
+           "Details: %s status, /data/ad5x/mcu/log" % tool, foot="")
     print("wrote board screens to", out)
 
 
-def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--boards":
-        return boards(sys.argv[2])
-    if len(sys.argv) != 2:
-        sys.exit(__doc__)
-    out = sys.argv[1]
+def boards_turned(out):
+    """The board update's still screens for a 480x800 panel that is turned 90
+    degrees (the Creator 5's), turned as make_logo.py --raw-turned turns its
+    logo. No progress/ pieces: ad5x-fb-progress draws on an 800x480 panel."""
     os.makedirs(out, exist_ok=True)
-    for i, text in enumerate(STEPS, 1):
+    with tempfile.TemporaryDirectory() as tmp:
+        boards(tmp, "the boards", "creator5-mcu")
+        for name in ("mcu-updating", "mcu-powercycle", "mcu-failed"):
+            im = Image.open(os.path.join(tmp, name + ".jpg"))
+            save_jpeg(im.transpose(Image.Transpose.ROTATE_90),
+                      os.path.join(out, name + ".jpg"))
+
+
+def install(out, steps=STEPS, hints=HINTS):
+    os.makedirs(out, exist_ok=True)
+    for i, text in enumerate(steps, 1):
         screen(os.path.join(out, "step%d.jpg" % i), "step", "Installing",
-               "Step %d of %d: %s" % (i, len(STEPS), text), HINTS[i - 1],
-               number=i, progress=(i, len(STEPS)), ring=JPEG_FRAMES)
+               "Step %d of %d: %s" % (i, len(steps), text), hints[i - 1],
+               number=i, progress=(i, len(steps)), ring=JPEG_FRAMES)
     screen(os.path.join(out, "done.jpg"), "done", "Done, restarting",
            "Take out the USB stick now.",
            "The printer restarts by itself into Kiln OS.",
@@ -394,6 +404,52 @@ def main():
            "Use an update instead. Remove the stick, power-cycle.",
            foot="")
     print("wrote screens to", out)
+
+
+
+# The Creator 5's installer (tools/install/creator5) has other steps, and
+# copies no eMMC to the stick
+STEPS_C5 = [
+    "Checking the printer",
+    "Saving Flashforge's firmware",
+    "Copying the kernel",
+    "Writing Kiln OS",
+    "Preparing the first start",
+    "Switching to Kiln OS",
+]
+HINTS_C5 = [
+    "Usually under a minute.",
+    "Usually under a minute.",
+    "A few seconds.",
+    "Usually 1 to 2 minutes.",
+    "A few seconds.",
+    "A few seconds, then the printer restarts.",
+]
+
+
+def install_turned(out):
+    """The Creator 5's install stick: as boards_turned()"""
+    os.makedirs(out, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        install(tmp, STEPS_C5, HINTS_C5)
+        for name in sorted(os.listdir(tmp)):
+            if name.endswith(".jpg"):
+                im = Image.open(os.path.join(tmp, name))
+                save_jpeg(im.transpose(Image.Transpose.ROTATE_90),
+                          os.path.join(out, name))
+    print("turned them into", out)
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--boards":
+        return boards(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--boards-turned":
+        return boards_turned(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "--install-turned":
+        return install_turned(sys.argv[2])
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    install(sys.argv[1])
 
 
 if __name__ == "__main__":

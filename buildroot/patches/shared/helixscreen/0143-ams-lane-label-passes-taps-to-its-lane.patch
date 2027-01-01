@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 12:00:00 -0500
+Subject: [PATCH] ams: a lane's material label lets taps through to its lane
+
+On the AMS/IFS panel each lane's material label ("PLA") moves from its
+slot onto labels_layer, which stands over the slots and the unit's
+drawing. In the slot the label is clickable with event_bubble, so a tap
+on it reached the slot; on the layer it still took the tap, bubbled it
+to the layer, which has no handler, and nothing opened. The same for the
+dotted leader line under it.
+
+Measured on the AD5X screen (800x480, the panel 696 px wide beside the
+navigation bar), every pixel of the panel tapped:
+- four loose spools in a box (a unit with no drawing of its own, such as
+  Happy Hare driving the IFS): 9328 px of the lanes' tap areas went to
+  the labels; the middle lanes, 57 px wide between their neighbours,
+  lost 2288 px each (11563 -> 13851 px with this patch, about 20%),
+  right on the lane's name, where a finger aims;
+- the AD5X IFS drawing (Kiln's IFS module): 11858 px of the drawing no
+  longer opened the lane picker (89924 -> 103740 px with this patch).
+
+ui_ams_slot_move_label_to_layer() now clears the label's and the
+leader's clickable flag when it moves them to the layer, so a tap there
+reaches what lies under it: the lane's own slot (whose tap band already
+splits the row at the midpoints between spools) or the drawing's lane
+picker. Nothing moves or changes colour; the press wash still shows on
+the slot. Labels go back to a slot only by the slot being rebuilt, which
+creates them clickable again from the XML.
+
+tests/unit/test_kiln_ams_label_taps.cpp: a tap at each label's middle
+reaches its own slot (four loose spools) or the drawing (AD5X IFS), at
+800x480; both fail without the change.
+
+Reported on the Kiln OS Discord (IFS spools too close together, the
+wrong one opens).
+
+Upstream-Status: Pending
+---
+ src/ui/filament/ui_ams_slot.cpp         |   5 ++
+ tests/unit/test_kiln_ams_label_taps.cpp | 125 ++++++++++++++++++++++++++++++++
+ 2 files changed, 130 insertions(+)
+
+diff --git a/src/ui/filament/ui_ams_slot.cpp b/src/ui/filament/ui_ams_slot.cpp
+--- a/src/ui/filament/ui_ams_slot.cpp
++++ b/src/ui/filament/ui_ams_slot.cpp
+@@ -1494,6 +1494,10 @@ void ui_ams_slot_move_label_to_layer(lv_obj_t* obj, lv_obj_t* labels_layer, int3
+ 
+     // Reparent label to labels_layer
+     lv_obj_set_parent(data->material_label, labels_layer);
++    // In the slot the label passed its taps up to the slot; on the layer, which stands over the
++    // slots and the unit's drawing, it would take them and do nothing. It lets them through to
++    // what lies under it: its own lane's slot, or the drawing's lane picker.
++    lv_obj_set_clickable(data->material_label, false);
+ 
+     // A label sharing its row with near neighbours keeps to its span and ellipsizes.
+     if (max_width > 0)
+@@ -1510,6 +1514,7 @@ void ui_ams_slot_move_label_to_layer(lv_obj_t* obj, lv_obj_t* labels_layer, int3
+     // Reparent and reposition leader line if it exists
+     if (data->leader_line && !lv_obj_is_hidden(data->leader_line)) {
+         lv_obj_set_parent(data->leader_line, labels_layer);
++        lv_obj_set_clickable(data->leader_line, false); // as the label above
+ 
+         // CRITICAL: Clear any stored alignment from set_layout_info() which used LV_ALIGN_TOP_MID
+         // After reparenting, the old alignment would reference labels_layer dimensions incorrectly
+diff --git a/tests/unit/test_kiln_ams_label_taps.cpp b/tests/unit/test_kiln_ams_label_taps.cpp
+new file mode 100644
+--- /dev/null
++++ b/tests/unit/test_kiln_ams_label_taps.cpp
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++//
++// Kiln OS: a lane's material label, moved onto the labels layer over the slots, lets a tap
++// through to its lane. It used to take the tap and do nothing: on a row of four spools at
++// 800x480 that was a fifth of the middle lanes' tap area, right on the lane's name.
++
++#include "ui_ams_slot.h"
++
++#include "../test_helpers/ams_tray_panel_harness.h"
++#include "../test_helpers/backend_harness.h"
++#include "ams_backend_ad5x_ifs.h"
++#include "ams_backend_mock.h"
++#include "core/update_queue.h"
++
++#include "../catch_amalgamated.hpp"
++
++using namespace helix;
++
++namespace {
++
++class LabelTapRig : public helix::test::AmsTrayPanelHarness {
++  public:
++    /// The AD5X screen with the navigation bar beside the panel.
++    void host_800x480() {
++        geometry_ = std::make_unique<helix::test::ScopedGeometry>(800, 480);
++        host_ = lv_obj_create(test_screen());
++        lv_obj_set_size(host_, 696, 480);
++        lv_obj_set_style_pad_all(host_, 0, LV_PART_MAIN);
++        lv_obj_set_style_border_width(host_, 0, LV_PART_MAIN);
++    }
++
++    void settle() {
++        for (int i = 0; i < 4; ++i) {
++            process_lvgl(30);
++            helix::ui::UpdateQueue::instance().drain();
++            lv_obj_update_layout(test_screen());
++        }
++    }
++
++    /// Four loose spools in a box: a unit with no drawing of its own (Happy Hare on the IFS).
++    void build_loose() {
++        auto mock = std::make_unique<AmsBackendMock>(4);
++        mock->set_unit_model("", helix::PathTopology::HUB);
++        REQUIRE(mock->start().success());
++        AmsState::instance().set_backend(std::move(mock));
++        AmsState::instance().sync_from_backend();
++        build_panel(false);
++        settle();
++    }
++
++    /// Kiln's IFS module: the AD5X IFS drawing, whose lanes a picker tells apart.
++    void build_ifs() {
++        auto ifs = std::make_unique<helix::test::StartedBackend<helix::AmsBackendAd5xIfs>>();
++        ifs->fire_status(nlohmann::json{{"ifs",
++                                         {{"connected", true},
++                                          {"error", nullptr},
++                                          {"channel_count", 4},
++                                          {"state", 5},
++                                          {"activity", "ready"},
++                                          {"activity_channel", 0},
++                                          {"active_channel", 0},
++                                          {"loaded_channels", {1, 2, 3, 4}},
++                                          {"moving_channels", nlohmann::json::array()},
++                                          {"pending_insert_channels", nlohmann::json::array()},
++                                          {"params", nlohmann::json::object()}}}});
++        AmsState::instance().set_backend(std::move(ifs));
++        AmsState::instance().sync_from_backend();
++        build_panel(false);
++        settle();
++    }
++
++    /// What a tap at the middle of lane @p i's material label reaches.
++    lv_obj_t* tap_on_label(int i) {
++        lv_obj_t* label = ui_ams_slot_get_material_label(slot(i));
++        REQUIRE(label != nullptr);
++        REQUIRE_FALSE(lv_obj_is_hidden(label));
++        lv_area_t a;
++        lv_obj_get_coords(label, &a);
++        lv_point_t p{(a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2};
++        CAPTURE(i, p.x, p.y);
++        return lv_indev_search_obj(panel_obj_, &p);
++    }
++
++    bool inside(lv_obj_t* o, lv_obj_t* ancestor) const {
++        for (; o; o = lv_obj_get_parent(o))
++            if (o == ancestor)
++                return true;
++        return false;
++    }
++};
++
++} // namespace
++
++TEST_CASE_METHOD(LabelTapRig, "Kiln: a tap on a lane's material label opens that lane",
++                 "[ams][kiln][kiln_ams_label_taps]") {
++    host_800x480();
++    build_loose();
++    lv_obj_t* layer = lv_obj_find_by_name(panel_obj_, "labels_layer");
++    REQUIRE(layer != nullptr);
++    for (int i = 0; i < 4; ++i) {
++        CAPTURE(i);
++        // The label stands on the layer over the slots, as it looks
++        REQUIRE(lv_obj_get_parent(ui_ams_slot_get_material_label(slot(i))) == layer);
++        lv_obj_t* hit = tap_on_label(i);
++        CHECK(inside(hit, slot(i)));
++    }
++}
++
++TEST_CASE_METHOD(LabelTapRig,
++                 "Kiln: over the AD5X IFS drawing a tap on a lane's label opens the lane picker",
++                 "[ams][kiln][kiln_ams_label_taps]") {
++    host_800x480();
++    build_ifs();
++    lv_obj_t* drawing = lv_obj_find_by_name(container_, "unit_view_art");
++    REQUIRE(drawing != nullptr);
++    // The lanes' outlets stand too close together here: the drawing takes the taps
++    REQUIRE(lv_obj_is_clickable(drawing));
++    for (int i = 0; i < 4; ++i) {
++        lv_obj_t* label = ui_ams_slot_get_material_label(slot(i));
++        if (!label || lv_obj_is_hidden(label))
++            continue;
++        CAPTURE(i);
++        CHECK(tap_on_label(i) == drawing);
++    }
++}

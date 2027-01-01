@@ -72,6 +72,32 @@ calibrated per printer (OpenCreator's nominal ones are 1-2 mm off on this unit:
 [../borrowed.md](../borrowed.md), "Facts"). The same file holds `x/y/z_station_pos` (28.067,
 213.872, -1.808 on this unit) and the tools' `t0`-`t3_offset_x/y/z`.
 
+**The dock wall** (photos of the unit, empty docks and T3 docked, 2026-12-19). The four docks
+are identical and evenly spaced: per dock two angled locating pins with a magnet between them, a
+round opening below, and at the bottom a hook and a black flag (the dock switch's). A tool's back
+has two holes and a magnet to match: it slides onto the pins (about 20 mm, where the dock switch
+opens) and the magnet holds it, its coupling face (three rollers and a center socket) toward -X,
+where the carriage meets it head-on; its nozzle hangs below. A latch lever sticks out on the
+tool's +Y side only. Past each end dock the wall steps forward
+toward -X, about flush with a docked tool's coupling face and close to its side (seen at T3;
+the wall is symmetric, so the same at T0). What this gives Kiln, in the carriage's X/Y:
+
+- A docked tool, its latch handle included, meets a held tool about 44 mm behind its dock's Y
+  (+Y): measured at T3, whose handle is 1 mm or less from the held T1's cover at X 274, Y 250
+  (cold, 2026-12-22; an earlier look on 12-19 had put it at a few mm). The handle rests out;
+  pushed in, it first opens the drive gears, then cuts the filament. Toward the front
+  (-Y) a tool reaches less, with no handle on that side: Kiln takes 44 mm there too (T0: to about
+  Y 12) as an upper bound. With docks 50 mm apart, past X 256 the carriage is clear of the docked
+  tools only at a dock's own Y.
+- Deeper than the point where the dock switch opens (about X 277), the carriage is among the
+  pins and the wall: only in line with a dock. Stock's purge spot (X 273-275, Y 246-255) shows
+  the corner in front of the back step clear up to there. Its lower Y values don't fit the
+  measured gap to T3: don't copy them.
+- `[creator5_dock_zone]` covers X 256 and beyond from Y -10 (past Y's minimum, -5) to Y 255,
+  and X 276 and beyond from Y 240 to 270: behind the purge spot the back step reaches a held
+  tool past about X 276. kiln-sim models the same bodies and reports a move into them as a
+  collision.
+
 **How stock calibrates the docks.** Sources: its Klipper log of the factory calibration on our
 unit (`/usr/data/logs/printer.log.2` on the eMMC's `userdata` partition, read read-only), its
 `hd_home.py`, and its app (`firmwareExe`, which keeps its symbols): the order of the G-code each
@@ -115,9 +141,12 @@ pin saw it (`x/y/z_station_pos`, [tool-alignment.md](tool-alignment.md)) is save
 menu item alone (`ControlPage::doExtruderPos`, called only by `setting_clicked_cb`). The
 first-run calibration (`MainCalibration::doMainCalibrationMgr`) runs the bed level, the bowl
 (`testOffset`) and two vibration steps, and no dock step: the factory's values in
-`extruder.json` are used as shipped. Kiln does the same: the setup wizard has no dock step and
-`ad5x-unit-cfg` imports the factory values. A routine to re-calibrate the docks (the steps above,
-with Klipper's probing moves to the home switches) comes later.
+`extruder.json` are used as shipped. Kiln starts from the factory values too (`ad5x-unit-cfg` imports
+them), but has a guided run that checks them (Calibration, Tool docks): the probe pin measures the
+alignment bowl, all four docks are shifted by what the carriage has moved, the owner sees the
+carriage line up with each dock, and each tool is picked up and put back once. Tool changes switch
+on after it ([klipper.md](klipper.md), "Tool change"). It doesn't measure each dock by itself, as
+the steps above do.
 
 The app has two other routines for the same purpose, not in the log:
 `cmdXYCalibrationManual` (the same, but homing Y toward 260, the rear) and
@@ -150,7 +179,7 @@ Classification as in the AD5X page:
 |---|---|---|
 | `mclib` | Configures the main MCU's motor control per motor: motor constants, bus voltage, run and hold current, interpolation, stall threshold, resonance damping. Sends its own MCU commands. | **rebuild**, together with the GD32 firmware: our own motor control, configured by our own module |
 | `stepper_resonance_tester` | Measures each motor's resonance and sets `mclib`'s damping (a factory calibration). | **rebuild** with the motor control, or drop if our control doesn't need damping |
-| `ff_eddy` | An LC sensor read as a trigger, with a threshold and a tare (`REMOVE_PEEL`): on the toolhead board the probe pin (virtual `PG0`, stock's `[probe]`), on the level board the tool alignment bowl (virtual `PD0`, `e_stop`) ([hardware.md](hardware.md) section 10). | **rebuild** on mainline's `probe_eddy_current` if the sensor is one mainline supports (to be checked), else a new module |
+| `ff_eddy` | An LC sensor read as a trigger, with a threshold and a tare (`REMOVE_PEEL`): on the toolhead board the probe pin (virtual `PG0`, stock's `[probe]`), on the level board the tool alignment bowl (virtual `PD0`, `e_stop`) ([hardware.md](hardware.md) section 10). | **rebuild**, done: Kiln's frequency counter in the boards' firmware, `creator5_pin_probe` for the pin and `creator5_tool_align` for the bowl |
 | `hd_home` | Homes X and Y against a switch with an offset and a slow speed. | **re-implement** with mainline homing (endstop, `homing_speed`, `position_endstop`) |
 | `e_stop` | Moves to a switch on the level board along X, Y and Z and checks the position against a tolerance. | **rebuild** (a position check), or drop |
 | `tmc_home`, `tmc_home_cy` | Homing for a board with TMC drivers. The printer's config doesn't use them. | **drop** unless a TMC variant of the board turns up |
@@ -166,14 +195,14 @@ sensors, `lis2dw`, `input_shaper`, `bed_mesh`, `safe_z_home`, `exclude_object`.
 
 | Board | Chip | Stock firmware | On mainline |
 |---|---|---|---|
-| `mcu` | GD32H7 | Klipper with Flashforge's motor library compiled in, 69 commands | Mainline has no GD32H7 target and no motor control of this kind; OpenCreator's Kalico has both (GPL-3.0) |
-| `eboard` | N32G455 | Klipper, 109 commands, built 2026-06-26 | Mainline's STM32F103 target (as on the AD5X's N32G455); the eddy probe and the 460800 baud link to check |
+| `mcu` | GD32H7 | Klipper with Flashforge's motor library compiled in, 69 commands | Mainline has no GD32H7 target and no motor control of this kind; Kiln adds its own (MCU patches 0010 on, [stepglue.md](stepglue.md)). OpenCreator's Kalico has both too (GPL-3.0) |
+| `eboard` | N32G455 | Klipper, 109 commands, built 2026-06-26 | Mainline's STM32F103 target (as on the AD5X's N32G455), at 460800 baud; Kiln's frequency counter reads the probe pin (MCU patch 0018) |
 | `eheaterboard` | N32G455 | Klipper, 110 commands, built 2026-06-02 | Mainline's STM32F103 target (as on the AD5X's N32G455) |
-| `levelboard` | N32G430 | Klipper, 80 commands, built 2026-06-09, 128 MHz clock | No mainline target for the N32G430 (OpenCreator's Kalico has one); the eddy probe to check |
+| `levelboard` | N32G430 | Klipper, 80 commands, built 2026-06-09, 128 MHz clock | No mainline target for the N32G430; Kiln adds one, with a counter for the bowl's sensor (MCU patches 0008, 0009). OpenCreator's Kalico has one too |
 
 Stock flashes the boards from the X2600 over their serial links. The update logs show the GD32
 reset into its ROM bootloader ("Reboot board to isp", then erase and write from 0x08000000)
 and a serial bootloader answering on the three small boards. OpenCreator describes it as
-Flashforge's boot stage, which the boards sit in after every reset until released. Kiln's firmware for the heater and toolhead boards, and how
-it is to be flashed (the AD5X's way, [../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md)), is in
-[board-firmware.md](board-firmware.md).
+Flashforge's boot stage, which the boards sit in after every reset until released. Kiln's firmware for the three small boards, and how
+Kiln OS updates all four boards at its start (the AD5X's way,
+[../ad5x/mcu-flashing.md](../ad5x/mcu-flashing.md)), is in [board-firmware.md](board-firmware.md).

@@ -456,7 +456,8 @@ goes through its uninstall image, then the Factory image, then SoC UART/FEL
   ([g992 #8](https://github.com/g992/flashforge-ad5m-5mpro-research/issues/8),
   [Discourse 13893](https://klipper.discourse.group/t/nations-mcu-support-flashing/13893)).
   SWD is the risky path, not serial.
-- No public pad map for the AD5X mainboard or eboard SWD.
+- No public pad map for the AD5X eboard SWD. The mainboard's SWD is the J22 header
+  ([pinout.md](pinout.md), section 5).
 
 ## 4. Getting back to stock
 
@@ -492,7 +493,8 @@ zMod (open question).
 
 **Worst case: SWD.** Needed only if the eboard bootloader is damaged, the chip's option bytes get
 set, or the BOOT0/NRST lines don't work. N32G455 SWD is on PA13 (SWDIO) / PA14 (SWCLK), as on the
-STM32F103. Pads or headers on the AD5X mainboard and eboard: not known (section 3). Before
+STM32F103. On the mainboard that is the J22 header ([pinout.md](pinout.md), section 5); pads on
+the eboard: not known. Before
 anything risky, a full SWD dump of the eboard (bootloader included) would be the real backup. No
 serial tool can read flash back (`NationsCommand` has no read, `IAPCommand` writes only).
 
@@ -544,9 +546,10 @@ Risks:
 
 ## Mainline gaps (fix before relying on it)
 
-Both fixed in our build: `tools/build_mcu.sh` applies `klipper/mcu-patches/` (the two xblax
-commits, unchanged, GPLv3) on top of mainline `9cb99754c`, giving `v0.13.0-802-gf5d198392`
-(reproducible: fixed commit dates). They only change builds for an N32G455 with the app at
+Both fixed in our build: `tools/build_mcu.sh` applies `klipper/mcu-patches/` on top of mainline
+`9cb99754c` (reproducible: fixed commit dates). Patches 0001 and 0002 are the two xblax
+commits, unchanged, GPLv3 (alone they gave `v0.13.0-802-gf5d198392`; with the later patches the
+boards are on the version in `klipper/mcu-dicts/FLASHED`). The two only change builds for an N32G455 with the app at
 0x10000, i.e. the eboard; the mainboard image is the same code. Checked in the eboard image:
 the reset path writes 0x1234 to the backup registers (`movw r1, #0x1234`, BKP base
 0x40006C00 referenced); the unpatched image has neither.
@@ -698,8 +701,8 @@ Evidence:
   chamber fan on the *mainboard*). Stock's Flashforge firmware must drive eboard PB7 itself. We
   inferred this and did not check it in the disassembly; the zMod and xblax configs settle the fix.
 
-**Fix:** add this to `klipper/ad5x/ad5x.cfg`, next to `[extruder]`. It is the zMod block, and the
-leading underscore hides the pin from the UIs:
+**Fix** (in `klipper/ad5x/ad5x.cfg`, next to `[extruder]`; nothing to add). It is the zMod block, and
+the leading underscore hides the pin from the UIs:
 
 ```
 # Eboard hotend power enable (zMod klipper13 / xblax AD5M mod). PA8 is only the

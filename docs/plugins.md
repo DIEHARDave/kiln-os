@@ -38,10 +38,10 @@ Some plugin files are shown read-only in Fluidd, with a lock. Fluidd
 then doesn't offer to save them.
 
 - Plugins that Moonraker's update manager keeps up to date (a
-  `type: git_repo` section in their `moonraker.conf`). All the catalog
-  plugins are like this: `notify`, `timelapse`, `spoolman` and
-  `happy-hare`. This is by design: Moonraker doesn't let anyone change a
-  repository it updates. It applies while the plugin is enabled.
+  `type: git_repo` section in their `moonraker.conf`). This is by design: Moonraker doesn't let anyone change a
+  repository it updates. It applies while the plugin is enabled. A plugin
+  installed from the catalog isn't locked this way: it is pinned, and
+  Kiln leaves that section out ("Community plugins", "Pinned").
 - Files that Moonraker can't write (Moonraker patch 0010). Moonraker runs
   as user `klipper`. A plugin folder copied in as root over SSH belongs to
   root, so Moonraker can't save its files. This fixes it:
@@ -135,7 +135,7 @@ anything on the printer. The details, for plugin authors too, are in
 
 On a printer other than the AD5X, root scripts run where its image has the
 root agent's device mode (`docs/devices.md`, "Root agent"; today the
-Neptune 4 Max, `docs/neptune4max/updates.md`). Without it, `ROOT=1` is
+Neptune 4 Max, the Creator 5, the Adventurer 5M and the Snapmaker U1). Without it, `ROOT=1` is
 refused at once ("no root update agent here").
 
 ## How they are loaded
@@ -309,7 +309,7 @@ touched; delete it and reboot to get the default again.
 | Plugin | Default | What |
 |---|---|---|
 | `zmod-compat` | on | zMod's macro names for slicer G-code and the console: `START_PRINT`, `END_PRINT`, `_GOTO_TRASH`, `_SBROS_TRASH`, sensors, timelapse, Spoolman, ... (`docs/zmod-compat.md`) |
-| `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and `PRINT_START` skips its purge at the box |
+| `nopoop` | on | zMod's purge modes: in a print, `use_trash_on_print` 0 (prime tower) or 2 (slicer flush) makes tool changes prime only, without purge rounds (0 from layer 2: on the prime tower, as zMod), and in mode 0 `PRINT_START`'s first-colour change only primes at the box (mode 2: full purge, no tower) |
 | `bambufy-compat` | off (on when migrating from a zMod with Bambufy) | Bambufy profiles: `_NOPOOP`, `_M106`; needs `zmod-compat` |
 | `recommend` | off (also after zMod; probe speed moves the Z offset) | zMod's recommended probing, mesh and corner values |
 | `nozzle-guard` | off | Pauses the print when the nozzle hits the print or the bed: the bed weighing board is read during the print and a push over the limit (300 g by default) pauses it, with the reason on the screen. Settings > Safety & Alerts on the touch screen, or `NOZZLE_GUARD` (`docs/nozzle-guard.md`) |
@@ -342,11 +342,11 @@ from Kiln OS:
 
 | Plugin | Repository | What |
 |---|---|---|
-| `spoolman` | [kiln-spoolman](https://github.com/djvalic/kiln-spoolman) | A Spoolman spool per IFS slot: the loaded slot's spool is the active one, and the slot takes the spool's material, colour and temperature (plugin API 1.3, `ifs:loaded`, Moonraker component `spoolman_slots`) |
-| `notify` | [kiln-notify](https://github.com/djvalic/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
-| `timelapse` | [kiln-timelapse](https://github.com/djvalic/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
-| `macro-pack` | [kiln-macro-pack](https://github.com/djvalic/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
-| `webslicer` | [kiln-webslicer](https://github.com/djvalic/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
+| `spoolman` | [kiln-spoolman](https://github.com/kilnos-labs/kiln-spoolman) | A Spoolman spool per IFS slot: the loaded slot's spool is the active one, and the slot takes the spool's material, colour and temperature (plugin API 1.3, `ifs:loaded`, Moonraker component `spoolman_slots`) |
+| `notify` | [kiln-notify](https://github.com/kilnos-labs/kiln-notify) | Notifications with a camera photo through Apprise (Telegram, Discord, ntfy, e-mail, ...): print events, progress, auto-refill, interrupted prints; set up with `NOTIFY_SETUP` (plugin API 1.3) |
+| `timelapse` | [kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse) | moonraker-timelapse with an ffmpeg built from source for the printer; Fluidd's Timelapse tab (plugin API 1.3) |
+| `macro-pack` | [kiln-macro-pack](https://github.com/kilnos-labs/kiln-macro-pack) | Everyday printer macros (`KILN_LIGHT`, `KILN_PREHEAT`, `KILN_PARK`, `KILN_PURGE`, IFS slots, calibration, camera snapshots...) grouped in Fluidd's and Mainsail's macro panels; refused while printing where they move or heat (plugin API 1.12) |
+| `webslicer` | [kiln-webslicer](https://github.com/kilnos-labs/kiln-webslicer) | **Kiln Fire**: slice and print from a phone or any browser with no slicer installed. Slicing runs in the browser (Kiri:Moto); the page shows the IFS slots, follows the nozzle size, sends with `IFS_MAP_TOOL` and Kiln's `PRINT_START`/`PRINT_END`; Tune page saved in Moonraker's database; Kiln Fire Full with every Kiri:Moto setting and multicolour; "Kiln Fire" in Mainsail's menu and the `WEBSLICER` macro's links (Moonraker component `webslicer`). Its root script adds an nginx server on port 8484 (plugin API 1.6) |
 
 Community plugins in the catalog (next section) are listed there too.
 
@@ -357,8 +357,7 @@ them (`tools/test_plugin_repos.sh`): their own tests, and Moonraker
 starting with all of them enabled. A plugin's own test that is wrong at
 one pinned release, while the plugin itself works, can be skipped at that
 exact commit only, with its reason (`tools/plugin_test_skips.py`); the
-skip ends when the pin moves. Today: LaneTag v0.14.0's
-`tests/test_flsun_platform.py` (fixed upstream after the tag).
+skip ends when the pin moves. No listed pin has one today.
 
 ### Plugin list updates
 
@@ -376,7 +375,7 @@ folder in Klipper's own loop, which could hold up the print's moves. A
 refresh in Fluidd or Mainsail during a print shows that message as the
 check's error.
 
-- **What is fetched.** `https://raw.githubusercontent.com/djvalic/kiln-catalog/main/<os_line>.json`
+- **What is fetched.** `https://raw.githubusercontent.com/kilnos-labs/kiln-catalog/main/<os_line>.json`
   and its signature (`.json.sig`). `os_line` is the Kiln OS line the image's
   catalog names (`"1.2"` on v1.2.x, `"1.3"` from v1.3.0-rc3): a 1.2
   printer only ever takes a 1.2 list, the one tested with 1.2 builds. The
@@ -471,11 +470,11 @@ with their author's name; in `printer.ad5x_plugins` they have
 | Plugin | Author | Repository | What |
 |---|---|---|---|
 | `happy-hare` | moggieuk (Happy Hare), Hunter Laux (AD5X IFS) | [kiln-happy-hare](https://github.com/KilnOS-Plugins/kiln-happy-hare) | Happy Hare v4 drives the IFS instead of Kiln's `[ifs]`: tool changes parked at the toolhead, the IFS feeder synced with the extruder, FlowGuard clog detection from the IFS stall sensors; needs the IFS on Klipper firmware (plugin API 1.5, `owns_ifs`); follows its release tags. Keep Kiln's `[save_variables]` file (`variables.cfg`): Happy Hare saves its calibration there too. Its messages name `mmu_vars.cfg`, but pointing `[save_variables]` at that file takes Kiln's saved Z offset, bed centre and Z mode with it (Klipper start warns about it since v1.2.1) |
-| `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.7); follows its release tags |
-| `lanetag_klipper` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (PN532 or ACR122U); no root part on Kiln OS since v0.12.2 (it runs as user `klipper`; v0.11 to v0.12.1 had a USB watcher, and `NFC_STATUS` says how to remove root's old copy); conflicts with `nfc` (plugin API 1.6); follows its release tags |
+| `afc` | DIEHARDave | [afc-kiln](https://github.com/DIEHARDave/afc-kiln) | AFC-Klipper-Add-On with the AD5X IFS as an AFC unit, Kiln doing the loads, unloads and swaps; needs the AD5X IFS or an AFC unit through AFC_FF (plugin API 1.22); follows its release tags |
+| `lanetag_klipper` | DIEHARDave | [lanetag-klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly FF_NFC, lanetag-nfc) | LaneTag for Klipper, NFC/RFID filament tags: scan a spool, pick the IFS slot, and its material, colour and Spoolman spool are set; needs a USB NFC reader (ACR1552U, ACR122U or another PC/SC reader, or a PN532; RC522 and PN5180 through a USB bridge); no root part on Kiln OS since v0.12.2 (it runs as user `klipper`; v0.11 to v0.12.1 had a USB watcher, and `NFC_STATUS` says how to remove root's old copy); conflicts with `nfc` (plugin API 1.22); follows its release tags |
 | `ff_nfc` | DIEHARDave | the same repository | LaneTag for Klipper's old name, kept so installs named `ff_nfc` get the current release (v0.12.1 or later), which moves its own folder to `lanetag_klipper` at the next Klipper start (plugins.cfg and `[ff_nfc]` in local.cfg with it). From v0.12.2 there is no root part to move: if the old one was on (`ROOT=1`), `DISABLE_PLUGIN NAME=ff_nfc` removes root's copy and its boot script. The entry goes once those installs have moved |
 | `diehard-pushraker` | DIEHARDave (pushraker by noon92) | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker) | pushraker notifications (ntfy, Pushover, Telegram, Discord, e-mail ... with snapshots), Discord status cards and update notices; root part: its settings page in nginx (port 82); conflicts with `notify` and `pushraker` (plugin API 1.6); follows its release tags |
-| `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.3); follows its release tags |
+| `obico` | Hunter Laux (moonraker-obico by the Obico team) | [Kiln-Obico](https://github.com/KilnOS-Plugins/Kiln-Obico) | Obico remote monitoring and AI print failure detection: moonraker-obico runs under Moonraker (no root), linked with `OBICO_LINK CODE=...` from the Obico app or a self-hosted Obico server; webcam snapshots, no live video (plugin API 1.22); follows its release tags |
 | `aux-fan` | djvalic (Kiln OS); wiring and config by VoronKor (zMod, [discussion #197](https://github.com/ghzserg/zmod/discussions/197#discussioncomment-15126286)), idea from twitchingLeg | [ad5x-aux-fan](https://github.com/djvalic/ad5x-aux-fan) | An aux part cooling fan, the AD5M Pro's side fan, on the mainboard's 4-pin PLA_FAN header (`PB7`, no board modification): `[fan_generic chamber_fan]` with 1 kHz hardware PWM and off under 30% (the fan won't start lower), slicer `M106 P2`/`P101` (Kiln's `M106` routes them to it), `AUX_FAN SPEED=0-100`, the touch screen's aux fan (patch 0115); mount by Joel Whitington ([Printables 1495326](https://www.printables.com/model/1495326)) (plugin API 1.15); follows its default branch |
 
 **Made and supported by their authors.** Kiln OS doesn't write these
@@ -642,8 +641,8 @@ tested with are in its catalog (`/usr/share/ad5x/plugin-catalog.json`):
 ```
 INSTALL_PLUGIN NAME=notify ENABLE=1   (clone it into /data/ad5x/plugins, switch it on)
 INSTALL_PLUGIN NAME=x ENABLE=1 ROOT=1 (the same for a plugin with root scripts)
-UPDATE_PLUGIN NAME=notify             (git pull, or the catalog's commit for a
-                                      community plugin; restarts what it needs if on)
+UPDATE_PLUGIN NAME=notify             (the catalog's commit, or git pull for a plugin
+                                      cloned by hand; restarts what it needs if on)
 REMOVE_PLUGIN NAME=notify             (switch it off and delete it)
 ```
 

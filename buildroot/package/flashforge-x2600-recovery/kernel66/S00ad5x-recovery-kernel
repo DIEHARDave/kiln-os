@@ -28,6 +28,9 @@
 # recovery OS can't do its job there, so it points the boot flag at slot
 # B and restarts, when slot B holds a system (a squashfs root and a whole
 # uImage): the main OS's try-once brings it back here if that fails too.
+# Not while Return to Flashforge firmware is unfinished
+# (/data/ad5x/return-stock/state): slot B may hold half of Flashforge's
+# system, which has no try-once. The next start tries 6.6 again.
 # Otherwise it goes on, on the serial console only.
 # Bench only (tools/bench/README.md, "Creator 5: U-Boot proper from RAM"):
 # with /data/ad5x/bench/uboot-chainload-once, this start (on the stock
@@ -70,6 +73,14 @@ log() {
 	ad5x-bootlog "  $*" 2>/dev/null
 }
 
+# a return to Flashforge firmware was started and hasn't moved the flag yet
+return_unfinished() {
+	mount_data || return 1
+	grep -qx state=started $M/ad5x/return-stock/state 2>/dev/null; ru=$?
+	umount $M
+	return $ru
+}
+
 # stay_stock WHY: no 6.6 this start: on, on the stock kernel, where the
 # recovery OS runs there; else to slot B when it holds a system, else on
 # (stock kernel, serial console)
@@ -79,7 +90,9 @@ stay_stock() {
 		log "staying on the stock kernel"
 		exit 0
 	fi
-	if [ "$(head -c 4 "$(rootfs_of B)" 2>/dev/null)" = hsqs ] &&
+	if return_unfinished; then
+		log "Return to Flashforge firmware isn't finished: slot B is not started; switch the printer off and on to try 6.6 again"
+	elif [ "$(head -c 4 "$(rootfs_of B)" 2>/dev/null)" = hsqs ] &&
 	   uimage_ok "$(kernel_of B)"; then
 		set_flag B
 		if [ "$(read_flag)" = "$(flag_for B)" ]; then

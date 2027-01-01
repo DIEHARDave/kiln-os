@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: djvalic <djvalic@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:00:00 +0000
+Subject: [PATCH] mcu: do not wait for an endstop after a shutdown
+
+A shutdown (M112, a board fault) ends the wait of a homing or probing
+move through MCU_trsync's klippy:shutdown handler. One that comes in the
+moment before TriggerDispatch.start() finds no completion there yet, and
+the boards are in shutdown, so no trsync_state comes either: wait_end()
+waited for good. It holds the G-code lock, so FIRMWARE_RESTART and
+RESTART sent as G-code waited as well, and only a restart of the Klipper
+service helped. Found with simulated boards: an emergency stop just
+before a probe's first touch.
+
+Don't wait once the printer is in shutdown. stop() then reports the
+error, as for a shutdown during the move. Without a shutdown nothing
+changes.
+---
+ klippy/mcu.py | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/klippy/mcu.py b/klippy/mcu.py
+--- a/klippy/mcu.py
++++ b/klippy/mcu.py
+@@ -332,6 +332,11 @@ class TriggerDispatch:
+         etrsync.set_home_end_time(end_time)
+         if self._mcu.is_fileoutput():
+             self._trigger_completion.complete(True)
++        elif self._mcu.get_printer().is_shutdown():
++            # Kiln OS: a shutdown before start() found no completion to end,
++            # and a board in shutdown never reports: this waited for good,
++            # with the G-code lock held (FIRMWARE_RESTART waited too)
++            self._trigger_completion.complete(False)
+         self._trigger_completion.wait()
+     def stop(self):
+         ffi_main, ffi_lib = chelper.get_ffi()

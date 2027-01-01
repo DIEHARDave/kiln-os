@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ad5x-open contributors <ad5x@localhost>
+Date: Wed, 30 Dec 2026 00:00:00 +0000
+Subject: [PATCH] stm32: the Flashforge Adventurer 5M's bed weighing board
+
+The board is on the main board's UART5. Two commands, tare (H1) and read
+(H7), and one response, the same as in minicx's driver in xblax/klipper, so
+that a host module works with either. A request without an answer ends after
+0.5 s by itself, and an answer that comes later is not taken for the next
+one's. Its commands that change the weighing board's saved calibration are
+left out.
+---
+ src/stm32/Kconfig                |   9 ++
+ src/stm32/Makefile               |   1 +
+ src/stm32/flashforge_load_cell.c | 221 +++++++++++++++++++++++++++++++
+ 3 files changed, 231 insertions(+)
+ create mode 100644 src/stm32/flashforge_load_cell.c
+
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index 7b306c052..bf646265b 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -578,4 +578,13 @@ config STM32_CANBUS_PH13_PH14
+     bool
+     default y if STM32_MMENU_CANBUS_PH13_PH14 || STM32_CMENU_CANBUS_PH13_PH14
+ 
++# Optional parts of one printer's board
++config FLASHFORGE_LOADCELL
++    bool "Weighing board of the Flashforge Adventurer 5M (on UART5)" if LOW_LEVEL_OPTIONS
++    depends on MACH_N32G455
++    default n
++    help
++        The bed's weighing board on UART5 (PC12, PD2). Only for the
++        main board of a Flashforge Adventurer 5M.
++
+ endif
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 3c158d518..206d9ec19 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -89,6 +89,7 @@ src-$(CONFIG_USBCANBUS) += $(usb-src-y) $(canbus-src-y)
+ src-$(CONFIG_USBCANBUS) += stm32/chipid.c generic/usb_canbus.c
+ src-$(CONFIG_WANT_HARD_PWM) += stm32/hard_pwm.c
+ src-$(CONFIG_HAVE_GPIO_SDIO) += stm32/sdio.c
++src-$(CONFIG_FLASHFORGE_LOADCELL) += stm32/flashforge_load_cell.c
+ 
+ # Binary output file rules
+ target-y += $(OUT)klipper.bin
+diff --git a/src/stm32/flashforge_load_cell.c b/src/stm32/flashforge_load_cell.c
+new file mode 100644
+index 000000000..d3c9372b0
+--- /dev/null
++++ b/src/stm32/flashforge_load_cell.c
+@@ -0,0 +1,221 @@
++// Link to the bed's weighing board in the Flashforge Adventurer 5M
++//
++// The weighing board is on UART5 (PC12, PD2) at 9600 baud and talks text:
++// "H1" tares, "H7" asks for the weight. Each is ten bytes, filled up with
++// zeros; the answer is one line, like "command H7 ok. 8596371 60 g".
++//
++// The commands, their response and the board's protocol are those of
++// minicx's flashforge_load_cell.c (github.com/xblax/klipper), so a host
++// module for one works with the other.
++//
++// Copyright (C) 2025  minicx <https://github.com/xblax/klipper>
++// Copyright (C) 2026  ad5x-open contributors
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include <string.h> // strstr
++#include "board/armcm_boot.h" // armcm_enable_irq
++#include "board/irq.h" // irq_save
++#include "board/misc.h" // timer_read_time
++#include "command.h" // DECL_COMMAND
++#include "internal.h" // enable_pclock
++#include "sched.h" // DECL_TASK
++
++DECL_CONSTANT_STR("RESERVE_PINS_load_cell", "PC12,PD2");
++
++#define GPIO_Rx GPIO('D', 2)
++#define GPIO_Tx GPIO('C', 12)
++#define LC_BAUD 9600
++#define LC_TIMEOUT timer_from_us(500000)
++#define REQUEST_LEN 10
++#define LINE_MAX 48
++#define CR1_FLAGS (USART_CR1_UE | USART_CR1_RE | USART_CR1_TE   \
++                   | USART_CR1_RXNEIE)
++
++enum { LC_TARE, LC_WEIGHT, LC_COUNT, LC_IDLE = LC_COUNT };
++static const char lc_names[LC_COUNT][3] = { "H1", "H7" };
++
++static struct task_wake lc_wake;
++static struct {
++    struct timer timeout;
++    char request[REQUEST_LEN], line[LINE_MAX];
++    uint8_t wanted[LC_COUNT], active;
++    volatile uint8_t tx_pos, rx_len, rx_done, timed_out;
++} lc = { .active = LC_IDLE };
++
++void
++UART5_IRQHandler(void)
++{
++    uint32_t sr = UART5->SR;
++    if (sr & (USART_SR_RXNE | USART_SR_ORE)) {
++        // Reading SR, then DR also clears the error flags
++        char c = UART5->DR;
++        if (!lc.rx_done) {
++            if (c == '\n') {
++                lc.rx_done = 1;
++                sched_wake_task(&lc_wake);
++            } else if (c >= ' ' && lc.rx_len < LINE_MAX - 1) {
++                lc.line[lc.rx_len++] = c;
++            }
++        }
++    }
++    if (sr & USART_SR_TXE && UART5->CR1 & USART_CR1_TXEIE) {
++        if (lc.tx_pos < REQUEST_LEN)
++            UART5->DR = lc.request[lc.tx_pos++];
++        else
++            UART5->CR1 = CR1_FLAGS;
++    }
++}
++
++static uint_fast8_t
++lc_timeout_event(struct timer *t)
++{
++    lc.timed_out = 1;
++    sched_wake_task(&lc_wake);
++    return SF_DONE;
++}
++
++// Drop what was received so far
++static void
++lc_rx_reset(void)
++{
++    irqstatus_t flag = irq_save();
++    lc.rx_len = lc.rx_done = 0;
++    irq_restore(flag);
++}
++
++static void
++lc_reply(const char *status, int32_t value, const char *raw)
++{
++    sendf("flashforge_loadcell_response status=%s command=%s value=%i"
++          " raw_response=%s", status, lc_names[lc.active], value, raw);
++}
++
++// The number after the fourth space: "command H7 ok. 8596371 60 g"
++static int
++lc_parse_weight(const char *p, int32_t *weight)
++{
++    uint_fast8_t i;
++    for (i = 0; i < 4; i++) {
++        p = strchr(p, ' ');
++        if (!p)
++            return -1;
++        while (*p == ' ')
++            p++;
++    }
++    uint_fast8_t neg = *p == '-';
++    if (*p == '-' || *p == '+')
++        p++;
++    if (*p < '0' || *p > '9')
++        return -1;
++    int32_t v = 0;
++    while (*p >= '0' && *p <= '9' && v < 100000000)
++        v = v * 10 + *p++ - '0';
++    *weight = neg ? -v : v;
++    return 0;
++}
++
++// Handle a complete line; returns 0 if it answers the active request
++static int
++lc_handle_line(void)
++{
++    uint_fast8_t other = lc.active == LC_TARE ? LC_WEIGHT : LC_TARE;
++    if (strstr(lc.line, lc_names[other]))
++        // Came too late: the answer to the request before
++        return -1;
++    int32_t weight = 0;
++    int ok = strstr(lc.line, "ok.") != NULL;
++    if (ok && lc.active == LC_WEIGHT)
++        ok = !lc_parse_weight(lc.line, &weight);
++    lc_reply(ok ? "ok" : "error", weight, lc.line);
++    return 0;
++}
++
++static void
++lc_start(uint_fast8_t what)
++{
++    lc.wanted[what] = 0;
++    lc.active = what;
++    memset(lc.request, 0, sizeof(lc.request));
++    lc.request[0] = lc_names[what][0];
++    lc.request[1] = lc_names[what][1];
++    lc.request[2] = ' ';
++    lc_rx_reset();
++    sched_del_timer(&lc.timeout);
++    lc.timed_out = 0;
++    lc.timeout.func = lc_timeout_event;
++    lc.timeout.waketime = timer_read_time() + LC_TIMEOUT;
++    sched_add_timer(&lc.timeout);
++    irqstatus_t flag = irq_save();
++    lc.tx_pos = 0;
++    UART5->CR1 = CR1_FLAGS | USART_CR1_TXEIE;
++    irq_restore(flag);
++}
++
++void
++flashforge_loadcell_task(void)
++{
++    if (!sched_check_wake(&lc_wake))
++        return;
++    if (lc.rx_done) {
++        lc.line[lc.rx_len] = '\0';
++        if (lc.active != LC_IDLE && !lc_handle_line()) {
++            sched_del_timer(&lc.timeout);
++            lc.active = LC_IDLE;
++        }
++        lc_rx_reset();
++    }
++    if (lc.active != LC_IDLE && lc.timed_out) {
++        lc_reply("timeout", 0, "");
++        lc.active = LC_IDLE;
++    }
++    if (lc.active == LC_IDLE) {
++        if (lc.wanted[LC_TARE])
++            lc_start(LC_TARE);
++        else if (lc.wanted[LC_WEIGHT])
++            lc_start(LC_WEIGHT);
++    }
++}
++DECL_TASK(flashforge_loadcell_task);
++
++// Tare
++void
++command_flashforge_loadcell_h1(uint32_t *args)
++{
++    lc.wanted[LC_TARE] = 1;
++    sched_wake_task(&lc_wake);
++}
++DECL_COMMAND(command_flashforge_loadcell_h1, "flashforge_loadcell_h1");
++
++// Read the weight
++void
++command_flashforge_loadcell_h7(uint32_t *args)
++{
++    lc.wanted[LC_WEIGHT] = 1;
++    sched_wake_task(&lc_wake);
++}
++DECL_COMMAND(command_flashforge_loadcell_h7, "flashforge_loadcell_h7");
++
++void
++flashforge_loadcell_init(void)
++{
++    enable_pclock((uint32_t)UART5);
++    uint32_t pclk = get_pclock_frequency((uint32_t)UART5);
++    UART5->BRR = DIV_ROUND_CLOSEST(pclk, LC_BAUD);
++    UART5->CR3 = 0;
++    UART5->CR1 = CR1_FLAGS;
++    armcm_enable_irq(UART5_IRQHandler, UART5_IRQn, 1);
++    gpio_peripheral(GPIO_Rx, GPIO_FUNCTION(8), 1);
++    gpio_peripheral(GPIO_Tx, GPIO_FUNCTION(8), 0);
++}
++DECL_INIT(flashforge_loadcell_init);
++
++// All timers are gone after a shutdown
++void
++flashforge_loadcell_shutdown(void)
++{
++    lc.active = LC_IDLE;
++    lc.wanted[LC_TARE] = lc.wanted[LC_WEIGHT] = 0;
++    lc.timed_out = lc.rx_len = lc.rx_done = 0;
++}
++DECL_SHUTDOWN(flashforge_loadcell_shutdown);
+-- 
+2.53.0
+

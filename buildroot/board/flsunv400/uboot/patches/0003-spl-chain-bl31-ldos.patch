@@ -1,0 +1,103 @@
+diff --git a/arch/arm/mach-sunxi/Kconfig b/arch/arm/mach-sunxi/Kconfig
+index b7ee14c6..feb9c7c4 100644
+--- a/arch/arm/mach-sunxi/Kconfig
++++ b/arch/arm/mach-sunxi/Kconfig
+@@ -266,6 +266,7 @@ config SUNXI_RVBAR_ALTERNATIVE
+ 
+ config SUNXI_BL31_BASE
+ 	hex
++	default 0x48001000 if MACH_SUN50I_A133 && TEXT_BASE = 0x4a004000
+ 	default 0x00044000 if MACH_SUN50I || MACH_SUN50I_H5
+ 	default 0x40000000 if MACH_SUN50I_H616 || MACH_SUN50I_A133
+ 	default 0x00104000 if SUN50I_GEN_H6
+diff --git a/board/sunxi/board.c b/board/sunxi/board.c
+index 3d1afec7..84f69536 100644
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -651,6 +651,15 @@ void sunxi_board_init(void)
+ #if defined CONFIG_AXP809_POWER || defined CONFIG_AXP818_POWER
+ 	power_failed |= axp_set_sw(IS_ENABLED(CONFIG_AXP_SW_ON));
+ #endif
++#ifdef CONFIG_AXP806_SPEEDER_PAD_LDOS
++	/* Voltages first, then enable: BLDO2 is on at power-on. */
++	power_failed |= pmic_bus_write(0x21, 0x02);	/* BLDO2 0.9 V */
++	power_failed |= pmic_bus_write(0x18, 0x1a);	/* ALDO2 3.3 V */
++	power_failed |= pmic_bus_write(0x19, 0x1a);	/* ALDO3 3.3 V */
++	power_failed |= pmic_bus_write(0x22, 0x0b);	/* BLDO3 1.8 V */
++	power_failed |= pmic_bus_setbits(0x10, 0xe0);	/* ALDO1-3 on */
++	power_failed |= pmic_bus_setbits(0x11, 0x84);	/* BLDO3, DC-SW on */
++#endif
+ #endif	/* CONFIG_AXPxxx_POWER */
+ 	printf("DRAM:");
+ 	gd->ram_size = sunxi_dram_init();
+diff --git a/configs/flsun-speeder-pad-chain_defconfig b/configs/flsun-speeder-pad-chain_defconfig
+new file mode 100644
+index 00000000..1c70266b
+--- /dev/null
++++ b/configs/flsun-speeder-pad-chain_defconfig
+@@ -0,0 +1,44 @@
++CONFIG_ARM=y
++CONFIG_ARCH_SUNXI=y
++CONFIG_DEFAULT_DEVICE_TREE="allwinner/sun50i-a133-flsun-speeder-pad"
++CONFIG_SPL=y
++CONFIG_MACH_SUN50I_A133=y
++CONFIG_DRAM_CLK=792
++CONFIG_SUNXI_DRAM_A133_DDR4=y
++CONFIG_DRAM_SUNXI_DX_ODT=0x03030303
++CONFIG_DRAM_SUNXI_DX_DRI=0x0c0c0c0c
++CONFIG_DRAM_SUNXI_CA_DRI=0x1919
++CONFIG_DRAM_SUNXI_PARA0=0x12131615
++CONFIG_DRAM_SUNXI_MR11=0x0
++CONFIG_DRAM_SUNXI_MR12=0x0
++CONFIG_DRAM_SUNXI_MR13=0x0
++CONFIG_DRAM_SUNXI_MR14=0x0
++CONFIG_DRAM_SUNXI_MR22=0x0
++CONFIG_DRAM_SUNXI_TPR0=0x0
++CONFIG_DRAM_SUNXI_TPR1=0x80000000
++CONFIG_DRAM_SUNXI_TPR2=0x0
++CONFIG_DRAM_SUNXI_TPR3=0x0
++CONFIG_DRAM_SUNXI_TPR6=0x3380a080
++CONFIG_DRAM_SUNXI_TPR10=0x2f7777
++CONFIG_DRAM_SUNXI_TPR11=0x0f101511
++CONFIG_DRAM_SUNXI_TPR12=0x0f0f1512
++CONFIG_DRAM_SUNXI_TPR13=0x6001
++CONFIG_DRAM_SUNXI_TPR14=0x19191c1c
++CONFIG_MMC_SUNXI_SLOT_EXTRA=2
++CONFIG_R_I2C_ENABLE=y
++CONFIG_SPL_I2C=y
++CONFIG_SPL_SYS_I2C_LEGACY=y
++CONFIG_SYS_I2C_MVTWSI=y
++CONFIG_SYS_I2C_SLAVE=0x7f
++CONFIG_SYS_I2C_SPEED=400000
++CONFIG_AXP305_POWER=y
++CONFIG_SUPPORT_EMMC_BOOT=y
++CONFIG_USB_EHCI_HCD=y
++CONFIG_USB_OHCI_HCD=y
++CONFIG_AXP_DCDC4_VOLT=1200
++CONFIG_SYS_CLK_FREQ=816000000
++CONFIG_TEXT_BASE=0x4a004000
++CONFIG_AXP806_SPEEDER_PAD_LDOS=y
++CONFIG_AUTOBOOT_KEYED=y
++CONFIG_AUTOBOOT_PROMPT="Autoboot in %d s, type 'kiln' to stop\n"
++CONFIG_AUTOBOOT_STOP_STR="kiln"
+diff --git a/drivers/power/Kconfig b/drivers/power/Kconfig
+index 6afe590f..49c21788 100644
+--- a/drivers/power/Kconfig
++++ b/drivers/power/Kconfig
+@@ -158,6 +158,16 @@ config SY8106A_POWER
+ 
+ endchoice
+ 
++config AXP806_SPEEDER_PAD_LDOS
++	bool "Set the AXP806 LDOs for the FLSUN Speeder Pad"
++	depends on AXP305_POWER
++	help
++	  The FLSUN Speeder Pad (A133) has an AXP806. At power-on its
++	  BLDO2 voltage register holds an out-of-range value and ALDO2,
++	  ALDO3, BLDO3 and DC-SW are off. Set them to the values the
++	  vendor boot0 uses: ALDO1-3 3.3 V, BLDO2 0.9 V, BLDO3 1.8 V,
++	  DC-SW on.
++
+ config AXP_I2C_ADDRESS
+ 	hex "AXP PMIC I2C address"
+ 	depends on ARCH_SUNXI && !SUNXI_NO_PMIC

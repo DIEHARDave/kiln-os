@@ -1,0 +1,7 @@
+# FLSUN V400: the accelerometer's USB board (Klipper on an STM32F103,
+# /dev/serial/by-id/usb-Klipper_stm32f103*) plugged in or out while Kiln OS
+# runs. kiln-flsun-adxl hotplug takes its Klipper config away when it goes,
+# so Klipper doesn't wait for it at the next restart (and restarts Klipper
+# when it stopped over the board, no print paused), and writes it back when
+# it comes. It goes on detached; nothing runs during a flash of the board.
+SUBSYSTEM=="tty", ACTION=="add|remove", ENV{ID_VENDOR}=="Klipper", ENV{ID_MODEL}=="stm32f103*", RUN+="/usr/bin/kiln-flsun-adxl hotplug $env{ACTION}"

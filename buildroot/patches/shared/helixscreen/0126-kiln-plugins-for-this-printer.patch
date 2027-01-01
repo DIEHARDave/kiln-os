@@ -1559,7 +1559,7 @@ index ae00cac107..b5ff7d188e 100644
 +    CHECK_THAT(attr(hand, "info"), !ContainsSubstring("plugin rules"));
 +    const auto kiln = ad5x_catalog_plugins(status, Ad5xPluginTab::Kiln);
 +    CHECK(attr(ad5x_catalog_row_attrs(catalog_named(kiln, "relay-two"), Ad5xPluginTab::Kiln),
-+               "note") == "нужно power.relay; на этом принтере его нет");
++               "note") == "требуется: power.relay (нет на этом принтере)");
 +}
 +
 +namespace {
@@ -1726,7 +1726,7 @@ index 841c8c2f92..35ce6c5ae0 100644
    'Tested updates are available for {}. Update them in Settings > Plugins.': 'Есть проверенные обновления для: {}. Обновить: Настройки > Плагины.'
 +  # Kiln OS: Settings > Plugins, this printer's plugin groups and confirmation (plugin API 1.22)
 +  'NEEDS EXTRA HARDWARE': 'НУЖНО ДОПОЛНИТЕЛЬНОЕ ОБОРУДОВАНИЕ'
-+  'needs {}; this printer has none': 'нужно {}; на этом принтере его нет'
++  'needs {}; this printer has none': 'требуется: {} (нет на этом принтере)'
 +  'Show plugins for other printers': 'Показать плагины для других принтеров'
 +  'made for another printer': 'сделан для другого принтера'
 +  'made for the {}': 'сделан для {}'

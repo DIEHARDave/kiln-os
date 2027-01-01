@@ -14,6 +14,8 @@
 #   neptune4max/       the same for the Elegoo Neptune 4 Max's main image
 #                      (buildroot/output-neptune4max), when DIST has its
 #                      update file (tools/release.sh --neptune4max)
+#   ID/, ID-recovery/  the same for the images of a printer ID that DIST has
+#                      the files of (tools/release.sh --printer)
 # and uploads the sources to the GitHub release "sources" (a pre-release, so
 # never "latest", which stable printers read; the test channel takes only
 # vX.Y.Z tags, docs/updates.md). Each
@@ -33,6 +35,11 @@
 #                                        built web files)
 #   src-mainsail-source-<version>.tar.gz Mainsail's source (the same)
 #   src-buildroot-<version>.tar.gz       Buildroot itself
+#   src-<sha256's first 12>-<name>       a printer built elsewhere
+#                                        (release.sh --device-files): the
+#                                        archives in DIST/sources; what is
+#                                        what is in that printer's own
+#                                        kiln-os-TAG-...-licenses.tar.gz
 # Our own packages (ad5x-*, local source) are this repository at TAG.
 # SOURCES_DRY=DIR: nothing on GitHub; the archives are written to DIR
 # (SOURCES_HAVE=FILE: names already on GitHub, one per line, not written;
@@ -60,6 +67,15 @@ OUTS=(output output-recovery)
 # "File names")
 if compgen -G "$DIST/kiln-os-$TAG-*neptune4max-update.squashfs" > /dev/null; then
 	OUTS+=(output-neptune4max)
+fi
+# The printers of release.sh --printer: their images (one built elsewhere
+# has no build folder here)
+if [ -f "$DIST/devices/manifest" ]; then
+	for p in $(sed -n 's/^device=\([a-z0-9]*\) .*/\1/p' "$DIST/devices/manifest"); do
+		for o in "output-$p" "output-$p-recovery"; do
+			[ ! -d "buildroot/$o" ] || OUTS+=("$o")
+		done
+	done
 fi
 [ -n "$FROM" ] || for o in "${OUTS[@]}"; do
 	[ -d "buildroot/$o" ] || die "no buildroot/$o (build first)"
@@ -102,6 +118,12 @@ if [ -n "$FROM" ]; then
 	echo "publish_sources: $up new source archive(s) from $FROM; $DIST/kiln-os-$TAG-licenses.tar.gz as staged"
 	exit 0
 fi
+# The archives of printers built elsewhere (tools/release_device.py put them
+# there); a stage's DRY is that folder itself, so it has them already
+for f in "$DIST"/sources/src-*; do
+	[ -f "$f" ] || continue
+	have "$(basename "$f")" || upload "$f"
+done
 LIST=$work/list	# PACKAGE VERSION LICENCE -> archive, for README.txt
 : > "$LIST"
 
@@ -254,7 +276,10 @@ done
 	echo "Kiln OS $TAG: licences and source code"
 	echo
 	echo "Licence texts: main/licenses/ (main OS) and recovery/licenses/ (recovery OS)."
-	[ ${#OUTS[@]} -eq 2 ] || echo "The Elegoo Neptune 4 Max's main OS: neptune4max/licenses/."
+	case " ${OUTS[*]} " in *" output-neptune4max "*) echo "The Elegoo Neptune 4 Max's main OS: neptune4max/licenses/." ;; esac
+	for o in "${OUTS[@]}"; do
+		case $o in output|output-recovery|output-neptune4max) ;; *) echo "Another printer's image: ${o#output-}/licenses/." ;; esac
+	done
 	echo "Package list with licences and original download sites: */manifest.csv."
 	echo "sha256 of every source file: */legal-info.sha256."
 	echo

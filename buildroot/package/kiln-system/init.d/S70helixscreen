@@ -43,6 +43,13 @@ start)
 		echo "helixscreen: off (remove /data/ad5x/helixscreen.disable to start it)"
 		exit 0
 	fi
+	# "Switch the printer off and on" (ad5x-mcu, creator5-mcu, in S60) stays
+	# on the display: HelixScreen would cover it, and Klipper is off until
+	# then. Not for "failed": the owner needs the screen for that
+	if [ "$(cat /run/ad5x/mcu-state 2>/dev/null)" = power-cycle ]; then
+		echo "helixscreen: not started, the display asks to switch the printer off and on"
+		exit 0
+	fi
 	# $D/.helixscreen: settings backups ($HOME/.helixscreen; /var/lib is read-only)
 	mkdir -p $D/config $D/cache $D/.helixscreen ${LOG%/*}
 	# The seed (fresh install only) has the stock touch range but no valid
@@ -69,7 +76,14 @@ start)
 	pwm=$(sed -n 's|^PWM=pwmchip\([0-9][0-9]*\)/pwm\([0-9][0-9]*\)$|\1:\2|p' \
 		/run/ad5x-sound.conf 2>/dev/null)
 	[ -n "$pwm" ] && export HELIX_PWM_SOUND=$pwm
-	# Log detail follows Klipper's LOG_MODE (klipper/ad5x/extras/ad5x_log.py
+	# An active buzzer on a GPIO line or a sound card (the V400 has both):
+	# HelixScreen's PCM pipe backend (patch 0172, built where the image has
+	# aplay) streams its sounds to kiln-sound-pcm, which sends them where
+	# the printer's sounds go (SOUND_SETUP OUTPUT=; docs/sound.md)
+	if [ -z "$pwm" ] && grep -q -E '^(GPIO|PCM)=' /run/ad5x-sound.conf 2>/dev/null; then
+		export HELIX_PCM_PLAYER=/usr/libexec/kiln-sound-pcm
+	fi
+	# Log detail follows Klipper's LOG_MODE (klipper/common/extras/ad5x_log.py
 	# writes comms/log-mode: "short" or "extended [until]"; docs/logs.md):
 	# short = warnings and errors, extended = debug. Klipper rewrites the
 	# file when it connects; the screen then follows printer.ad5x_log

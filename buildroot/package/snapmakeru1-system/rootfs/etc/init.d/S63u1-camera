@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Snapmaker U1: the case camera's exposure and color. The image processor
+# (rkisp) only does what a program tells it for every picture: Rockchip's
+# rkaiq_3A_server, with the tuning Snapmaker made for this camera. Neither is
+# in Kiln OS. They are copied once from Snapmaker's system in the other slot
+# into /data/kiln/vendor (u1-vendor.sh, vendor-files.txt).
+# Without them the camera still runs, too dark and with wrong colors.
+# S64ad5x-camera makes the stream.
+# KILN_ROOT prefixes the paths (tests).
+umask 022
+# shellcheck disable=SC2034 # read by u1-vendor.sh's say
+TAG=u1-camera
+. "${KILN_ROOT:-}/usr/lib/kiln/u1-vendor.sh"
+SERVER=$V/usr/bin/rkaiq_3A_server
+PID=$R/run/u1-camera-3a.pid
+FILES="/usr/bin/rkaiq_3A_server /usr/lib/librkaiq.so /etc/iqfiles/gc2053_default_JX8006.json"
+
+has_camera() {
+	grep -qsx rkisp_mainpath "$R"/sys/class/video4linux/video*/name
+}
+
+start() {
+	has_camera || exit 0
+	vendor $FILES || { say "exposure and color control is off: the picture will be poor"; return 0; }
+	LD_LIBRARY_PATH=$V/usr/lib start-stop-daemon -S -b -m -p "$PID" -x "$SERVER"
+	say "exposure and color control started"
+}
+
+case "$1" in
+start) start ;;
+stop) [ ! -f "$PID" ] || start-stop-daemon -K -q -p "$PID"; rm -f "$PID" ;;
+restart) "$0" stop; sleep 1; "$0" start ;;
+esac
+exit 0

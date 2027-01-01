@@ -4,8 +4,9 @@ What HelixScreen (touch UI, github.com/prestonbrown/helixscreen) needs from
 Klipper/Moonraker to run on an AD5X with an IFS, and how we close the gap.
 Section 0 is what is implemented (option (a2) below); sections 1-4 are the
 research it is based on, describing our stack before the change. Kiln OS
-now runs HelixScreen v1.2.0-beta.1 with its patches on every printer; the
-sections below keep the state of the day they were written.
+now runs HelixScreen v1.2.0-beta.1 with its patches on every printer but the
+Neptune 4 Max, which keeps its own screen; the sections below keep the state
+of the day they were written.
 
 Sources (read 2026-10-15):
 
@@ -24,10 +25,10 @@ for `LW` `https://github.com/Hrybmo/lesswaste/blob/3d42421a6ed020baaa7563c94a56a
 ## Our patches
 
 `buildroot/patches/shared/helixscreen/` and `buildroot/patches/ad5x/helixscreen/` on
-HelixScreen v1.2.0-beta.1 (the shared folder first; `buildroot/patches/README.md`): 109
-patches for the AD5X, `0001` to `0126`, and two in `buildroot/patches/creator5/helixscreen/`
-for the Creator 5 only, `0119` and `0120` (`0122` to `0124` are not used on this line: the
-Creator 5 build branch has them; the AD5X's other missing numbers were dropped because upstream
+HelixScreen v1.2.0-beta.1 (the shared folder first; `buildroot/patches/README.md`): the
+AD5X's patches, `0001` to `0172`. Other printers have their own in
+`buildroot/patches/creator5/helixscreen/` and `buildroot/patches/snapmakeru1/helixscreen/`
+(numbers the AD5X doesn't use are theirs or unused, or were dropped because upstream
 has them, or with the move to 1.2: 0061, the Z offset arrows, whose buttons
 1.2 names for what moves (0114 makes them follow the nozzle by default
 again, issue #108), and 0073, a test fix 1.2 has). `docs/setup-wizard.md` ("HelixScreen side") lists `0001` to
@@ -124,11 +125,11 @@ of the real configs. Not run against HelixScreen itself.
 | `ifs.tool_map` | `{"0": 1, ...}`; per print, reset when `print_stats` leaves `printing` for complete/cancelled/error/standby (as `FX`) |
 | `ifs.channel_count`, `pending_insert_channels` | 4; F13 `ffs_channels_insert` decoded |
 | `ifs_materials.slots` | `{"1": {"type", "color": "#RRGGBB", "temp"}}`, also `loaded`, `temperatures`, `available`, `channel_count`. Stored in save variable `ifs_materials` (migrated from `ifs_colors`). `temp` = per-slot override, else `FX`'s handling table (PLA 220, PETG 250, ...; `temp_<type>` in `[ifs]`) |
-| save variable `ifs_loaded` | Written by every load/unload/`IFS_SET_CHANNEL` (replaces `ifs_channel`, which is still read once if `ifs_loaded` is absent) |
+| save variable `ifs_loaded` | Written by every load/unload/`IFS_SET_CHANNEL`, and set to 0 when the loaded slot's filament was pulled out by hand, or changed while the printer was off (replaces `ifs_channel`, which is still read once if `ifs_loaded` is absent) |
 | `filament_switch_sensor toolhead` | `[adc_filament_sensor toolhead]` (renamed from `head`) also registers itself under that name: same object, same status, `SET_FILAMENT_SENSOR SENSOR=toolhead` |
 | `IFS_LOAD SLOT=n [TEMP=]` | `IFS_SWAP CHANNEL=n`: cut and unload the loaded lane, load, purge (stock-recorded sequence) |
-| `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, and while `printer.ifs.tube_blocked` (a strand left in the tube) |
-| `IFS_EJECT SLOT=n` | Idle lane: `F24`, `F11 L1000 S1200` (until the IFS is ready), `F39`, no heat, no toolhead moves. Loaded lane: `IFS_UNLOAD` first. Refused when the toolhead holds filament of an unknown lane |
+| `IFS_UNLOAD [SLOT=n] [TEMP=]` | Cut, unload, pull back 70 mm, `F39`; `SLOT` defaults to `ifs_loaded`; refused if it names a lane other than the loaded one, while `printer.ifs.tube_blocked` (a strand left in the tube), and by hand while a print runs (pause first) |
+| `IFS_EJECT SLOT=n` | Idle lane: `F24`, `F11 L1000 S1200` (until the IFS is ready), `F39`, no heat, no toolhead moves. Loaded lane: `IFS_UNLOAD` first (refused by hand while a print runs). Refused when the toolhead holds filament of an unknown lane |
 | `T0`-`T3` | `IFS_SWAP CHANNEL={tool_map[n]}`; `PRINT_START TOOL=` goes through the map too |
 | `IFS_MAP_TOOL TOOL= SLOT=` / `RESET=1` | As `FX`: refused without a reading or for a lane without filament, except a tool to its own slot (T0 to 1 ... T3 to 4, the reset map; issue #104) |
 | `IFS_SET_MATERIAL SLOT= TYPE= COLOR= [TEMP=] [SPOOL_ID=] [VENDOR=] [NAME=] [FILAMENT_ID=] [BED_TEMP=]` | As `FX`: absent = keep, empty = clear, bare or `#` hex, `RGB` or `RRGGBB`. The spool's details (not `FX`'s; plugin API 1.12, issue #101) go into `lane_data` through kiln_lanes. `IFS_SET_COLOR CHANNEL= COLOR=` kept (slicer start G-code) |
@@ -618,7 +619,8 @@ integration was Klipper-side only.
 | Reinstall | `HELIX_WIZARD_OFFER_FILE` (S70: `/data/ad5x/helixscreen/offer-setup-wizard`, written by the installer over old settings; patch 0088): with no wizard running, "Run the setup wizard?" once; Run deletes it and opens the Settings session, Skip deletes it; a wizard running anyway or a SETUP_WIZARD deletes it too |
 | Seed | `helixscreen-settings.json`: `wizard_completed: false` (both levels), so a fresh install runs the wizard once; the stock touch range with `input.calibration.valid: false`, so the wizard starts with the touch calibration (issue #90); existing settings are never overwritten |
 | Touch hold | A press held 10 s anywhere opens touch calibration (patch 0089, PR #91 by jolting, issue #90). Timed in `calibrated_read_cb` on the driver's point before the affine; it fires once, then waits for 3 s with no touch; the widget under the finger gets `PRESS_LOST` (twice: at once and from LVGL at the release) and the release is no click. Patch 0090 (review): the timing in `TouchHoldGesture` (`touch_hold_gesture.h`, tests `test_kiln_touch_hold.cpp`); releases under 70 ms (two readings) are noise, not 200 ms, and a release seen then a press after the gap is a new press; the finger must stay within 8% of the screen per axis; nothing fires while a calibration capture runs (`capture_active` / `is_touch_calibration_active()`: the wizard's step 1 or the overlay), also for a press that outlasts it; in the full wizard it opens the wizard's own touch step (`force_touch_calibration_step`, `ui_wizard_navigate_to_step`), never the overlay, whose close would hide the wizard's container; in a targeted wizard session it does nothing; open modals are closed first (`ModalCloseReason::External`), as they would cover Accept; on success the overlay path refreshes Settings > Touch & Input's status and clears `/input/force_calibration`. Patch 0091 (second review): every number in `touch_hold_gesture.h`; lifts of up to 200 ms (`kCalibrationHoldGapMs`, last pressed reading to the next: one released reading at the panel's slowest 100 ms) are bridged, but lifts of 70 ms and more (`kCalibrationHoldNoiseMs`) are counted and more than 3 (`kCalibrationHoldMaxLifts`) are taps, the hold starting again; only 2 readings in a row outside the radius (`kCalibrationHoldMovedReadings`) move it; refused over the lock screen or PIN pad and under the busy overlay or abort dialog (`current_app_covers()`) and while a wizard step change is pending; the first-run tour is ended without being marked done (`FirstRunTour::abandon()`); the wizard step goes through the Next/Back guard (`ui_wizard_request_step`); a targeted session is ended with its cancel callback (`ui_wizard_cancel_session`), then the overlay opens; `touch_hold_action()` decides at the hold and again on the next tick, and dialogs close only when something opens; `force_touch_calibration_step` is reset when the touch step is left or the wizard ends. Patch 0093 (issue #90): every capture runs under the device's declared ABS range in place of a stored range (`TouchCalibrationSession::begin_capture`, `ICalibrationSink::declared_touch_range`; restored on cancel, re-applied on retry), laid out as the stored range and its affine run together (`range_layout_with_affine`, `orient_declared_like`: the swap, each axis reversed when the range XOR the affine's `a`/`e` reverses it, the off-diagonal terms' signs when they dominate; without one, `uncalibrated_declared_orientation`, Y reversed on Kiln's own kernels), so a damaged stored range can't make the three taps degenerate and the screen stays the right way up; an affine-only result is saved with the capture range; `load_touch_range()` refuses a stored range through which the declared one reaches under 1/8 of an axis (`stored_touch_range_fits_declared`, `kStoredTouchRangeMinReach`), drops its affine, and sets `/input/force_calibration`, which `commit_calibration_result` clears on every successful commit |
-| Boot loader notice | `HELIX_KILN_BL_NOTICE_FILE` (S70: `/run/ad5x-bootloader-notice`, written by `ad5x-bootloader-notice` at each complete start; patch 0094): `kind=update` (Kiln's boot loader there, slot A's recovery OS carries a newer build) shows "A boot loader update is ready" with the menu path once per carried build, `kind=install` (Flashforge's boot loader on a known board, from the 3rd complete start) "Kiln OS has its own boot loader for this printer" once per printer. A dialog with OK, only at idle: no setup wizard running, required, requested (`HELIX_WIZARD_FLAG_FILE`) or offered (0088), no print holding the printer, no other dialog; looked for every 10 s. OK or a backdrop tap is kept in `HELIX_KILN_BL_STATE_DIR` (`/data/ad5x/bootloader-notice`: `update-seen` with the key, `install-dismissed`). The path names Settings > System > Boot into recovery as each language shows it (0094 also translates 0055's six recovery strings into de, es, fr, it, ja, ko, pt, tr, zh); the recovery screen's entries stay English, as that screen shows them outside English and Russian. `docs/own-boot-loader.md` |
+| Leaving a touch calibration | Skip on the first setup's touch page and Cancel in Settings (patch 0165). The capture runs under the declared touch range (0093), so on the AD5X a finger on either button reads above it and was taken as a tap. `TouchCalibrationController::exit_button_at()` takes a capture press as the button's (its click comes with the release, no point is recorded) when two things agree: the mapping from before the capture puts it on the button, and under the capture mapping it is nearer to the button than to the target asked for (the middle of the screen before the first target). The second keeps a wrong earlier calibration from turning a tap on a target into Skip. A button LVGL already finds gets its press as before |
+| Boot loader notice | `HELIX_KILN_BL_NOTICE_FILE` (S70: `/run/ad5x-bootloader-notice`, written by `ad5x-bootloader-notice` at each complete start; patch 0094): `kind=update` (Kiln's boot loader there, slot A's recovery OS carries a newer build) shows "A boot loader update is ready" with the menu path once per carried build, `kind=install` (Flashforge's boot loader on a known board, from the 3rd complete start) "Kiln OS has its own boot loader for this printer" once per printer. A dialog with OK, only at idle: no setup wizard running, required, requested (`HELIX_WIZARD_FLAG_FILE`) or offered (0088), no print holding the printer, no other dialog; looked for every 10 s. OK or a backdrop tap is kept in `HELIX_KILN_BL_STATE_DIR` (`/data/ad5x/bootloader-notice`: `update-seen` with the key, `install-dismissed`). The path names Settings > System > Boot into recovery as each language shows it (English and Russian); the recovery screen's entries stay English, as that screen shows them outside English and Russian. `docs/own-boot-loader.md` |
 
 This also closes the "fresh install" half of the fan-wizard note below: the
 seed already names our fans, so the wizard's pickers stay collapsed.
@@ -689,7 +691,7 @@ root password". The screen's side: patch
 `0103-kiln-root-password-reset.patch` (`include/ui_settings_kiln_rootpw.h`,
 `src/ui/ui_settings_kiln_rootpw.cpp`, the System page's XML and
 `ui_settings_system.cpp`). It does two things. Both are Kiln OS builds only
-(`HELIX_KILN_AD5X`; other builds show nothing and their factory reset is
+(`HELIX_KILN`; other builds show nothing and their factory reset is
 upstream's).
 
 ### The request (the same for both)
@@ -820,9 +822,8 @@ printing; the factory reset itself goes on then.
 The row, its hint, the locked hint, "Keep holding...", the result, the
 reasons above, "No answer from the system, try again", "Could not send the
 request to the system", "The request came too late; try again", the confirmation line and both toasts are in
-`translations/en.yml`, `en-GB.yml` (empty: English) and de, es, fr, it, ja,
-ko, pt, ru, tr, zh (the image ships the en and ru packs only, see
-`docs/setup-wizard.md`, "Language"). "Resetting..." and "OK" were already there. Russian:
+`translations/en.yml` and `ru.yml` (the image ships these two languages only,
+see `docs/setup-wizard.md`, "Language"). "Resetting..." and "OK" were already there. Russian:
 «Сбросить пароль root», «вход по SSH».
 
 ### Tests
@@ -939,7 +940,7 @@ agent points nginx at the other interface), as the Kiln rows around it
 do; Connection is about how this screen reaches printers. Behind
 Settings > Advanced settings (patch 0107's binding on its container).
 
-- **Shown** only on the AD5X build (`HELIX_KILN_AD5X`), when
+- **Shown** only on a Kiln OS build (`HELIX_KILN`), when
   `machine.kiln_os.info` lists the `webui` feature (an older Kiln OS:
   hidden, nothing else asked) and `machine.kiln_os.get_webui` answered
   with at least one known interface. Both are asked in the discovery
@@ -1360,3 +1361,70 @@ README, "Turning a feature back on").
   working switch. The row's mode is decided when the plugin's state is
   published, after discovery has read Klipper's objects.
 
+
+## IFS lane labels take no taps (implemented: HelixScreen patch 0143)
+
+On the IFS panel each lane's material label ("PLA") and its dotted leader
+move from the lane's slot onto a labels layer over the slots and the
+unit's drawing. There they took a tap and did nothing, so tapping a
+lane's name, where a finger aims, opened nothing (reported on Discord as
+the spools being too close together). Patch 0143 makes both pass the tap
+to what lies under them: the lane's own slot, or the AD5X IFS drawing's
+lane picker. Nothing on the screen moves or changes. Measured at 800x480
+with the panel beside the navigation bar: with four loose spools (Happy
+Hare on the IFS) each middle lane's tap area grows by about 20%, and over
+the AD5X IFS drawing 11858 more pixels open the lane picker. Upstream
+bug, not Kiln-specific (`Upstream-Status: Pending`).
+
+## Loading in a pause (implemented: HelixScreen patch 0146)
+
+Upstream's AD5X backend lets a paused job load only where the firmware's
+buried home is known to be skipped on a homed printer. That is zMod's
+`INSERT_PRUTOK_IFS`; the standalone module's `IFS_LOAD` counted as
+unverified, so with Kiln's `ifs.py` every load in a pause was refused, and
+the runout dialog, where it offered Load, sent `INSERT_PRUTOK_IFS`, which
+Kiln doesn't have.
+
+What Kiln's `IFS_LOAD` does in a pause (`ifs.py`, `ifs.cfg`):
+
+- It never homes. An unhomed printer is an error ("home the printer first"),
+  with `HOME=1` too, before anything moves.
+- It lifts 5 mm (as far as Z allows) before it moves away, on top of the
+  pause's own 5 mm: 10 mm over the print in the simulator, 6.9 mm with the
+  print at Z 213. With an empty
+  toolhead it stays at the purge box, where the pause parked the head. With a
+  loaded one it goes to the cutter and back to the box, like a tool change.
+- It ends where the pause left the head. `RESUME` uses its own saved position.
+- A nozzle target of at least `min_extrude_temp` is kept; below it the slot
+  material's temperature is used and the old target restored.
+- A slot without filament is refused before anything moves.
+
+Patch 0146:
+
+- Kiln's module is known by the `operation` field of `printer.ifs`, which the
+  shared module contract doesn't have. Another module keeps upstream's refusal.
+- With it, a paused and homed print may load, also into a loaded toolhead:
+  after an auto-refill or a load that failed in the pause, `RESUME` waits for
+  that load.
+- Not homed, the refusal says that the print has to be cancelled first. The
+  slot menu shows the same line under its greyed Load.
+- The runout dialog's Load sends `IFS_LOAD SLOT=n`, without `HOME=1`.
+- The sidebar's Load, which loads the slot of T0, works for that slot after it
+  ran out. It is still the active slot then, and the button took it for loaded.
+- Unload in a pause stays refused. Loading another slot changes the filament.
+
+## Tutorials (implemented: HelixScreen patch 0156)
+
+The setup's question sets `/guide_level` in settings.json (`helix::guide::Level`): 0 off, 1 what is
+special about this printer, 2 a first 3D printer. A printer set up before the question has no key
+and shows nothing. The explanations are one list, `topics()` in `src/ui/tour/beginner_guide.cpp`:
+a page (its root's name), the text, the level, and what the printer must have (`PrinterFacts`:
+several toolheads, docks with the bowl, a filament system, the sensor in the nozzle, a nozzle
+cleaning run). For another printer add a fact and its topics, never a printer's name.
+
+Rules: a card never covers the E-stop or a page's Cancel (`at_top`); no print, move or command waits
+for one; "Turn off tutorials" ends all of them; the usual 3D printing terms stay and are explained.
+What was shown is under `/guide/seen/`. Turning the tutorials on again in Settings, Help & About starts over.
+
+Home's card stays at 46 px or less at 800x480 and hides while another banner shows: with less than
+420 px Home drops from 8 grid rows to 6 and leaves the printer's own layout.

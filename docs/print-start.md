@@ -22,12 +22,12 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `BED` | 60 | Bed temperature |
-| `EXTRUDER` | 220 | Nozzle temperature |
+| `BED` | the target the file already set (`M140`/`M190`), else 60 | Bed temperature |
+| `EXTRUDER` | the target the file already set (`M104`/`M109`), else 220 | Nozzle temperature |
 | `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
 | `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0, none: no probing); no mode saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check; in mode none too) |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
-| `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile: the full `default` mesh stays |
+| `ADAPTIVE` | `adaptive_mesh` (1; factory: 0) | 1 = the mesh covers only the print area (slicer object labels; whole bed without them). Not saved as a profile, with labels or without: the full `default` mesh and its bed centre stay |
 
 ## Steps (stock order: the factory start)
 
@@ -76,8 +76,10 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    box (Y229).
 4. The first colour. Needed when `TOOL`'s slot (through the tool map)
    isn't the slot Kiln knows is loaded: nothing known (after a restart
-   that lost it, or never loaded), another slot, or a slot only guessed
-   at startup (`loaded_source` "adopted"). No `TOOL` (or -1), or Kiln's
+   that lost it, or never loaded), another slot, a slot only guessed
+   at startup or whose unload failed after the cut
+   (`loaded_source` "adopted"), or no filament in the toolhead
+   (its sensor on; the slot ran out or its spool was changed). No `TOOL` (or -1), or Kiln's
    IFS module off: not needed, the file's own `T<n>` loads.
    - 4a. Needed: nozzle to `EXTRUDER` (220) in the box, "Purging at the
      box", `_PRINT_START_TOOL` (`IFS_SWAP CHANNEL=n`, the print's first
@@ -105,6 +107,8 @@ Since v1.2. Temperatures for `PRINT_START BED=55 EXTRUDER=220 TOOL=0`.
    (`docs/ad5x/bed-weighing-board.md`, issue #111). `LEVEL=1` (mode mesh, the
    default): `BED_MESH_CALIBRATE ADAPTIVE=1` ("Bed mesh: print area";
    `ADAPTIVE=0`: "Bed mesh: whole bed"), the saved Z offset on top.
+   The mesh first touches the bed centre once and then travels 5 mm above
+   that height ("Mesh moves", below).
    `LEVEL=0` (modes auto and stock): one tare and probe at the bed centre
    ("Checking Z"), then `_CHECK_Z_APPLY`: in mode auto the drift from the
    saved mesh added to the Z offset within 0.30 mm, else a mesh of the
@@ -151,11 +155,21 @@ runs; bambufy-compat's `_NOPOOP` only marks later tool changes):
 | Mode | First colour needed | First colour in the nozzle |
 |---|---|---|
 | 1, not set, no plugin | 4a with the full purge rounds at the box; 3 mm put back in the prime line | 4b: no purge, prime line |
-| 0 ("nopoop") or 2 ("slicer-controlled purge") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in those modes), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
+| 0 ("nopoop") | 4a, but the swap only primes at the box (12 mm, `prime_length`; ifs.py's rule for a print's first swap in mode 0), nothing owed; the prime line and the prime tower flush the old colour. Console: "Slicer purges (use_trash_on_print 0): the first colour change only primes at the box" | 4b, as mode 1. Console: "... no purge at the box" |
+| 2 ("slicer-controlled purge") | 4a with the full purge rounds at the box, as mode 1 (the file has no prime tower and the slicer doesn't flush before the first tool); 3 mm put back in the prime line. Console: "Slicer purges (use_trash_on_print 2): the first colour change purges in full at the box (no prime tower)" | 4b, as mode 1. Console: "... no purge at the box" |
+
+In column 4b `PRINT_START` also tells ifs.py that the print's first load is
+done (`_IFS_FIRST_LOADED`, which moves and heats nothing), so the next swap
+is purged as a colour change, not as the first load. A swap from layer 1 on
+is a colour change in any case.
 
 zmod-compat's `START_PRINT` (zMod and Bambufy files) runs this same
 `PRINT_START` (after `IFS_MAP_MODE MODE=loaded ZMOD=1`), so it takes the
-same steps; Bambufy's `TOOL=` is passed on.
+same steps; Bambufy's `TOOL=` is passed on. zMod's profiles give no
+`TOOL=`: with the IFS, `START_PRINT` takes the file's first `T<n>`
+(`IFS_FILE_FIRST_TOOL`, the first 3000 G-code lines, as zMod's
+`find_t_code`) as `TOOL=`, so the first colour is loaded at the box before
+the prime line (zmod-compat 1.7.0).
 
 Settings (`[gcode_macro PRINT_START]` in `local.cfg`): `standby_temp`
 (140), `brush_temp` (180), `z_speed` (15 mm/s; until the Z current change
@@ -221,6 +235,46 @@ print goes in `local.cfg`:
     [gcode_macro _PRIME_LINE]
     variable_gap: 15
 
+## Mesh moves
+
+Klipper's Z 0 is the switch at the bottom of the travel, not the bed. The
+bed centre has been found at Z -1.7 and at Z -4.0 on the same printer
+(`docs/bring-up.md`; between days it moves by up to 0.5 mm), so
+`horizontal_move_z: 5` meant 6 to 9 mm up and down at every point, and a
+fixed lower height could reach the bed on another printer or another day.
+
+`BED_MESH_CALIBRATE` (`ad5x.cfg`) therefore measures it each time: after
+the tare the nozzle touches the bed centre once (`PROBE SAMPLES=1`, not
+part of the mesh), and Klipper's mesh runs with `HORIZONTAL_MOVE_Z=` that
+height + `travel_clearance` (5 mm). 5 mm covers a tilted or warped bed and
+a flat blob or string; with a bed tilted by 1 mm from corner to corner the
+nearest is about 4.3 mm. If the touch doesn't give a height for the place
+the nozzle stands at, it travels at `horizontal_move_z` as before (a
+console line says which). A touch that reads high, as the first after a
+tare can, only adds clearance. Between touches the bed drops at 10 mm/s
+(`lift_speed`) instead of the probe's 5; towards the nozzle it still moves
+at 5, with three samples and 0.1 mm tolerance.
+
+In the simulator (virtual time, bed at Z -3.8):
+
+| Mesh | Before | Now |
+|---|---|---|
+| whole bed, 25 points | 178 s | 121 s |
+| 180 x 180 mm print, 25 points | 172 s | 115 s |
+| 60 x 60 mm print, 9 points | 62 s | 44 s |
+
+In `local.cfg`:
+
+    [gcode_macro BED_MESH_CALIBRATE]
+    variable_travel_clearance: 8   # a clip on the plate; at least 3, 0: Z 5 as before
+    variable_lift_speed: 0         # lifts at the probe's 5 mm/s, as before
+
+A larger `[bed_mesh] horizontal_move_z` adds as much to the clearance, a
+smaller one is the most the nozzle rises. A `lift_speed` in `[probe]` (the
+recommend plugin has one) is kept. Not changed: the centre Z check, the
+bed soak's probing and its calibration, the bed screws and plugins that
+call `PROBE` use `[probe]`'s speeds.
+
 ## One mesh and one prime line per print (KAMP, issue #73)
 
 A slicer start G-code written for KAMP (or Klipper's own adaptive mesh)
@@ -228,7 +282,7 @@ calls `BED_MESH_CALIBRATE` and `LINE_PURGE` (or `VORON_PURGE`) after
 `PRINT_START`, which has already meshed the print area and drawn the
 prime line. While a print runs, such a second call is skipped, with one
 console line saying why ("BED_MESH_CALIBRATE skipped: PRINT_START already
-meshed the bed for this print ..."). `klipper/ad5x/extras/ad5x_config.py`
+meshed the bed for this print ..."). `klipper/common/extras/ad5x_config.py`
 wraps these commands at Klipper start, whoever defines them (Kiln,
 zmod-compat, KAMP), and reads what the print already did from
 `_KILN_START_DONE` (`klipper/ad5x/ad5x.cfg`): the print's time when
@@ -316,14 +370,35 @@ to 180 and 140) and the bed heat soak then end within a second, and
 `_PRINT_START_CHECK` ends the start between steps (Kiln OS start: after
 the homing, before and after the first-colour change, before the brush,
 after the soak, after the mesh, before the prime line; factory start:
-after the homing and the box purge, before the edge scrub, before the
-mesh, after the Z check), always with the toolhead still. A
+after the box purge, before the edge scrub, before the mesh or Z check;
+its two heat-ups and the first-colour load run to their end), always
+with the toolhead still. A
 probe, the mesh or an IFS swap that is running finishes first. The
 `CANCEL_PRINT` that was waiting then runs as on any cancel: heaters off,
 park, the print shows as cancelled. The console shows "Print start
 cancelled" once per macro level.
 
-## Bed heat soak (`klipper/ad5x/extras/ad5x_soak.py`)
+## Bed heat soak (`klipper/common/extras/ad5x_soak.py`)
+
+Before measuring, `BED_SOAK_CALIBRATE` now prepares the nozzle automatically:
+home, warm brushing at the purge box, cooling to `NOZZLE` (140 C by
+default), and a final brush at that temperature. It does not scrape the
+front edge of the plate, extrude, or heat the bed during preparation.
+The existing five-minute nozzle settling wait starts after cleaning.
+The bed is checked again before heating: if preparation warmed it above
+40 C, the calibration stops rather than measuring a warm start. `CLEAN=0`
+skips cleaning only when the nozzle is already clean; `NOZZLE=0` requires
+that explicit opt-out. A running or paused print refuses the calibration.
+
+`_PREPARE_NOZZLE` (`[gcode_macro _PREPARE_NOZZLE]`, `variable_temp: 170`
+for the warm brush and `variable_standby_temp: 140`, both can be set in
+`local.cfg`) does the cleaning. A nozzle hotter than that is not heated
+again. The part fan helps cool it at the box and is off before the
+measurement; enclosure fans are not changed. `CLEAR_NOZZLE HEAT=1` uses it
+too (`TEMP=`, `STANDBY=`) and puts the nozzle target back afterwards; it is
+refused during a running or paused print. Plain `CLEAR_NOZZLE` brushes
+without heating, as before. `PRINT_START` has its own nozzle steps and does
+not use it.
 
 The bed sensor reaches its target minutes before the plate's surface
 stops warming and growing; a Z check made at once is off by what is still
@@ -359,8 +434,36 @@ then about 0.005 mm a minute, the frame warming), the corners up to
 A running calibration is stopped through the API (it holds the G-code
 queue, so a G-code can't): `POST /printer/ad5x_soak/abort` (Moonraker
 JSON-RPC `printer.ad5x_soak.abort`; the touch screen's Stop): heaters
-off, nothing saved. On the touch screen: Settings > Bed Heat Soak (on/off,
+off, nothing saved (during `ESTIMATE=1`'s estimate the soak is saved
+already). On the touch screen: Settings > Bed Heat Soak (on/off,
 the calibrated times, Calibrate with progress).
+
+### The Z offset on the settled bed (`ESTIMATE=1`)
+
+`BED_SOAK_CALIBRATE BED=60 ESTIMATE=1` goes on when every point has
+settled: with the bed still hot it brushes the nozzle once more (not with
+`CLEAN=0`) and runs `Z_OFFSET_ESTIMATE CLEAN=0`, which measures with the
+load cells how far past the first contact the probe fires, about a minute
+and a half. This is the moment the bed is evenly warm and no longer moves.
+The console then says the estimate with the bed and nozzle temperatures
+and the offset saved now. Nothing is changed: to use it,
+`SET_GCODE_OFFSET Z=<estimate>` (saved for every print), then check a
+first layer. The setup wizard's Z offset step starts at 0.1 mm each time
+and doesn't read it.
+
+- The nozzle is at the calibration's 140 C, where `PRINT_START`'s Z check
+  probes too. The estimate compares two heights measured at the same
+  temperature, so the nozzle's own growth cancels out; plastic on the tip
+  doesn't, so the nozzle must be clean. (The wizard's `ESTIMATE=1` measures
+  at the print temperature.)
+- The soak's result is saved before the estimate starts. An estimate that
+  fails, or Stop during it (it ends within a few seconds), leaves that
+  saved; a Stop before it saves nothing, as without `ESTIMATE=1`.
+- Left out when the bed had not settled within `MAX`.
+- A good estimate (fit r2 0.95 or better) is also kept in that
+  temperature's entry of `ad5x_bed_soak` (`estimate`, mm) until the next
+  calibration at it. Nothing reads it.
+- The touch screen's Calibrate doesn't offer it yet.
 
 On or off for every print: `BED_SOAK_ENABLE ENABLE=0` / `ENABLE=1`
 (saved; a calibration stays saved either way; `BED_SOAK_ENABLE` alone

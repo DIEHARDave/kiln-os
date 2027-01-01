@@ -1,0 +1,11 @@
+# The pad's sound outputs for Kiln's sound player (/usr/bin/kiln-sound,
+# started by Klipper's kiln_sound as user klipper; docs/sound.md).
+# The buzzer is on PL11, a line of the R_PIO GPIO chip (7022000.pinctrl:
+# gpiochip1 on the mainline kernel, after the main PIO's gpiochip0): the
+# player takes that line through the GPIO character device while it plays
+# (the v1 ABI: kernel patch 0027). The rule finds the chip by its
+# controller, not by its number. Lines the kernel already uses (Wi-Fi
+# power, Bluetooth reset) stay its own: a second request fails.
+SUBSYSTEM=="gpio", KERNEL=="gpiochip*", KERNELS=="7022000.pinctrl", GROUP="klipper", MODE="0660"
+# The codec (/dev/snd/*), a speaker in the EAR jack
+SUBSYSTEM=="sound", GROUP="klipper", MODE="0660"

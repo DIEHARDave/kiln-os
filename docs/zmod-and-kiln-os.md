@@ -47,8 +47,9 @@ Kiln OS builds on that work in many places:
   printer running zMod, but it doesn't need zMod or root: it also installs
   from stock firmware with a USB stick ([install.md](install.md)).
 - **Moving over.** On a printer that ran zMod, Kiln OS reads zMod's plugin
-  settings on its first start and turns on the matching plugins. zMod's
-  files are left where they are.
+  settings on its first start and turns on `bambufy-compat` if Bambufy was
+  used (`zmod-compat` and `nopoop` are on by default). zMod's files are
+  left where they are.
 - **The HelixScreen work.** HelixScreen's AD5X support grew up talking to
   zMod's IFS macros, and Kiln OS's HelixScreen patches still handle a
   printer that was set up under zMod.
@@ -69,7 +70,7 @@ do, and Kiln OS set out to keep that.
 | Touch screen | The stock screen, or GuppyScreen, HelixScreen or Rivet | HelixScreen, with Kiln patches |
 | Updates | zMod updates itself on the running stock system | Each update replaces the whole system image, installed through a recovery OS, with a fallback if a start fails |
 | Going back to stock | Remove zMod | A guided return to stock firmware |
-| Printers | AD5M, AD5M Pro, AD5X, Creator 5, Creator 5 Pro | AD5X only |
+| Printers | AD5M, AD5M Pro, AD5X, Creator 5, Creator 5 Pro | AD5X; other printers, the Creator 5 and AD5M among them, are experimental |
 | Maturity | Long-established, widely used, a large wiki in Russian and English, a help bot | Young: v1.0 is its first stable release, with a small group of testers |
 
 ## Where zMod is the better fit
@@ -82,7 +83,8 @@ do, and Kiln OS set out to keep that.
 - **You want its ecosystem.** That includes remote access through
   zmod.link, Telegram and other notifications, nozzle collision detection
   with the load cells, belt analysis, and many plugins (Kiln OS has
-  power-loss recovery and input shaping too).
+  power-loss recovery, input shaping and, as a plugin that is off by
+  default, nozzle collision detection too).
 - **You want something proven.** zMod has years of use behind it, broad
   documentation and an active community.
 - **You want to keep the board firmware.** Klipper v0.13 is optional in
@@ -116,8 +118,8 @@ do, and Kiln OS set out to keep that.
 - **Kernel work.** Kiln OS carries its own 6.6 kernel with built-in drivers
   (display, speaker, Wi-Fi, touch, the IFS's RS-485 port), and an opt-in
   mainline Linux 7.3 kernel.
-- **Narrower and newer.** Kiln OS only targets the AD5X, and has far fewer
-  users than zMod so far. Some zMod features have no Kiln OS counterpart
+- **Narrower and newer.** Kiln OS is stable on the AD5X only (other
+  printers are experimental), and has far fewer users than zMod so far. Some zMod features have no Kiln OS counterpart
   yet ([zmod-compat.md](zmod-compat.md) lists them).
 
 ## Printing zMod G-code on Kiln OS
@@ -146,8 +148,9 @@ both motion boards. It's young, so expect to be an early user.
 
 Trying both is straightforward: Kiln OS installs from a printer running
 zMod (over SSH) or from stock firmware (with a USB stick, no zMod or root
-needed), and a printer that ran zMod moves over with its zMod plugin
-choices.
+needed). On a printer that ran zMod, Kiln OS turns on the plugin for
+Bambufy files if Bambufy was used there; zMod's other plugins are not
+carried over.
 
 ## Links
 

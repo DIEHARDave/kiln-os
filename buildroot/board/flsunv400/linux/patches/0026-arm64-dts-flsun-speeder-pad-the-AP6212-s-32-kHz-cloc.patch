@@ -1,0 +1,122 @@
+From dfdc080090911a042dd1f6028789feae4dc8ff27 Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Thu, 24 Dec 2026 00:59:23 +0000
+Subject: [PATCH 26/26] arm64: dts: flsun-speeder-pad: the AP6212's 32 kHz
+ clock from the RTC
+
+The AP6212's Bluetooth answered no HCI command after a cold start
+("command 0xfc18 tx timeout"): its 32 kHz LPO, the RTC's 32k fanout,
+was off. It only worked after FLSun's kernel had switched the fanout on,
+since the RTC keeps it until the power is cut.
+
+Describe the 32.768 kHz crystal and feed the fanout straight from it
+(assigned-clock-parents CLK_EXT_OSC32K_GATE); the RTC's own 32k clock
+stays on the internal oscillator, as switching it to the crystal stops
+the RTC on this board. The fanout is the Bluetooth node's "lpo" and the
+Wi-Fi's mmc-pwrseq "ext_clock": through the pwrseq it runs before the
+module is powered. With the clock only from hci_bcm, seconds after the
+module came up, Bluetooth still failed at boot.
+
+Tested on the pad: after two power cuts in a row Bluetooth comes up at
+boot (BCM43430A1, its address set), Wi-Fi and the RTC work.
+
+---
+ .../sun50i-a133-flsun-speeder-pad.dts         | 40 +++++++++++++++++--
+ 1 file changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+index 6c7e6d070..4589044cc 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-flsun-speeder-pad.dts
+@@ -17,6 +17,7 @@
+ #include "sun50i-a100-cpu-opp.dtsi"
+ 
+ #include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/clock/sun6i-rtc.h>
+ #include <dt-bindings/pwm/pwm.h>
+ #include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/interrupt-controller/irq.h>
+@@ -36,6 +37,13 @@ chosen {
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
++	ext_osc32k: ext-osc32k-clk {
++		compatible = "fixed-clock";
++		clock-frequency = <32768>;
++		#clock-cells = <0>;
++		clock-output-names = "ext_osc32k";
++	};
++
+ 	reg_panel: regulator-panel {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "panel";
+@@ -119,6 +127,14 @@ &codec {
+ 	status = "okay";
+ };
+ 
++&rtc {
++	clocks = <&r_ccu CLK_R_AHB_BUS_RTC>, <&dcxo24M>,
++		 <&r_ccu CLK_R_AHB>, <&ext_osc32k>;
++	clock-names = "bus", "hosc", "ahb", "ext-osc32k";
++	assigned-clocks = <&rtc CLK_OSC32K_FANOUT>;
++	assigned-clock-parents = <&rtc CLK_EXT_OSC32K_GATE>;
++};
++
+ &de {
+ 	status = "okay";
+ };
+@@ -277,7 +293,17 @@ / {
+ 	/* AP6212-type module (BCM43430A1): WL_REG_ON on PL5, switched as the
+ 	 * module's supply (mmc-pwrseq-simple's reset-gpios goes through
+ 	 * reset-gpio, which does not take sunxi's 3-cell GPIOs). Its 32 kHz
+-	 * LPO is the RTC's 32k output, on from reset. */
++	 * LPO is the RTC's 32k output: wifi_pwrseq switches it on before
++	 * the module is powered, so it runs from the module's first moment
++	 * (Bluetooth then starts; with the clock only from hci_bcm, seconds
++	 * after power-up, its first commands time out).
++	 */
++	wifi_pwrseq: pwrseq-wifi {
++		compatible = "mmc-pwrseq-simple";
++		clocks = <&rtc CLK_OSC32K_FANOUT>;
++		clock-names = "ext_clock";
++	};
++
+ 	reg_wifi: regulator-wifi {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "wl-reg-on";
+@@ -291,6 +317,7 @@ reg_wifi: regulator-wifi {
+ 
+ &mmc1 {
+ 	vmmc-supply = <&reg_wifi>;
++	mmc-pwrseq = <&wifi_pwrseq>;
+ 	vqmmc-supply = <&reg_vcc3v3>;
+ 	bus-width = <4>;
+ 	non-removable;
+@@ -307,8 +334,13 @@ brcmf: wifi@1 {
+ 
+ /*
+  * The same module's Bluetooth: uart1 on PG6-PG9 with RTS/CTS, BT_REG_ON
+- * on PL2 (FLSun's bt node). The 32 kHz LPO is the RTC output Wi-Fi uses
+- * too, on from reset.
++ * on PL2 (FLSun's bt node). Its 32 kHz LPO is the RTC's 32k output
++ * (FLSun's losc_out), which is off from reset: without it the chip
++ * answers no HCI command at all. The output is fed straight from the
++ * 32.768 kHz crystal (assigned-clock-parents on &rtc). The RTC's own
++ * 32k clock stays on the internal oscillator: switched to the crystal
++ * through LOSC_CTRL, it gets no clock on this board (the counter stops
++ * and the output carries nothing).
+  *
+  * The chip never answers the first HCI command after it powers up. With
+  * max-speed set, that first command is the baud rate change, which
+@@ -338,6 +370,8 @@ &uart1 {
+ 
+ 	bluetooth {
+ 		compatible = "brcm,bcm43438-bt";
++		clocks = <&rtc CLK_OSC32K_FANOUT>;
++		clock-names = "lpo";
+ 		max-speed = <1500000>;
+ 		shutdown-gpios = <&r_pio 0 2 GPIO_ACTIVE_HIGH>; /* PL2 */
+ 	};
+-- 
+2.53.0
+

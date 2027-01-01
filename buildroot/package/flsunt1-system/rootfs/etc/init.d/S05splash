@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Show the Kiln logo on the 480x272 panel (the same image as U-Boot's
+# logo.bmp: kernel/logo.jpg) until HelixScreen takes the screen.
+# fb0 is the Rockchip DRM fbdev emulation. The panel keeps scanning out
+# U-Boot's logo until something sets a mode, so writing fb0/mode (which runs
+# fb_set_var -> drm_fb_helper_set_par) comes first, then fbsplash draws.
+umask 022
+case "$1" in
+start)
+	{
+		# Full level. The Kiln T1 kernel caps the duty (DT kiln,duty-scale),
+		# so 255 here is stock's 100/255 PWM; above that the panel goes
+		# blue: black shows dark blue and every color gets a blue cast.
+		for b in /sys/class/backlight/*/; do
+			[ -f "$b/brightness" ] && echo 255 > "$b/brightness"
+		done
+		fb=/sys/class/graphics/fb0
+		if [ -e /dev/fb0 ]; then
+			echo 0 > $fb/blank
+			m=$(head -n 1 $fb/modes)
+			echo "modes: $(cat $fb/modes | tr '\n' ' ') bpp: $(cat $fb/bits_per_pixel)"
+			[ -n "$m" ] && echo "$m" > $fb/mode && echo "set mode $m"
+			# The open kernel binds fbcon to fb0 (console=tty0); console text
+			# would draw over the splash. Unbind it first.
+			for v in /sys/class/vtconsole/vtcon*; do
+				grep -q "frame buffer" $v/name && echo 0 > $v/bind && echo "unbound $v"
+			done
+			fbsplash -s /usr/share/kiln/splash.ppm -d /dev/fb0 &
+			echo "fbsplash started"
+		else
+			echo "no /dev/fb0"
+		fi
+	} > /tmp/splash.log 2>&1
+	;;
+esac
+exit 0

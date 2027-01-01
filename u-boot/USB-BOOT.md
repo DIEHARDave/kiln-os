@@ -22,7 +22,7 @@ the touch screen and Fluidd.
   laptop. Measure `5V` first: if the printer powers it, leave the
   laptop's 5 V unconnected (never two supplies on one line).
 - **The console** on the DEBUG header: UART0, PE9 TX / PE10 RX, 115200
-  8N1, wired as in `docs/serial-console.md`: measure TX at idle on the DEBUG header first (against GND); Kiln's U-Boot sets GPIO port E, which holds the UART pins, to 1.8 V, so use a 1.8 V-capable adapter unless you measured 3.3 V. A 5 V adapter can damage the SoC. Log it to a file (`tio -L`,
+  8N1, wired as in `docs/serial-console.md`: a 3.3 V adapter (the header is behind a level shifter; only the SoC's own pins are 1.8 V), not a 5 V one. Log it to a file (`tio -L`,
   `picocom --logfile`).
 - **The laptop**: Python 3 with pyusb and libusb-1.0 (a venv:
   `python3 -m venv ~/.venv/usb && ~/.venv/usb/bin/pip install pyusb`), and
@@ -216,18 +216,25 @@ because of a failure.
 ## The eMMC as a USB disk (ums)
 
 `run-uboot` starts the SPL as stage 1 only and then Kiln's U-Boot proper
-from the laptop. U-Boot runs `ums 0 mmc 0`, so the laptop sees the whole
+from the laptop. U-Boot runs `ums 0 mmc 0:0`, so the laptop sees the whole
 eMMC as a USB disk (`UMS disk 0`, the eMMC's size), with nothing on the
-eMMC needed and nothing written by the start itself:
+eMMC needed and nothing written by the start itself. A damaged partition
+table doesn't matter: `0:0` is the whole device without a look at it (a
+plain `0` looks for partition 1 first, and before patch 0063 no disk came
+when the protective MBR was good and both GPT copies were bad):
 
 ```
 # the printer in the boot ROM's USB mode (above), then:
 python3 u-boot/tools/ad5x_usbboot.py run-uboot \
-    $WORK/out/dist/spl-usb2.bin $WORK/out/dist/u-boot.bin
+    $WORK/out/dist/spl-usb2.bin $WORK/out/dist/u-boot-usb2.bin
 lsblk -o NAME,SIZE,MODEL        # the new disk: check it before writing
 ```
 
-- `spl-usb2.bin` is `spl-mmc.img` tagged `KILNUSB2`: it sets up DDR (and
+- The two files are the rescue pair, a build of its own
+  (`CONFIG_AD5X_USB_RESCUE`, patch 0063); in the rescue kit they are
+  `boot/spl-usb2.bin` and `boot/u-boot.bin`. They are never installed, so
+  a change to them doesn't touch the boot loader on the eMMC.
+- `spl-usb2.bin` is tagged `KILNUSB2`: it sets up DDR (and
   the eMMC as for a start over USB: its clock, RX phase 3, the pads at
   1.8 V) and goes back to the boot ROM, which takes `u-boot.bin` as stage
   2 (patch 0034; 0039 hands the ROM its own Status and Cause back). The
@@ -238,7 +245,7 @@ lsblk -o NAME,SIZE,MODEL        # the new disk: check it before writing
   would boot the eMMC instead of going back to the ROM.
 - U-Boot proper finds `0x5a2b` in CPSPR (only the `KILNUSB2` SPL leaves
   it), takes its build's default environment in RAM only and runs
-  `ums 0 mmc 0`: the start writes nothing to the eMMC. Ethernet works
+  `ums 0 mmc 0:0`: the start writes nothing to the eMMC. Ethernet works
   there too (`dhcp`, `wget` at the prompt after Ctrl-C).
 - Ctrl-C on the console ends `ums`; a power cycle starts from the eMMC
   again.
@@ -252,6 +259,35 @@ lsblk -o NAME,SIZE,MODEL        # the new disk: check it before writing
 - Back up the eMMC first: everything up to the end of p6 (0x4da00000;
   p6 holds the unit's factory data, never write it from another unit's
   backup) and what you need of p7.
+
+### When no disk appears
+
+`run-uboot` waits about 15 s for the boot ROM to come back after stage 1
+(the SPL takes about 2 s, about 7 s when the eMMC doesn't answer). Its last
+message only says that the ROM accepted the start command. The new disk
+(`1d6b:0104` in `lsusb`) should be there within about 15 s. If not, the
+serial console says where it stopped:
+
+- `SPL: eMMC: CMDn failed: ...`: the eMMC didn't come up. The SPL tries
+  once more by itself (`once more, from the controller's reset and CMD0`),
+  and U-Boot tries again after that. The line has the command, the error,
+  the card's OCR, the controller's interrupt status and present state with
+  the levels of the CMD and DAT lines, and MSC0CDR:
+
+  | Words | Meaning |
+  |---|---|
+  | `no answer` | the card sent nothing back to that command (status bit 16) |
+  | `bad answer` | it answered with a CRC, end bit or index error |
+  | `still busy` | it answers, but never gets ready (CMD1: OCR bit 31 stays 0) |
+  | `not sent, lines busy` | the controller sees the bus in use (present bits 0 and 1) |
+  | `controller silent` | the controller reported neither an answer nor an error |
+
+  With nothing going on, `CMD 1, DAT 0xf` is right: all lines high. A 0
+  is a line held low.
+- `Card did not respond to voltage select` from U-Boot: the eMMC still
+  doesn't answer.
+- Nothing after `back to the boot ROM for stage 2 over USB`: U-Boot wasn't
+  started. Switch off, start in USB mode again and run the command again.
 
 ## Getting back
 

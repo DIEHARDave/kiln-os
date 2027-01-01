@@ -1630,6 +1630,8 @@ static struct {
 	unsigned long long kiln_kb, prints_kb;
 	bool spl_offer, spl_missing, spl_ticked_once, ready, resume, done_already, checked, cfg_failed;
 	bool wipe_offer, wipe_ticked_once;
+	bool boards;	/* "stock_updates_boards: yes": Flashforge's system flashes the boards at its start */
+	bool copy_only;	/* "source_none: copy": this printer takes no Flashforge package */
 	char wipe_asked[16];	/* "kiln" or "prints": an unfinished return asked it */
 } rt;
 
@@ -1722,6 +1724,8 @@ static void rt_parse(const char *t)
 		rt.config_lines = atoi(v);
 	/* an earlier run couldn't change stock's printer.cfg (it went on) */
 	rt.cfg_failed = text_has_line(t, "config_failed: yes");
+	rt.copy_only = text_has_line(t, "source_none: copy");
+	rt.boards = text_has_line(t, "stock_updates_boards: yes");
 	rt.spl_offer = rt_line(t, "spl_option", v, sizeof(v)) && !strcmp(v, "yes");
 	rt.spl_missing = rt_line(t, "spl_missing", v, sizeof(v)) && !strcmp(v, "yes");
 	rt.wipe_offer = rt_line(t, "wipe_option", v, sizeof(v)) && !strcmp(v, "yes");
@@ -1793,7 +1797,7 @@ static void rt_show(void)
 	if (rt.source[0])
 		iconed(t, sizeof(t), LV_SYMBOL_DRIVE, "  ", tr(RS_RS_FILES), rt_source_text(v, sizeof(v)));
 	else
-		iconed(t, sizeof(t), LV_SYMBOL_DRIVE, "  ", "%s", rt.checked ? tr(RS_RS_NO_FILES) : "");
+		iconed(t, sizeof(t), LV_SYMBOL_DRIVE, "  ", "%s", !rt.checked ? "" : tr(rt.copy_only ? RS_RS_NO_COPY : RS_RS_NO_FILES));
 	lv_label_set_text(rt.files, t);
 	const char *tk = rt.target_kind;
 	const char *after = !strcmp(tk, "kiln-spl") ? tr(RS_RS_AFTER_KILN)
@@ -1832,7 +1836,7 @@ static void rt_show(void)
 		return;
 	lv_color_t c = C_OK;
 	if (rt.done_already)
-		snprintf(t, sizeof(t), "%s", tr_sym(LV_SYMBOL_OK, RS_RS_DONE_ALREADY));
+		snprintf(t, sizeof(t), "%s", tr_sym(LV_SYMBOL_OK, rt.boards ? RS_RS_DONE_BOARDS : RS_RS_DONE_ALREADY));
 	else if (rt.resume)
 		snprintf(t, sizeof(t), "%s", tr_sym(LV_SYMBOL_WARNING, RS_RS_RESUME)), c = C_WARN;
 	else if (rt.ready)
@@ -1882,7 +1886,7 @@ static void return_now(void)
 	char *c = cmd_expand(CMD_RETURN_STOCK, v), src[240];
 	start_job_x(JK_CMD, tr(RS_RS_RUNNING), rt_source_text(src, sizeof(src)), c, false, false,
 		    true, AFTER_POWEROFF);
-	jb.done_text = tr(RS_RS_DONE_ALREADY);
+	jb.done_text = tr(rt.boards ? RS_RS_DONE_BOARDS : RS_RS_DONE_ALREADY);
 	free(c);
 }
 

@@ -1,0 +1,77 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The card's boot script: boot.scr on the boot partition (boot/boot.cmd).
+#
+#   kiln-v400-bootscript           show its version and this release's
+#   kiln-v400-bootscript install   install this release's boot.scr
+#
+# boot.scr chooses the rootfs slot and the kernel, then hands over to the
+# slot's own /boot/kiln-boot.scr. Updates (kiln-v400-update) write only a
+# slot, never boot.scr: when a release brings a newer one, S99kiln-slot says
+# so at start-up and this installs it. The one it replaces is kept as
+# boot/boot.scr on the boot partition: U-Boot runs that one when boot.scr
+# fails (distro boot tries /boot.scr, then /boot/boot.scr).
+set -e
+. /usr/lib/kiln/v400-slot.sh
+
+die() { echo "kiln-v400-bootscript: $*" >&2; exit 1; }
+
+# scr_ok FILE: a U-Boot script image (mkimage -T script) whose header and
+# data checksums hold, as U-Boot's source command checks them
+scr_ok() {
+	python3 - "$1" <<'EOF'
+import struct, sys, zlib
+d = open(sys.argv[1], "rb").read()
+if len(d) < 64:
+    sys.exit(1)
+magic, hcrc, _, size, _, _, dcrc, _, _, typ, _ = struct.unpack(">7I4B", d[:32])
+h = bytearray(d[:64])
+h[4:8] = bytes(4)
+ok = (magic == 0x27051956 and typ == 6 and len(d) >= 64 + size
+      and zlib.crc32(bytes(h)) & 0xffffffff == hcrc
+      and zlib.crc32(d[64:64 + size]) & 0xffffffff == dcrc)
+sys.exit(0 if ok else 1)
+EOF
+}
+
+new=$KILN_BOOTSCRIPT
+[ -f "$new" ] || die "this release has no $new"
+M=$KILN_BOOT_MNT
+boot_mount ro || die "can't mount the boot partition"
+have=$(bootscript_version "$M/boot.scr")
+fallback=$(bootscript_version "$M/boot/boot.scr")
+same=
+if cmp -s "$new" "$M/boot.scr"; then same=1; fi
+boot_umount
+want=$(bootscript_version "$new")
+
+case "$1" in
+"")
+	echo "card:     boot.scr version ${have:-none}${same:+ (the same as this release)}"
+	[ -z "$fallback" ] || echo "fallback: boot/boot.scr version $fallback"
+	echo "release:  boot.scr version $want"
+	exit 0
+	;;
+install) ;;
+*) sed -n '2,12p' "$0"; exit 2 ;;
+esac
+
+if [ -n "$same" ]; then
+	echo "kiln-v400-bootscript: the card has this release's boot.scr"
+	exit 0
+fi
+scr_ok "$new" || die "$new is damaged"
+[ -f /run/kiln-booted ] || die "start-up has not finished yet; try again in a minute"
+boot_mount rw || die "can't mount the boot partition"
+fail() { rm -f "$M/boot.scr.new" "$M/boot/boot.scr.new"; boot_umount; die "$*"; }
+{ cp "$new" "$M/boot.scr.new" && sync; } || fail "can't write boot.scr.new"
+cmp -s "$new" "$M/boot.scr.new" || fail "boot.scr.new reads back wrong"
+# The script this card starts with now becomes the fallback
+if [ -f "$M/boot.scr" ]; then
+	{ mkdir -p "$M/boot" && cp "$M/boot.scr" "$M/boot/boot.scr.new" && sync &&
+		mv "$M/boot/boot.scr.new" "$M/boot/boot.scr"; } ||
+		fail "can't keep the old boot.scr as boot/boot.scr"
+fi
+mv "$M/boot.scr.new" "$M/boot.scr" || fail "can't replace boot.scr"
+boot_umount
+echo "kiln-v400-bootscript: boot.scr version $want installed (version ${have:-none} kept as boot/boot.scr)"

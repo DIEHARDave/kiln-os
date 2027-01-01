@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Parthiban Nallathambi <parthiban@linumiz.com>
+Date: Fri, 27 Dec 2024 16:37:48 +0530
+Subject: [PATCH 01/17] dt-bindings: iommu: sun50i: remove resets from required
+ property
+
+iommu in a133/a100 does not have reset control. remove it
+from required property to make it optional.
+
+Signed-off-by: Parthiban Nallathambi <parthiban@linumiz.com>
+---
+ .../devicetree/bindings/iommu/allwinner,sun50i-h6-iommu.yaml     | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/iommu/allwinner,sun50i-h6-iommu.yaml b/Documentation/devicetree/bindings/iommu/allwinner,sun50i-h6-iommu.yaml
+index a8409db4a..03176f684 100644
+--- a/Documentation/devicetree/bindings/iommu/allwinner,sun50i-h6-iommu.yaml
++++ b/Documentation/devicetree/bindings/iommu/allwinner,sun50i-h6-iommu.yaml
+@@ -42,7 +42,6 @@ required:
+   - reg
+   - interrupts
+   - clocks
+-  - resets
+ 
+ additionalProperties: false
+ 

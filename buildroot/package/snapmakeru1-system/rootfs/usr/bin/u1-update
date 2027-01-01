@@ -1,0 +1,803 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""u1-update: put a firmware file (.bin) or a Kiln OS update on this printer.
+
+  u1-update check FILE              read the file and test it; writes nothing
+  u1-update install FILE [--reboot] [--no-print-check]
+                                    install it, and start it next
+  u1-update recovery                write the running Kiln OS over an older
+                                    recovery (S99kiln-slot)
+
+FILE is a U1 firmware file (.bin), Snapmaker's or Kiln OS's, or a Kiln OS
+update (.squashfs: the system image with its kernel in it). The update has no
+checksums of its own: give the release's with --sha256=SUM.
+
+Snapmaker's file goes into the slot that isn't running: the way back to stock.
+It does what the printer's own updater does, with one difference: the boards'
+firmware is left alone. Snapmaker's system compares the boards with its own
+copy at every start and flashes the ones that differ, so a file is only taken
+if its system does that.
+
+In this order, so that the power can go at any point and the running system
+still starts:
+  1. the whole file is tested, and this printer's state. Nothing is written
+     before that.
+  2. the other slot is marked empty: U-Boot never starts it half written.
+  3. uboot, boot and system are written there, then read back from the eMMC
+     and compared.
+  4. the slot is marked to start next, with 7 tries. If none of them gets to
+     the end of start-up, U-Boot takes this slot again.
+
+Kiln OS's file never touches the other slot. Its system becomes image 1 or 2 on
+the data partition, the one that isn't running, and starts on trial; the
+system running now, then the recovery, are what the boot picker falls back to
+(/usr/lib/kiln/u1-boot.sh). The kernel is shared: when the file has another
+one, it is written over the running slot's, with that slot on trial. If the
+power goes in that moment, or the kernel doesn't start, U-Boot takes the other
+slot after a few tries. Without a working system there, it is refused.
+
+The recovery, the system in the slot's system partition, is what the firmware
+file brought. Once a newer system has started well twice, "recovery" copies
+it there: first the old one's header is wiped, last the new one's written, so
+a half-written one never starts, and systems 1 and 2 don't need it.
+
+Nothing in a .bin is signed. The tests find damage, not forgery.
+
+Exit: 0 done, 1 failed, 2 wrong use, 3 refused (the last line says why).
+KILN_PARTS (a folder of files named as the partitions), KILN_OEM, KILN_SLOT,
+KILN_OS, KILN_OS_DIR, KILN_DEVICE_JSON, KILN_MOONRAKER, KILN_MOUNT, KILN_UMOUNT,
+KILN_REBOOT and KILN_RUN replace the partitions, files and programs
+(tools/test_u1_update.py).
+"""
+import fcntl
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zlib
+
+ENV = os.environ.get
+PARTS = ENV('KILN_PARTS')
+OEM = ENV('KILN_OEM', '/oem')
+SLOT = ENV('KILN_SLOT', '/usr/bin/u1-slot')
+OS_TOOL = ENV('KILN_OS', '/usr/bin/u1-os')
+OS_DIR = ENV('KILN_OS_DIR', '/userdata/kiln/os')
+DEVICE_JSON = ENV('KILN_DEVICE_JSON', '/etc/kiln/device.json')
+SPARE = 200 << 20       # left free on the data partition
+MOONRAKER = ENV('KILN_MOONRAKER', 'http://127.0.0.1:7125')
+MOUNT = ENV('KILN_MOUNT', 'mount')
+UMOUNT = ENV('KILN_UMOUNT', 'umount')
+REBOOT = ENV('KILN_REBOOT', 'reboot')
+RUN = ENV('KILN_RUN', '/run')
+TRIES = 7
+CHUNK = 1 << 20
+SECTOR = 512            # written whole or not at all
+KERNEL = 'boot/kiln-boot.img'       # in a Kiln OS system image
+WRITTEN = ('uboot', 'boot', 'system')
+
+
+class Refused(Exception):
+    pass
+
+
+class Failed(Exception):
+    pass
+
+
+def say(text):
+    print('u1-update: ' + text, flush=True)
+
+
+###########################################################################
+# The file. Read in place, a piece at a time: the printer has 1 GB of RAM.
+###########################################################################
+
+# Snapmaker's headers have their bytes swapped through this table
+DECODE = bytes.fromhex(
+    '00a2e90ede64ee12463be779a5805533323c0b7ececc5937019b4ec1ab187211'
+    '9c5be58de80d699729d9c5af4a617a6339c6bcd092ae7fdd6c073ab991f7c745'
+    '3440b52844e6cb4d3d9e942b60d22f3e67d652d3a8d4f81adaec707ca01d064f'
+    '6e2db836f04322bdb4829deba45676e425159871c350497708fb4723aa8a20fc'
+    'f68c85301ec962ba530ff257517b131f96c0357387dbb7a3ed905f9adce3e10a'
+    '1b17ea41fe5826cd05c202886a9f9374e22a09ac815c1cf38bfa84a1d75dbe75'
+    '38e0a62c2e6686ef5468b6a9f50cf9b3bf14b2fdbbd504f4a748f16d6b997d4b'
+    'b0ad2195d1cfc424ca8eb18316df1910274c6f313f5a6578c8d803895e8f42ff')
+UP_HEADER = '>4sHH24s14sHII8s'
+UP_ENTRY = '>HHQI16s'
+UP_EXT = '>HHHHHII16s'
+RK_PART = '<32s60s5I'
+
+
+class Part:
+    """a run of bytes in the file"""
+    def __init__(self, name, start, size, src):
+        self.name, self.start, self.size, self.src = name, start, size, src
+        self.sha256 = None
+
+
+class File:
+    kiln = False
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError as e:
+            raise Failed('%s: %s' % (path, e.strerror))
+        self.f = os.fdopen(fd, 'rb')
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise Failed('%s is not a file' % path)
+        self.size = st.st_size
+
+    def read(self, start, size):
+        if start < 0 or size < 0 or start + size > self.size:
+            raise Refused('the file is not complete')
+        self.f.seek(start)
+        b = self.f.read(size)
+        if len(b) != size:
+            raise Refused('the file is not complete')
+        return b
+
+    def sha256(self):
+        h = hashlib.sha256()
+        self.f.seek(0)
+        for b in iter(lambda: self.f.read(CHUNK), b''):
+            h.update(b)
+        return h.hexdigest()
+
+    def fit(self, part):
+        """boot.img's device-tree style header, as U-Boot reads it"""
+        b = self.read(part.start, min(part.size, 64 << 10))
+        magic, _, p, names = struct.unpack_from('>IIII', b)
+        if magic != 0xd00dfeed:
+            raise Refused('the file is damaged (boot.img is no FIT)')
+        root, stack = None, []
+        while True:
+            tok, = struct.unpack_from('>I', b, p)
+            p += 4
+            if tok == 1:
+                e = b.index(b'\0', p)
+                node = {}
+                if stack:
+                    stack[-1][b[p:e].decode('ascii')] = node
+                else:
+                    root = node
+                stack.append(node)
+                p = (e + 4) & ~3
+            elif tok == 2:
+                if not stack:
+                    break
+                stack.pop()
+                if not stack:
+                    break
+            elif tok == 3 and stack:
+                n, off = struct.unpack_from('>II', b, p)
+                e = b.index(b'\0', names + off)
+                stack[-1][b[names + off:e].decode('ascii')] = b[p + 8:p + 8 + n]
+                p = (p + 8 + n + 3) & ~3
+            elif tok != 4:
+                break
+        return root or {}
+
+    def check_fit(self, part):
+        """the hashes U-Boot checks: kernel and device tree"""
+        fit = self.fit(part)
+        try:
+            conf = fit['configurations']
+            conf = conf[conf['default'].rstrip(b'\0').decode()]
+            for role in ('fdt', 'kernel'):
+                img = fit['images'][conf[role].rstrip(b'\0').decode()]
+                size, = struct.unpack('>I', img['data-size'])
+                pos, = struct.unpack('>I', img['data-position'])
+                if pos + size > part.size or img['hash']['algo'] != b'sha256\0':
+                    raise KeyError(role)
+                h, left, at = hashlib.sha256(), size, part.start + pos
+                while left:
+                    b = self.read(at, min(left, CHUNK))
+                    h.update(b)
+                    at += len(b)
+                    left -= len(b)
+                if h.digest() != img['hash']['value']:
+                    raise KeyError(role)
+        except (KeyError, struct.error) as e:
+            raise Refused('boot.img would not start (%s)' % e)
+        return fit
+
+
+class Bin(File):
+    def __init__(self, path):
+        super().__init__(path)
+        try:
+            self._headers()
+        except (struct.error, UnicodeDecodeError, ValueError) as e:
+            raise Refused('the file is damaged (%s)' % e)
+
+    def _record(self, start, size, sum_at, what):
+        raw = self.read(start, size).translate(DECODE)
+        want, = struct.unpack_from('>H', raw, sum_at)
+        if (sum(raw) - raw[sum_at] - raw[sum_at + 1]) & 0xffff != want:
+            raise Refused('the file is damaged (%s)' % what)
+        return raw
+
+    def _headers(self):
+        hs, es = struct.calcsize(UP_HEADER), struct.calcsize(UP_ENTRY)
+        if self.size < hs or self.read(0, 4).translate(DECODE) != b'SNMK':
+            raise Refused('this is not a Snapmaker firmware file')
+        raw = self._record(0, hs, 6, 'header')
+        _, _, _, ver, date, files, ext_off, ext_size, _ = struct.unpack(UP_HEADER, raw)
+        self.version = ver.rstrip(b'\0 ').decode('ascii')
+        self.date = date.rstrip(b'\0 ').decode('ascii')
+        if not re.fullmatch(r'[\w.+-]*', self.version):
+            raise Refused('the file is damaged (version)')
+        if files != 4:
+            raise Refused('this is not a U1 firmware file (%d files in it)' % files)
+        # update.img, main board, heads, MCU_DESC, always in this order
+        self.md5s = []
+        found = []
+        for i, name in enumerate(('update.img', 'at32f403a.bin', 'at32f415.bin', 'MCU_DESC')):
+            raw = self._record(hs + i * es, es, 2, 'entry %d' % i)
+            typ, _, off, size, md5 = struct.unpack(UP_ENTRY, raw)
+            if typ != i or off + size > self.size:
+                raise Refused('the file is not complete' if typ == i else
+                              'this is not a U1 firmware file (entry %d is type %d)' % (i, typ))
+            found.append((off, size))
+            self.md5s.append((name, off, size, md5.hex()))
+        if ext_size:
+            xs = struct.calcsize(UP_EXT)
+            if not xs <= ext_size <= 4096:
+                raise Refused('the file is damaged (extra entry)')
+            raw = self._record(ext_off, ext_size, 4, 'extra entry')
+            _, _, _, _, nlen, off, size, md5 = struct.unpack_from(UP_EXT, raw)
+            name = raw[xs:xs + nlen].decode('ascii')
+            self.read(off + size, 0)
+            self.md5s.append((name, off, size, md5.hex()))
+        off, size = found[3]
+        self.boards = self.read(off, min(size, 256)).split(b'\n')[0].decode('ascii').strip()
+        self._update_img(*found[0])
+
+    def _update_img(self, at, size):
+        head = self.read(at, 0x66)
+        if head[:4] != b'RKFW':
+            raise Refused('this is not a U1 firmware file (no Rockchip image)')
+        img, img_size = struct.unpack_from('<II', head, 33)
+        if img + img_size + 32 != size:
+            raise Refused('the file is damaged (update.img)')
+        self.md5s.append(('update.img, inside', at, size - 32,
+                          self.read(at + size - 32, 32).decode('ascii')))
+        img += at
+        head = self.read(img, 2048)
+        n, = struct.unpack_from('<I', head, 0x88)
+        if head[:4] != b'RKAF' or n > 16:
+            raise Refused('the file is damaged (RKAF)')
+        self.parts = {}
+        for i in range(n):
+            name, _, _, pos, _, _, psize = struct.unpack_from(
+                RK_PART, head, 0x8c + i * struct.calcsize(RK_PART))
+            name = name.rstrip(b'\0').decode('ascii')
+            if pos + psize > img_size and name[-2:] in ('_a', '_b'):
+                raise Refused('the file is damaged (%s)' % name)
+            self.parts[name] = Part(name, img + pos, psize, self)
+
+    def verify(self, wanted):
+        """every MD5 in the file, and the SHA-256 of the parts to write, in
+        one pass over it. (Rockchip's CRC covers the same bytes again.)"""
+        jobs = [[hashlib.md5(), s, s + n] for _, s, n, _ in self.md5s]
+        jobs += [[hashlib.sha256(), p.start, p.start + p.size] for p in wanted]
+        pos = 0
+        self.f.seek(0)
+        while True:
+            b = self.f.read(CHUNK)
+            if not b:
+                break
+            view = memoryview(b)
+            for h, start, end in jobs:
+                lo, hi = max(start - pos, 0), min(end - pos, len(b))
+                if lo < hi:
+                    h.update(view[lo:hi])
+            pos += len(b)
+        if pos != self.size:
+            raise Refused('the file changed while it was read')
+        for (name, _, _, want), (h, _, _) in zip(self.md5s, jobs):
+            if h.hexdigest() != want:
+                raise Refused('the file is damaged (%s: MD5)' % name)
+        for p, (h, _, _) in zip(wanted, jobs[len(self.md5s):]):
+            p.sha256 = h.hexdigest()
+
+
+###########################################################################
+# The printer
+###########################################################################
+
+def partition(name):
+    """(path, bytes) of a partition, found by its name"""
+    if PARTS:
+        path = os.path.join(PARTS, name)
+        return path, os.path.getsize(path)
+    # on the eMMC: an SD card or a USB disk may have partitions of the same names
+    for u in sorted(glob.glob('/sys/class/block/mmcblk*/uevent')):
+        with open(u) as f:
+            v = dict(l.strip().split('=', 1) for l in f if '=' in l)
+        try:
+            with open(os.path.join(os.path.dirname(u), '..', 'device', 'type')) as f:
+                emmc = f.read().strip() == 'MMC'
+        except OSError:
+            emmc = False
+        if emmc and v.get('PARTNAME') == name:
+            with open(os.path.join(os.path.dirname(u), 'size')) as f:
+                return '/dev/' + v['DEVNAME'], int(f.read()) * 512
+    raise Failed('no partition %s' % name)
+
+
+def tool(*args):
+    r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode:
+        raise Failed(r.stdout.strip() or '%s: exit %d' % (' '.join(args), r.returncode))
+    return r.stdout
+
+
+def slot(*args):
+    return tool(SLOT, *args)
+
+
+def values(text):
+    return dict(l.split('=', 1) for l in text.splitlines() if '=' in l)
+
+
+def running_system():
+    """1, 2, r or u (from a USB stick); only from a system that is confirmed"""
+    v = values(tool(OS_TOOL, 'show'))
+    if v['RUNNING'] == 'u':
+        return 'u'
+    if v['TRIAL'] == '1' or v['ORDER'][0] == v['RUNNING'] and v['CONFIRMED'] != '1':
+        raise Refused('start-up has not finished yet: try again in a few minutes')
+    return v['RUNNING']
+
+
+def other_slot():
+    v = values(slot('show'))
+    if v.get('RUNNING') not in ('a', 'b'):
+        raise Failed('the running slot is not known')
+    if v.get('VALID') != '1' or 'TRY' in v:
+        raise Refused('start-up has not finished yet: try again in a few minutes')
+    return 'b' if v['RUNNING'] == 'a' else 'a'
+
+
+def ask(path):
+    with urllib.request.urlopen(MOONRAKER + path, timeout=5) as r:
+        return json.load(r)['result']
+
+
+def check_idle():
+    try:
+        if ask('/server/info')['klippy_state'] != 'ready':
+            return          # Klipper isn't up: no print can run
+        state = ask('/printer/objects/query?print_stats=state')['status']['print_stats']['state']
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Refused('Moonraker does not answer, so a print may be running '
+                      '(--no-print-check if you can see that none is)')
+    if state in ('printing', 'paused'):
+        raise Refused('a print is running')
+    if state not in ('standby', 'complete', 'cancelled', 'error'):
+        raise Refused('the print state is not known (%s)' % state)
+
+
+def device_id(text):
+    try:
+        return json.loads(text).get('id')
+    except ValueError:
+        return None
+
+
+def check_system(b, part, kernel_to=None):
+    """Read the file's system image where it is in the file. Kiln OS's: for
+    this printer? Snapmaker's: does it see to the boards' firmware itself?
+    kernel_to: copy the kernel in it there. Returns Kiln OS's version."""
+    if b.read(part.start, 4) != b'hsqs':
+        raise Refused('the system image is not a squashfs')
+    d = tempfile.mkdtemp(prefix='u1-update.', dir=RUN)
+    try:
+        r = subprocess.run([MOUNT, '-t', 'squashfs', '-o', 'ro,loop,offset=%d' % part.start,
+                            b.path, d], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if r.returncode:
+            raise Refused('the system image cannot be read (%s)' % r.stdout.strip())
+        try:
+            def text(name):
+                try:
+                    with open(os.path.join(d, name), errors='replace') as f:
+                        return f.read()
+                except OSError:
+                    return ''
+            if b.kiln:
+                with open(DEVICE_JSON) as f:
+                    mine = device_id(f.read())
+                if not mine or device_id(text('etc/kiln/device.json')) != mine:
+                    raise Refused('this update is for another printer')
+                if not text('usr/lib/kiln/u1-boot.sh'):
+                    raise Refused('this Kiln OS is older than the boot picker: not supported')
+                if kernel_to:
+                    try:
+                        shutil.copyfile(os.path.join(d, KERNEL), kernel_to)
+                    except FileNotFoundError:
+                        raise Refused('this update is not a whole system image (no kernel in it)')
+                return values(text('etc/kiln-version')).get('VERSION', '?')
+            has = text('home/lava/firmware_MCU/VERSION').split('\n')[0].strip()
+            if 'check-restore' not in text('etc/init.d/S60klipper') or not has:
+                raise Refused("this system does not update the boards' firmware by itself: "
+                              'not supported')
+            if has != b.boards:
+                raise Refused("the boards' firmware in the file (%s) is not the one its "
+                              'system wants (%s)' % (b.boards, has))
+        finally:
+            subprocess.run([UMOUNT, d], check=True)
+    finally:
+        os.rmdir(d)
+
+
+def clear_oem():
+    """As Snapmaker's updater: without /oem/.debug its next start drops the
+    changes made on top of the old system, without .printer_data it brings
+    its config files up to date. Kiln OS has /oem read-only."""
+    flags = [os.path.join(OEM, n) for n in ('.debug', '.printer_data')]
+    if os.path.exists(os.path.join(OEM, '.skip_checking_mcu')):
+        say("note: /oem/.skip_checking_mcu is there: Snapmaker's system will not "
+            "check the boards' firmware")
+    if not any(os.path.exists(p) for p in flags):
+        return
+    if PARTS:
+        for p in flags:
+            if os.path.exists(p):
+                os.unlink(p)
+        return
+    dev = partition('oem')[0]
+    # mounted without its journal: remounting could not replay it
+    if subprocess.run([UMOUNT, OEM]).returncode:
+        raise Failed('%s is in use: restart the printer and try again' % OEM)
+    try:
+        if subprocess.run([MOUNT, '-t', 'ext4', '-o', 'nosuid,nodev', dev, OEM]).returncode:
+            raise Failed('%s cannot be written' % OEM)
+        try:
+            for p in flags:
+                if os.path.exists(p):
+                    os.unlink(p)
+        finally:
+            subprocess.run([UMOUNT, OEM], check=True)
+    finally:
+        subprocess.run([MOUNT, '-t', 'ext4', '-o', 'ro,noload,nosuid,nodev', dev, OEM])
+
+
+def digest(path, size):
+    """SHA-256 of the first size bytes, from the eMMC and not from memory"""
+    h = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        while size:
+            b = os.read(fd, min(size, CHUNK))
+            if not b:
+                return ''
+            h.update(b)
+            size -= len(b)
+    finally:
+        os.close(fd)
+    return h.hexdigest()
+
+
+def copy_part(part, fd):
+    f = part.src.f
+    f.seek(part.start)
+    left, synced = part.size, 0
+    while left:
+        buf = f.read(min(left, CHUNK))
+        if not buf:
+            raise Failed('the file ended early')
+        left -= len(buf)
+        view = memoryview(buf)
+        while view:
+            view = view[os.write(fd, view):]
+        synced += 1
+        if synced % 16 == 0:
+            os.fsync(fd)        # never a long queue in front of Klipper
+    os.fsync(fd)
+
+
+def write_at(path, at, data):
+    fd = os.open(path, os.O_WRONLY)
+    try:
+        os.lseek(fd, at, os.SEEK_SET)
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view):]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_part(part, path, new_file=False, name=None):
+    if not new_file and digest(path, part.size) == part.sha256:
+        say('%s: already the same' % part.name)
+        return
+    say('%s: writing %.1f MB' % (name or part.name, part.size / 1e6))
+    fd = os.open(path, os.O_WRONLY | (os.O_CREAT | os.O_TRUNC if new_file else 0), 0o644)
+    try:
+        copy_part(part, fd)
+    finally:
+        os.close(fd)
+    if digest(path, part.size) != part.sha256:
+        raise Failed('%s did not read back as written: this system stays' % part.name)
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_kernel(part, path):
+    """Over the running slot's. The picker's state first, then the slot on
+    trial, then the partition: at each step something starts."""
+    if digest(path, part.size) == part.sha256:
+        say('kernel: already the same')
+        return
+    with open(path, 'rb') as f:
+        old = f.read()
+    tool(OS_TOOL, 'kernel', '%08x' % zlib.crc32(part.src.read(part.start, 2048)))
+    slot('trial', str(TRIES))
+    try:
+        write_part(part, path)
+    except (Failed, OSError):
+        say('putting the old kernel back')
+        with open(path, 'r+b') as f:
+            f.write(old)
+            f.flush()
+            os.fsync(f.fileno())
+        if digest(path, len(old)) == hashlib.sha256(old).hexdigest():
+            slot('confirm')
+            tool(OS_TOOL, 'confirm')
+        raise
+
+
+def data_mounted():
+    """The data partition on /userdata, for the systems' files. From a USB stick,
+    and in the recovery without it, the boot picker left it alone: it is
+    mounted here after the picker's read-only check (u1-boot.sh)"""
+    if PARTS or os.path.ismount('/userdata') or not OS_DIR.startswith('/userdata/'):
+        return
+    r = subprocess.run(['sh', '-c', '. /usr/lib/kiln/u1-boot.sh && dev=$(part userdata) && '
+                        'data_check "$dev" /userdata && mount -t ext4 -o noatime "$dev" /userdata'])
+    if r.returncode:
+        raise Refused("the data partition has errors or doesn't mount: u1-os data says more")
+
+
+def install_kiln(version, kernel, system, target):
+    new = '2' if running_system() == '1' else '1'
+    data_mounted()
+    path = os.path.join(OS_DIR, new + '.img')
+    sums = os.path.join(OS_DIR, new + '.sha256')
+    os.makedirs(OS_DIR, exist_ok=True)
+    if os.path.exists(path + '.new'):       # an install the power cut short
+        os.unlink(path + '.new')
+    st = os.statvfs(OS_DIR)
+    if st.f_bavail * st.f_frsize < system.size + SPARE:
+        raise Refused('not enough free space: %d MB needed'
+                      % ((system.size + SPARE) // 1000000))
+    kernel_path = partition(kernel.name)[0]
+    # "priority 15 tries 0 successful 1"
+    v = values(slot('show'))['SLOT_' + target.upper()].split()
+    if (v[1] == '0' or v[5] != '1') and digest(kernel_path, kernel.size) != kernel.sha256:
+        raise Refused('the file has another kernel, and slot %s has no working system '
+                      'to fall back on' % target)
+    write_part(system, path + '.new', new_file=True, name='system ' + new)
+    with open(sums + '.new', 'w') as f:
+        f.write(system.sha256 + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + '.new', path)
+    os.replace(sums + '.new', sums)
+    sync_dir(OS_DIR)
+    write_kernel(kernel, kernel_path)
+    tool(OS_TOOL, 'use', new)
+    say('Kiln OS %s is system %s and starts next' % (version, new))
+
+
+###########################################################################
+
+def check_update(path, sha256):
+    """a Kiln OS update: (version, kernel, system)"""
+    b = File(path)
+    b.kiln = True
+    if not sha256:
+        raise Refused("a Kiln OS update needs --sha256=SUM, from the release's SHA256SUMS")
+    say('testing the file')
+    system = Part('system', 0, b.size, b)
+    system.sha256 = b.sha256()
+    if system.sha256 != sha256:
+        raise Refused('this update is not the published file: its SHA-256 is %s' % system.sha256)
+    # in memory: the partition is written from it after a print check
+    copy = os.path.join(RUN, 'u1-update.boot.img')
+    try:
+        version = check_system(b, system, copy)
+        k = File(copy)
+    finally:
+        if os.path.exists(copy):
+            os.unlink(copy)             # k keeps it open
+    kernel = Part('boot_' + values(slot('show'))['RUNNING'], 0, k.size, k)
+    kernel.sha256 = k.sha256()
+    if k.size > partition('boot_a')[1] or b.size > partition('system_a')[1]:
+        raise Refused('this update is not for this printer: too large')
+    if not k.check_fit(kernel).get('description', b'').startswith(b'Kiln OS'):
+        raise Refused("this update is not whole: its kernel is not Kiln OS's")
+    say('the file is good: Kiln OS %s' % version)
+    return version, kernel, system
+
+
+def is_update(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read(4) == b'hsqs'
+    except OSError as e:
+        raise Failed('%s: %s' % (path, e.strerror))
+
+
+def check(path, target):
+    b = Bin(path)
+    say('version %s, built %s' % (b.version, b.date))
+    p = b.parts.get('boot_' + target)
+    if p and p.size:
+        b.kiln = b.fit(p).get('description', b'').startswith(b'Kiln OS')
+    if b.kiln:              # stays in the running slot
+        target = 'b' if target == 'a' else 'a'
+    wanted = []
+    for name in WRITTEN:
+        p = b.parts.get('%s_%s' % (name, target))
+        if not p or not p.size:
+            raise Refused('the file has no %s for slot %s' % (name, target))
+        room = partition(p.name)[1]
+        if p.size > room:
+            raise Refused('%s has %d bytes, the partition holds %d' % (p.name, p.size, room))
+        wanted.append(p)
+    say('testing the file')
+    b.verify(wanted)
+    b.check_fit(wanted[1])
+    check_system(b, wanted[2])
+    say('the file is good')
+    return b, wanted
+
+
+def lock_it():
+    lock = open(os.path.join(RUN, 'u1-update.lock'), 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise Refused('an update is running already')
+    return lock
+
+
+def recovery():
+    """The running system, confirmed, over the slot's system partition"""
+    lock = lock_it()                    # held until the end
+    n = running_system()
+    if n == 'u':
+        raise Refused('this system runs from a USB stick: install it first')
+    note = os.path.join(OS_DIR, 'r.sha256')
+    if n == 'r':
+        if os.path.exists(note):        # a firmware file brought another one
+            os.unlink(note)
+        return
+    v = values(slot('show'))
+    if v.get('VALID') != '1' or 'TRY' in v:
+        raise Refused('start-up has not finished yet: try again in a few minutes')
+    if values(tool(OS_TOOL, 'show'))['ORDER'][0] != n:
+        raise Refused('an update is waiting for a reboot')
+    with open(os.path.join(OS_DIR, n + '.sha256')) as f:
+        want = f.read().strip()
+    # The partition itself decides, not the note: a firmware file installed
+    # from Snapmaker's system rewrites it without dropping the note, and the
+    # next start can come before the recovery's own start drops it.
+    src = File(os.path.join(OS_DIR, n + '.img'))
+    path, room = partition('system_' + v['RUNNING'])
+    if src.size > room:
+        raise Refused('system %s does not fit the partition' % n)
+    if digest(path, src.size) != want:
+        if src.sha256() != want:
+            raise Failed('%s.img is damaged' % n)
+        check_idle()
+        say('recovery: writing system %s' % n)
+        body = Part('recovery', SECTOR, src.size - SECTOR, src)
+        write_at(path, 0, bytes(SECTOR))
+        fd = os.open(path, os.O_WRONLY)
+        try:
+            os.lseek(fd, SECTOR, os.SEEK_SET)
+            copy_part(body, fd)
+        finally:
+            os.close(fd)
+        write_at(path, 0, src.read(0, SECTOR))
+        if digest(path, src.size) != want:
+            write_at(path, 0, bytes(SECTOR))
+            raise Failed('the recovery did not read back as written')
+    with open(note + '.new', 'w') as f:
+        f.write(want + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(note + '.new', note)
+    sync_dir(OS_DIR)
+    say('recovery: the same as system %s' % n)
+    lock.close()
+
+
+def install(path, reboot, print_check, sha256=None):
+    lock = lock_it()
+    target = other_slot()
+    running_system()
+    if print_check:
+        check_idle()
+    if is_update(path):
+        version, kernel, system = check_update(path, sha256)
+        b = system.src
+    else:
+        b, wanted = check(path, target)
+        if b.kiln:
+            version, kernel, system = b.version, wanted[1], wanted[2]
+    if print_check:
+        check_idle()                # the test took a while
+    # a file just copied may be in memory only: after a power cut in the next
+    # step it is needed again
+    os.fsync(b.f.fileno())
+    if b.kiln:
+        install_kiln(version, kernel, system, target)
+    else:
+        clear_oem()
+        slot('clear-other')
+        for p in wanted:
+            write_part(p, partition(p.name)[0])
+        slot('written', str(TRIES))
+        say('%s is in slot %s and starts next' % (b.version, target))
+    os.sync()
+    if reboot:
+        say('restarting')
+        subprocess.run([REBOOT])
+    lock.close()
+
+
+def main():
+    args = sys.argv[1:]
+    sums = [a[9:].lower() for a in args if a.startswith('--sha256=')]
+    flags = {a for a in args if a.startswith('--') and not a.startswith('--sha256=')}
+    args = [a for a in args if not a.startswith('--')]
+    known = {'--reboot', '--no-print-check'} if args[:1] == ['install'] else set()
+    if (args != ['recovery'] or sums) and (
+            len(args) != 2 or args[0] not in ('check', 'install')) or flags - known \
+            or len(sums) > 1 or not all(re.fullmatch('[0-9a-f]{64}', x) for x in sums):
+        print(__doc__.strip())
+        return 2
+    try:
+        sha256 = sums[0] if sums else None
+        if args[0] == 'recovery':
+            recovery()
+        elif args[0] == 'install':
+            install(args[1], '--reboot' in flags, '--no-print-check' not in flags, sha256)
+        elif is_update(args[1]):
+            check_update(args[1], sha256)
+        else:
+            check(args[1], other_slot())
+    except Refused as e:
+        say('refused: %s' % e)
+        return 3
+    except (Failed, OSError, subprocess.CalledProcessError) as e:
+        say('failed: %s' % e)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

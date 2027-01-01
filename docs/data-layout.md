@@ -20,8 +20,9 @@ an update lives on the data partition.
   stock's root password, MAC address, saved Wi-Fi networks, Wi-Fi driver
   and per-printer calibration. Kiln OS writes there only in its own
   `kiln-stock-backup/` folder (`ad5x-stock-copy`, Return to Flashforge
-  firmware) and stock's board-update marks (`Update`, `UpdateM`, Return to
-  Flashforge firmware).
+  firmware) and, for stock's own board update, its marks (`Update`,
+  `UpdateM`) and the name of its `IFSCommand` (`ad5x-mcu` before it writes a
+  board, Return to Flashforge firmware).
 
 Paths below are under `/data/ad5x/` unless they start with `/`. "Main" and
 "recovery" say which OS reads or writes a file. Who runs each script, and
@@ -57,12 +58,45 @@ before (`tools/test_data_setup.py`). On a Creator 5:
   next to it in a hand copy) is moved into `backup-full-config-N` and
   replaced by the default, without its `SAVE_CONFIG` block: it is another
   printer's (the AD5X's default on a bring-up `data.img`).
-- Kiln's Klipper stays off: nothing writes `klipper.enable` on the Creator 5
-  (on the AD5X `ad5x-mcu` does, `S60ad5x-eboard`). The owner creates it to
-  turn Kiln's Klipper on; the image has the config, the modules and the
-  boards' waker ready for it.
+- Klipper stays off until the four boards run Kiln's firmware:
+  `creator5-mcu boot` (`S60kiln-boards-wake`) writes it and then creates
+  `klipper.enable`, as `ad5x-mcu` does on the AD5X (`S60ad5x-eboard`).
 - Another printer's image (a codename the script doesn't know) gets the
   shared steps only and no Klipper config.
+
+### On FLSun printers (FLSUN T1, V400)
+
+Kiln OS runs from a microSD card and leaves FLSun's system on the eMMC as
+it is. On the T1 `kiln-flsun-mcu` adds a copy of itself and the mainboard
+backups there (`/opt/kiln-t1-mcu`, `/usr/local/bin/kiln-t1-mcu`) after
+every mainboard backup, so FLSun's firmware can go back without the card;
+the V400's eMMC is never written.
+`/data` is the card's data partition (`KILNDATA`: p7 on the T1, p8 on the
+V400), mounted by `S04kiln-data` before `S05ad5x-data` (which only a new card's
+first start formats), grown to the
+card's end at the first start ([boot-order.md](boot-order.md), "FLSun
+printers"). The rest of the card:
+
+| Where | What |
+|---|---|
+| `/kiln` (`KILNLOG`, FAT) | `wifi.conf` (T1: edited on a computer), `wpa_supplicant.conf` (V400: the saved Wi-Fi, outlives a new rootfs), `mcu-backup/` (the mainboard's firmware backups, `kiln-flsun-mcu`), `mcu-flash.out`, the boot reports and logs |
+| The slot state | Which slot starts and which is on trial (`kiln_slot`, `kiln_try`, `kiln_tries`, `kiln_failed`): T1 one sector of the `misc` partition, V400 `kiln-slot.txt` on `KILNBOOT` (`/run/kilnboot` while a script reads or writes it). Written by U-Boot, `kiln-flsun-update` and `S99kiln-slot` only ([flsun/updates.md](flsun/updates.md)) |
+| `KILNBOOT` `flsun/`, `kiln-kernel.txt` (V400, older cards only) | FLSun's kernel, device tree and Wi-Fi firmware, copied from the pad's eMMC by installers before boot script 3, and the kernel choice. Nothing reads them now: `S99kiln-slot` removes them at start once the card's `boot.scr` is version 3 or newer |
+
+Under `/data/ad5x`:
+
+| File | What | Written by |
+|---|---|---|
+| `t1-mcu.conf` | The mainboard firmware tool's settings: `AUTOFLASH=ask\|yes\|no` (default `ask`); on the V400 also its port and `EMMC=no` (the image's default, `board/flsunv400/t1-mcu.conf`). Yours to edit. | `S60kiln-flsun-mcu` (first start), you |
+| `t1-mcu.json` | The mainboard's firmware version seen at this start, a flash waiting for a power cycle. | `kiln-flsun-mcu` |
+| `wpa_supplicant.conf` | The saved Wi-Fi networks, as on the other printers; the first from `/kiln` (`S39kiln-wifi` on the T1, `S04kiln-data` on the V400). | Kiln's network setup |
+
+In `/run`: `/run/kiln-booted` (start-up finished, `S99kiln-slot`; updates
+wait for it), `/run/kiln/t1-mcu.cfg` (T1: links Klipper to the config for
+the mainboard's firmware, `t1-mcu-kiln.cfg` or `t1-mcu-stock.cfg`),
+`/run/kiln-net/` (V400: the USB Ethernet adapters `kiln-net-hotplug`
+serves), `/run/kiln-t1-mcu-flash.pid` (a flash the root agent runs for
+Klipper).
 
 ## Switches
 
@@ -72,14 +106,14 @@ boot or the next start of the service.
 
 | File | Effect | Default | Read by | Written by |
 |---|---|---|---|---|
-| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. On the Creator 5 also the boards' waker (`S60kiln-boards-wake`). | created by the first start (AD5X); absent (Creator 5) | `S61klipper`, `S60kiln-boards-wake` (Creator 5) | `ad5x-mcu boot` (`S60ad5x-eboard`, AD5X); you (Creator 5) |
+| `klipper.enable` | Klipper starts at boot. Created once the boards run Kiln's Klipper firmware. On the Creator 5 also the boards' waker (`S60kiln-boards-wake`). | created by the first start that finds every board on it | `S61klipper`, `S60kiln-boards-wake` (Creator 5) | `ad5x-mcu boot` (`S60ad5x-eboard`, AD5X); `creator5-mcu boot` (`S60kiln-boards-wake`, Creator 5) |
 | `ifs-klipper.enable` | The IFS runs Klipper firmware: `ad5x-mcu` flashes it and keeps it current, `S61klipper` adds its `[mcu ifs]` config. Without it the IFS keeps Flashforge's firmware and `ifs.py` talks to that. | absent | `S61klipper`, `ad5x-mcu`, `ad5x_plugins.py` | you; the IFS firmware switch (`S68ad5x-update-agent`) creates it for a switch to Klipper; `ad5x-mcu flash-ifs` with Flashforge's `ifs.hex` (or `stock`) removes it |
 | `ifs-switch.enable` | The owner allows the IFS firmware switch (Settings > Devices > IFS firmware, `POST /machine/kiln_os/ifs_firmware`): without it (and without `ifs-klipper.enable`, which counts too) a switch to Klipper is refused and the screen hides the row. The way back to stock needs none. `docs/ad5x/mcu-flashing.md`, "IFS firmware switch". | absent | `S68ad5x-update-agent`, Moonraker `kiln_os` | you, as root (or a plugin's root script you allowed); the switch keeps it when it puts stock back on an IFS that had `ifs-klipper.enable` |
-| `kiln-host.enable` | Klipper runs on the Rust host kiln-host instead of Python klippy when it can (a test feature, `docs/kiln-host.md`). May hold `bin=` and `ready_timeout=` lines. Read at each start of Klipper. | absent | `S61klipper` (`ad5x_plugins.py host`), Moonraker `kiln_os` | you, as root; `KILN_HOST_ON` / `POST /machine/kiln_os/kiln_host` through `S68ad5x-update-agent` (renames `kiln-host.enable.off` back, else creates it empty) |
-| `kiln-host.enable.off` | The kiln-host switch, switched off with `KILN_HOST_OFF` / `POST /machine/kiln_os/kiln_host?enable=false`: kept so its `bin=` and `ready_timeout=` lines come back at the next on. Nothing reads it while it has this name; delete it to forget the lines. | absent | `S68ad5x-update-agent`, Moonraker `kiln_os` (`saved_off`) | `S68ad5x-update-agent` (renamed from `kiln-host.enable`; an older one is replaced) |
+| `kiln-host.enable` | Klipper runs on the Rust host kiln-host instead of Python klippy when it can (a test feature, `docs/kiln-host.md`). May hold `bin=` and `ready_timeout=` lines. Read at each start of Klipper. | absent: the printer's default applies (kiln-host on the AD5X, Python klippy elsewhere), unless `kiln-host.enable.off` is there | `S61klipper` (`ad5x_plugins.py host`), Moonraker `kiln_os` | you, as root; `KILN_HOST_ON` / `POST /machine/kiln_os/kiln_host` through `S68ad5x-update-agent` (renames `kiln-host.enable.off` back, else creates it empty) |
+| `kiln-host.enable.off` | The kiln-host switch, switched off with `KILN_HOST_OFF` / `POST /machine/kiln_os/kiln_host?enable=false`: kept so its `bin=` and `ready_timeout=` lines come back at the next on. While it is there (and `kiln-host.enable` isn't) kiln-host stays off, also where it is the printer's default (the AD5X); with both files gone the default applies again. | absent | `S61klipper` (`ad5x_plugins.py host`), `S68ad5x-update-agent`, Moonraker `kiln_os` (`saved_off`) | `S68ad5x-update-agent` (renamed from `kiln-host.enable`, an older one is replaced; created empty when there was none) |
 | `kiln-agent.enable` | The root update agent's loop runs as the Rust program `/usr/bin/kiln-agent` instead of the shell script (a test feature, `docs/kiln-agent.md`): the same requests and answers. May hold a `bin=` line (an absolute path to another binary, root's and not writable by group or others, nor any folder above it: not in `/tmp`). Read when `S68ad5x-update-agent` starts its loop; when kiln-agent stops other than after a reboot, the shell loop takes over until the next start. | absent | `S68ad5x-update-agent` (`rust_agent`) | you, as root |
 | `mainboard-reset.disable` | Creator 5 image only: `S59kiln-mainboard-reset` leaves the main board's NRST and BOOT0 (GPIO 49/50) alone at start: no claim, no pulse. Klipper's guard and `kiln-mainboard-reset` by hand still work (as root; Klipper's user can't claim the pins). For the hardware checks of [creator5/mainboard-firmware.md](creator5/mainboard-firmware.md), "Stage S". | absent (one pulse at every start) | `S59kiln-mainboard-reset` | you |
-| `mcu.disable` | `ad5x-mcu boot` only starts the eboard and flashes nothing. | absent | `ad5x-mcu` | you |
+| `mcu.disable` | `ad5x-mcu boot` only starts the eboard and flashes nothing. On the Creator 5 `creator5-mcu boot` writes nothing. | absent | `ad5x-mcu`, `creator5-mcu` | you |
 | `helixscreen.disable` | HelixScreen does not start. (Older docs say `helixscreen.enable`: the screen is on by default now.) | absent | `S70helixscreen` | you |
 | `helixscreen.drm` | HelixScreen draws through DRM instead of `/dev/fb0`, where the kernel has a DRM device (`/dev/dri/card0`: the opt-in 7.3). Ignored on 6.6 and stock. | absent | `S70helixscreen` | you |
 | `wifi.disable` | No Wi-Fi at all: `wpa_supplicant` does not start, and in the main OS on NetworkManager `wlan0` is left unmanaged and down, so the screen has nothing to switch on. The screen's own Wi-Fi switch is separate (HelixScreen's `settings.json`; rfkill, or `nmcli radio wifi` on NetworkManager). | absent | `S42ad5x-wifi` (main and recovery), `S40ad5x-network` (main) | you |
@@ -93,7 +127,7 @@ boot or the next start of the service.
 | `kernel/cmdline-extra` | Extra kernel options added at the end of Kiln's kernel command line (for tests; `loglevel=8` brings the full console back). In standard memory a `mem=` word at 0x30000000 there is taken out. | absent | `S00ad5x-kernel` | you |
 | `ssh/screen-reset.disable` | The touch screen's Reset root password (Settings > System) is turned off: the update agent refuses it. A factory reset still sets the password to `root` and removes this file. Root's, 0600, in root's 0700 `ssh/`; unlike the other switches, anything at this name (a link, a folder) counts, so an odd file never turns the reset back on. Never made by boot, install or update. | absent (the reset works) | `S68ad5x-update-agent`, `ad5x-passwd --status` | `ad5x-passwd --lock-reset` / `--unlock-reset` (SSH or a terminal only), `S68ad5x-update-agent` (removes it at a factory reset) |
 | `umask-ssh` | `077`: root's SSH sessions create private files (umask 077) instead of 022. | absent (022) | `S50dropbear` (main) | `ad5x-umask off` / `on` |
-| `klipper-mlock.disable` | Klipper's memory is not locked in RAM (`ad5x_mlock`), from klippy's next start. | absent (locked) | `klipper/ad5x/extras/ad5x_mlock.py` | you |
+| `klipper-mlock.disable` | Klipper's memory is not locked in RAM (`ad5x_mlock`), from klippy's next start. | absent (locked) | `klipper/common/extras/ad5x_mlock.py` | you |
 | `stock-copy.disable` | The main OS makes no second copy of the saved stock system on the usershare partition (`kiln-stock-backup/`). | absent | `S99ad5x-stock-copy` | you |
 | `netconsole` | Kiln's own boot loader only: U-Boot's console goes over UDP (port 6666) to the computer whose IPv4 address is the file's first line; output only. | absent | Kiln's U-Boot (patches 0047, 0048) | you |
 | `netconsole-input` | With `netconsole`: U-Boot also takes keys from the network. | absent | Kiln's U-Boot (patch 0048) | you |
@@ -236,7 +270,7 @@ Main OS:
 | `/run/ad5x/ifs-mcu/*.cfg` | The IFS's `[mcu ifs]` config, while it answers as Klipper and no plugin drives it | `S61klipper`, `ad5x_plugins.py` | Klipper (`ifs.cfg` includes it) |
 | `/run/ad5x/ifs-klipper` | The IFS answered as Klipper at this start | `S61klipper` | `ad5x_plugins.py` |
 | `/run/moonraker/moonraker.conf` | Moonraker's top config (includes `moonraker-updates.conf`, your `moonraker.conf`, the plugins' list) | `S62moonraker` | Moonraker |
-| `/run/nginx/fluidd-root.conf` | Which Fluidd nginx serves (`root ...;`); also nginx's pid and temp files | `S61ad5x-web`, `S63nginx` | nginx |
+| `/run/nginx/fluidd-root.conf` | Which web interface (Fluidd or Mainsail) and which copy nginx serves (`root ...;`); also nginx's pid and temp files | `S61ad5x-web`, `ad5x-webui`, `S63nginx` | nginx |
 | `/run/ad5x-camera/`, `/run/ad5x-screen.pid`, `/run/ad5x-clock.pid`, `/run/ad5x-watchdog.pid`, `/run/ad5x-update-agent.pid`, `/run/ad5x-plugin-boot.pid`, `/run/ad5x-plugin-root/`, `/var/run/{klipper,moonraker,helixscreen}.pid` | pid files | the scripts | the scripts' `stop` |
 | `/run/ad5x-target`, `/run/ad5x-recovery-write.pid` | Mount point and lock while a slot is written | `ad5x-update`, `ad5x-boot-recovery` | the same |
 
@@ -264,6 +298,7 @@ Recovery OS:
 | `/data/config/mod_data/` | zMod's files, read once by `S05ad5x-data` to carry plugin choices over (the AD5X only). Kiln OS never changes them. |
 | `/data/config/printer.cfg` | Stock's Klipper config. Kiln OS doesn't use it. Return to Flashforge firmware turns `[include]` lines stock's Klipper can't load (zMod leftovers) into comments (`#kiln-off ...`); the old file stays as `printer.cfg.before-kiln-return`. If it can't be written, it is left as it was and the return goes on (`cfg=failed` in `/data/ad5x/return-stock/state`). |
 | usershare `kiln-stock-backup/` | The second copy of `/data/ad5x/stock` (`kernel.img`, `rootfs.squashfs`, `SHA256SUMS`, `MANIFEST.txt`, `boot.img` + `.sha256` + `.info`). `S99ad5x-stock-copy` (main OS), `ad5x-bootloader-install` step 0, and Return to Flashforge firmware (`boot.img` only; a failed copy is recorded as `usboot=failed` and tried again by a later run). A `boot.img` there stays when a newer copy has none. A new copy is made next to the old one; when there is no room for both, the old one's big files go first, unless it holds the only `boot.img` that checks. |
+| `/data/kiln/` | AD5M only: the two systems Kiln OS starts from (`a`, `b`), `start` (the first program the kernel runs), what the last starts did (`start.log`, `last-start/`) and `confirmed` once a start was good. Written by the installer, `kiln-boot`, `kiln-start` and `S99kiln-boot` ([ad5m/README.md](ad5m/README.md)). |
 | `/etc/kiln-version`, `/etc/ad5x-release`, `/etc/ad5x-recovery`, `/etc/ad5x-recovery-id`, `/usr/lib/os-release` | Read-only release marks in the image (version, which OS, recovery content ID, `AD5X_PLUGIN_API`) |
 
 ## Rules for new files

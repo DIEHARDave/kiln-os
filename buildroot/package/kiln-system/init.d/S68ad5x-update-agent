@@ -112,7 +112,12 @@
 # the device's installer /usr/lib/kiln/device/os-update with the owner's
 # switch /data/ad5x/os-updates.enable (device_install_request), and
 # "boot-recovery", handed to the device's /usr/lib/kiln/device/boot-recovery
-# where the image has one (device_boot_recovery_request). Nothing of
+# where the image has one (device_boot_recovery_request), "return-stock"
+# likewise with .../return-stock (device_return_stock_request), and
+# "t1-mcu-flash" (Klipper's KILN_MCU_FLASH on the FLSun printers), handed
+# to the device's /usr/lib/kiln/device/mcu-flash where the image has one
+# (device_mcu_flash_request); "adxl-flash" (KILN_ADXL_FLASH, the FLSUN
+# V400's accelerometer board) likewise to .../device/adxl-flash. Nothing of
 # the AD5X's (its slots, kernel, recovery OS, IFS, screen, memory, web
 # interface or kiln-host requests, the Rust agent) runs there. Without the
 # marker: nothing at all, as before.
@@ -1202,6 +1207,9 @@ screen_agent() {
 DEV_DIR=${KILN_DEVICE_DIR:-/usr/lib/kiln/device}
 OS_UPDATE=$DEV_DIR/os-update
 BOOT_RECOVERY=$DEV_DIR/boot-recovery
+RETURN_STOCK=$DEV_DIR/return-stock
+MCU_FLASH=$DEV_DIR/mcu-flash
+ADXL_FLASH=$DEV_DIR/adxl-flash
 OS_UPDATES_ON=${AD5X_DATA:-/data}/ad5x/os-updates.enable
 
 # device_install_request: Moonraker's "install" (file name, sha256) in the
@@ -1279,21 +1287,36 @@ device_install_request() {
 # start), anything else failed. Refused while a print may run, as on the
 # AD5X.
 device_boot_recovery_request() {
+	device_boot_request boot-recovery "$BOOT_RECOVERY" "boot into recovery" \
+		"this image has no recovery to boot into on request"
+}
+
+# device_return_stock_request: "return-stock" (POST
+# /machine/kiln_os/return_stock) the same way, with the device's
+# "$RETURN_STOCK --no-reboot" (feature os.return_stock; the Snapmaker U1's
+# starts the vendor's firmware in the other slot).
+device_return_stock_request() {
+	device_boot_request return-stock "$RETURN_STOCK" "return to the vendor's firmware" \
+		"this image can't put the vendor's firmware back"
+}
+
+# device_boot_request REQUEST PROGRAM WHAT NONE: the two above
+device_boot_request() {
 	local out rc why
-	rm -f $D/boot-recovery
-	if [ ! -x $BOOT_RECOVERY ]; then
-		log "boot into recovery refused: no $BOOT_RECOVERY"
-		say "refused: this image has no recovery to boot into on request"
+	rm -f "$D/$1"
+	if [ ! -x "$2" ]; then
+		log "$3 refused: no $2"
+		say "refused: $4"
 		return
 	fi
-	if busy "boot into recovery"; then
+	if busy "$3"; then
 		return
 	fi
-	out=$("$BOOT_RECOVERY" --no-reboot 2>&1)
+	out=$("$2" --no-reboot 2>&1)
 	rc=$?
 	case $rc in
 	0)
-		log "boot into recovery: $(printf '%s\n' "$out" | tail -n 1); rebooting"
+		log "$3: $(printf '%s\n' "$out" | tail -n 1); rebooting"
 		say "rebooting"
 		sync
 		sleep 2
@@ -1301,19 +1324,68 @@ device_boot_recovery_request() {
 		exit 0 ;;
 	3)
 		why=$(printf '%s\n' "$out" | tail -n 1 | sed 's/^[a-z-]*: //')
-		log "boot into recovery refused: $why"
+		log "$3 refused: $why"
 		say "refused: $why" ;;
 	*)
-		log "$BOOT_RECOVERY failed (exit $rc): $out"
-		say "failed: the boot into recovery (exit $rc), see $LOG" ;;
+		log "$2 failed (exit $rc): $out"
+		say "failed: the $3 (exit $rc), see $LOG" ;;
 	esac
+}
+
+# device_mcu_flash_request: Klipper's "t1-mcu-flash" (KILN_MCU_FLASH, the
+# mainboard firmware prompt's Flash button) in the device mode: the
+# device's "$MCU_FLASH", started detached (it stops Klipper, takes 5 to 17
+# minutes and keeps its own log and PID file), refused while a print may
+# run.
+device_mcu_flash_request() {
+	rm -f $D/t1-mcu-flash
+	if [ ! -x $MCU_FLASH ]; then
+		log "mainboard flash refused: no $MCU_FLASH"
+		say "refused: this image can't flash the mainboard on request"
+		return
+	fi
+	if busy "mainboard flash"; then
+		return
+	fi
+	log "mainboard flash: starting $MCU_FLASH"
+	setsid "$MCU_FLASH" < /dev/null >> $LOG 2>&1 &
+	say "flashing"
+}
+
+# device_adxl_flash_request: Klipper's "adxl-flash" (KILN_ADXL_FLASH, the
+# accelerometer board prompt's Flash or Check button) in the device mode:
+# the device's "$ADXL_FLASH" (the FLSUN V400), started detached (about 2
+# minutes over USB; it restarts Klipper at the end, keeps its own log and
+# PID file), refused while a print may run.
+device_adxl_flash_request() {
+	rm -f $D/adxl-flash
+	if [ ! -x $ADXL_FLASH ]; then
+		log "accelerometer flash refused: no $ADXL_FLASH"
+		say "refused: this image can't flash the accelerometer board"
+		return
+	fi
+	if busy "accelerometer flash"; then
+		return
+	fi
+	log "accelerometer flash: starting $ADXL_FLASH"
+	setsid "$ADXL_FLASH" < /dev/null >> $LOG 2>&1 &
+	say "flashing"
 }
 
 # device_once: one round of the device mode's loop
 device_once() {
 	moonraker_restart_request
+	if [ -e $D/t1-mcu-flash ] || [ -L $D/t1-mcu-flash ]; then
+		device_mcu_flash_request
+	fi
+	if [ -e $D/adxl-flash ] || [ -L $D/adxl-flash ]; then
+		device_adxl_flash_request
+	fi
 	if [ -f $D/boot-recovery ]; then
 		device_boot_recovery_request
+	fi
+	if [ -f $D/return-stock ]; then
+		device_return_stock_request
 	fi
 	if [ -e $D/install ] || [ -L $D/install ]; then
 		device_install_request
@@ -1336,10 +1408,11 @@ device_main() {
 		[ -f /data/ad5x/kiln-os.token ] &&
 			chown root:klipper /data/ad5x/kiln-os.token &&
 			chmod 640 /data/ad5x/kiln-os.token
-		rm -f $D/install $D/boot-recovery $D/status
+		rm -f $D/install $D/boot-recovery $D/return-stock \
+			$D/t1-mcu-flash $D/adxl-flash $D/status
 		mkdir -p $STAGE && chown root:root $STAGE && chmod 700 $STAGE
 		rm -f $STAGE/r.*/* 2>/dev/null; rmdir $STAGE/r.* 2>/dev/null; rm -f $STAGE/s.*
-		for r in install boot-recovery status; do
+		for r in install boot-recovery return-stock status; do
 			if [ -d $D/$r ] && [ ! -L $D/$r ]; then
 				log "start: $D/$r is a folder; moved out of the way"
 				discard $r

@@ -1,0 +1,107 @@
+From 30ce157a7ffd2fc52680abae05ae66d43d3ae4af Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Thu, 24 Dec 2026 00:59:23 +0000
+Subject: [PATCH 25/26] arm64: dts: allwinner: a100: add the RTC
+
+The RTC at 0x07000000 (interrupt SPI 108, from FLSun's device tree),
+with the R329 fallback. Its CCU provides osc32k and iosc, so the fixed
+osc32k and iosc clocks go, and the CCU, pin controllers and R_CCU take
+them from the RTC, as on the H616.
+
+Without an RTC node nothing managed the RTC: its 32k fanout, which
+boards use as a Wi-Fi/Bluetooth module's LPO, stayed off from reset.
+
+Tested on the FLSun Speeder Pad (A133): rtc0 registers and keeps time
+across warm reboots, hwclock reads and writes it.
+
+---
+ .../arm64/boot/dts/allwinner/sun50i-a100.dtsi | 35 +++++++++----------
+ 1 file changed, 16 insertions(+), 19 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+index 64830541a..c45be50be 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+@@ -6,6 +6,7 @@
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/clock/sun50i-a100-ccu.h>
+ #include <dt-bindings/clock/sun50i-a100-r-ccu.h>
++#include <dt-bindings/clock/sun6i-rtc.h>
+ #include <dt-bindings/reset/sun50i-a100-ccu.h>
+ #include <dt-bindings/reset/sun50i-a100-r-ccu.h>
+ #include <dt-bindings/clock/sun8i-de2.h>
+@@ -74,21 +75,6 @@ dcxo24M: dcxo24M-clk {
+ 		#clock-cells = <0>;
+ 	};
+ 
+-	iosc: internal-osc-clk {
+-		compatible = "fixed-clock";
+-		clock-frequency = <16000000>;
+-		clock-accuracy = <300000000>;
+-		clock-output-names = "iosc";
+-		#clock-cells = <0>;
+-	};
+-
+-	osc32k: osc32k-clk {
+-		compatible = "fixed-clock";
+-		clock-frequency = <32768>;
+-		clock-output-names = "osc32k";
+-		#clock-cells = <0>;
+-	};
+-
+ 	timer {
+ 		compatible = "arm,armv8-timer";
+ 		interrupts = <GIC_PPI 13
+@@ -149,7 +135,7 @@ sram_a2: sram@100000 {
+ 		ccu: clock@3001000 {
+ 			compatible = "allwinner,sun50i-a100-ccu";
+ 			reg = <0x03001000 0x1000>;
+-			clocks = <&dcxo24M>, <&osc32k>, <&iosc>;
++			clocks = <&dcxo24M>, <&rtc CLK_OSC32K>, <&rtc CLK_IOSC>;
+ 			clock-names = "hosc", "losc", "iosc";
+ 			#clock-cells = <1>;
+ 			#reset-cells = <1>;
+@@ -223,7 +209,7 @@ pio: pinctrl@300b000 {
+ 				     <GIC_SPI 58 IRQ_TYPE_LEVEL_HIGH>,
+ 				     <GIC_SPI 59 IRQ_TYPE_LEVEL_HIGH>,
+ 				     <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
+-			clocks = <&ccu CLK_APB1>, <&dcxo24M>, <&osc32k>;
++			clocks = <&ccu CLK_APB1>, <&dcxo24M>, <&rtc CLK_OSC32K>;
+ 			clock-names = "apb", "hosc", "losc";
+ 			gpio-controller;
+ 			#gpio-cells = <3>;
+@@ -734,10 +720,21 @@ tcon_lcd0_out: port@1 {
+ 			};
+ 		};
+ 
++		rtc: rtc@7000000 {
++			compatible = "allwinner,sun50i-a100-rtc",
++				     "allwinner,sun50i-r329-rtc";
++			reg = <0x07000000 0x400>;
++			interrupts = <GIC_SPI 108 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&r_ccu CLK_R_AHB_BUS_RTC>, <&dcxo24M>,
++				 <&r_ccu CLK_R_AHB>;
++			clock-names = "bus", "hosc", "ahb";
++			#clock-cells = <1>;
++		};
++
+ 		r_ccu: clock@7010000 {
+ 			compatible = "allwinner,sun50i-a100-r-ccu";
+ 			reg = <0x07010000 0x300>;
+-			clocks = <&dcxo24M>, <&osc32k>, <&iosc>,
++			clocks = <&dcxo24M>, <&rtc CLK_OSC32K>, <&rtc CLK_IOSC>,
+ 				 <&ccu CLK_PLL_PERIPH0>;
+ 			clock-names = "hosc", "losc", "iosc", "pll-periph";
+ 			#clock-cells = <1>;
+@@ -757,7 +754,7 @@ r_pio: pinctrl@7022000 {
+ 			compatible = "allwinner,sun50i-a100-r-pinctrl";
+ 			reg = <0x07022000 0x400>;
+ 			interrupts = <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>;
+-			clocks = <&r_ccu CLK_R_APB1>, <&dcxo24M>, <&osc32k>;
++			clocks = <&r_ccu CLK_R_APB1>, <&dcxo24M>, <&rtc CLK_OSC32K>;
+ 			clock-names = "apb", "hosc", "losc";
+ 			gpio-controller;
+ 			#gpio-cells = <3>;
+-- 
+2.53.0
+

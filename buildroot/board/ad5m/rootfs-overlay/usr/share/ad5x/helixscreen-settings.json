@@ -1,0 +1,100 @@
+{
+  "active_printer_id": "default",
+  "config_version": 37,
+  "display": {
+    "bed_mesh_render_mode": 0,
+    "dim_brightness": 30,
+    "dim_sec": 600,
+    "drm_device": "",
+    "gcode_render_mode": 0,
+    "gpu_3d_blocked": false,
+    "gpu_blur_blocked": false,
+    "page_scroll_buttons": true,
+    "rotate": 0,
+    "rotation_probed": true,
+    "sleep_sec": 3600,
+    "animations_enabled": false
+  },
+  "input": {
+    "calibration": {
+      "a": 1.0,
+      "b": 0.0,
+      "c": 0.0,
+      "d": 0.0,
+      "e": 1.0,
+      "f": 0.0,
+      "valid": false
+    },
+    "debug_touches": false,
+    "scroll_limit": 10,
+    "scroll_throw": 25,
+    "touch_device": "",
+    "touch_range": {
+      "valid": true,
+      "swap_axes": false,
+      "min_x": 318,
+      "max_x": 3757,
+      "min_y": 3457,
+      "max_y": 634,
+      "rotation": 0
+    }
+  },
+  "language": "en",
+  "motion": {
+    "jog_mode": 1
+  },
+  "plugin_install_declined": true,
+  "printers": {
+    "default": {
+      "default_macros": {
+        "cooldown": "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=0"
+      },
+      "heaters": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "temp_sensors": {
+        "bed": "heater_bed",
+        "hotend": "extruder"
+      },
+      "fans": {
+        "hotend": "heater_fan heat_fan",
+        "part": "fan"
+      },
+      "filament_sensors": {
+        "master_enabled": true,
+        "sensors": [
+          {
+            "enabled": true,
+            "klipper_name": "filament_switch_sensor runout_sensor",
+            "role": "runout",
+            "type": "switch"
+          }
+        ]
+      },
+      "leds": {
+        "selected": [
+          "led case_light"
+        ],
+        "selected_strips": [
+          "led case_light"
+        ]
+      },
+      "hostname": "kiln-ad5m",
+      "printer_name": "kiln-ad5m",
+      "type": "FlashForge Adventurer 5M",
+      "preset": "ad5m",
+      "preset_applied": "ad5m",
+      "moonraker_host": "127.0.0.1",
+      "moonraker_port": 7125,
+      "moonraker_api_key": false,
+      "wizard_completed": true
+    }
+  },
+  "telemetry_enabled": false,
+  "tour": {
+    "completed": true,
+    "last_seen_version": 2
+  },
+  "wizard_completed": true
+}

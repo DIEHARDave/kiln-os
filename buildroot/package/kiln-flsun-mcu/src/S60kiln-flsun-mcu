@@ -1,0 +1,51 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The mainboard's Klipper firmware, before Klipper starts (kiln-flsun-mcu boot):
+# AUTOFLASH in /data/ad5x/t1-mcu.conf, default ask (check and report only).
+umask 022
+
+CONF=/data/ad5x/t1-mcu.conf
+
+case "$1" in
+start)
+	# Kept on the data partition. Builds before Kiln OS 1.3 kept the
+	# settings and the state in /etc/kiln, bound from /data/kiln/etc: moved
+	# here once
+	for f in t1-mcu.conf t1-mcu.json; do
+		[ -f /data/ad5x/$f ] || [ ! -f /data/kiln/etc/$f ] ||
+			install -D -m 0644 /data/kiln/etc/$f /data/ad5x/$f
+	done
+	[ -f "$CONF" ] || install -D -m 0644 /usr/share/kiln/t1-mcu.conf "$CONF"
+	# FLSUN V400 cards from before 2026-12-24 named the mainboard by hub
+	# port 1.4, which becomes 1.3 when a camera is plugged in: that exact
+	# line, once, to the USB id the new default uses (t1-mcu.conf)
+	old=/dev/serial/by-path/platform-5200000.ehci1-controller-usb-0:1.4:1.0-port0
+	! grep -qx "DEVICE=$old" "$CONF" ||
+		sed -i "s|^DEVICE=$old\$|DEVICE=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0|" "$CONF"
+	# CARD_WRITE (the V400: no) came after older cards made their copy:
+	# added once, as the default carries it, when the copy has no such line
+	card=$(grep -m1 "^CARD_WRITE=" /usr/share/kiln/t1-mcu.conf 2>/dev/null)
+	[ -z "$card" ] || grep -q "^CARD_WRITE=" "$CONF" ||
+		printf "\n# The mainboard card can't be written from Kiln OS (t1-mcu.conf)\n%s\n" \
+			"$card" >> "$CONF"
+	# ADXL (the V400: yes) came later too: the same, once
+	adxl=$(grep -m1 "^ADXL=" /usr/share/kiln/t1-mcu.conf 2>/dev/null)
+	[ -z "$adxl" ] || grep -q "^ADXL=" "$CONF" ||
+		printf "\n# The accelerometer's USB board (kiln-flsun-adxl; t1-mcu.conf)\n%s\n" \
+			"$adxl" >> "$CONF"
+	/usr/bin/kiln-flsun-mcu boot </dev/null 2>&1 | logger -t kiln-flsun-mcu
+	# The V400's accelerometer board: its Klipper config in
+	# /run/kiln/adxl/ when it runs Kiln OS's firmware, else none (Klipper
+	# needs the same version on every MCU), and its state for the prompt
+	if grep -q "^ADXL=yes" "$CONF" && [ -x /usr/bin/kiln-flsun-adxl ]; then
+		/usr/bin/kiln-flsun-adxl boot </dev/null 2>&1 | logger -t kiln-flsun-adxl
+	fi
+	;;
+stop|restart|reload)
+	;;
+*)
+	echo "Usage: $0 {start|stop}"
+	exit 1
+	;;
+esac
+exit 0

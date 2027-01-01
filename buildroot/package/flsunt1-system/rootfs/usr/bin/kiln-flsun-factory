@@ -1,0 +1,818 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""FLSun's factory system back on the FLSUN T1's eMMC (EXPERIMENTAL).
+
+usage: kiln-flsun-factory prepare IMAGE [--out DIR]
+       kiln-flsun-factory write [DIR] [--yes] [--keep-mcu]
+       kiln-flsun-factory status
+
+FLSun's factory image (T1_x.y.z.img, an RKFW file from FLSun) is what
+FLSun's own flashing tool writes. This writes the same partitions with
+Kiln OS's tools, from a USB stick, so no computer and no OTG cable are
+needed. FLSun's loader (sectors 34 to 16383) and sector 0 are never
+written; they are FLSun's and stay as they are.
+
+prepare: checks IMAGE (its MD5, its partition layout: FLSun's T1 layout
+only), unpacks uboot, boot, recovery and rootfs into DIR (default:
+kiln-factory/ at the top of IMAGE's stick), makes FLSun's partition table
+for this eMMC (emmc-gpt.py flsun) and writes DIR/plan.txt. Writes nothing
+to the eMMC. Needs about 3.5 GB free on the stick.
+
+write: writes what prepare made to the eMMC (flsun-factory-write):
+FLSun's partition table, then rootfs, recovery, boot and FLSun's U-Boot,
+each read back; misc and backup are cleared. Everything on the eMMC is
+gone after it: Kiln OS, /data, a printer.cfg on it.
+  - From a Kiln OS microSD card: writes it now. Take the card out and
+    restart after it.
+  - Kiln OS on the eMMC: it can't write the eMMC it runs from. It puts the
+    RAM tool on KILNLOG, asks U-Boot to start it once (kiln_ram=factory)
+    and restarts; the RAM tool finds the stick's kiln-factory/, writes,
+    and restarts into FLSun's system. DIR must be kiln-factory/ at the top
+    of a USB stick then.
+FLSun's system grows its file system at its first start (FLSun's
+resize-helper), so that start takes longer.
+
+The mainboard: FLSun's Klipper talks only to FLSun's mainboard firmware
+("MCU Protocol error" with Kiln OS's or DeltaKit's). Before it writes,
+write saves Kiln OS's firmware backups (/kiln/mcu-backup) to DIR/
+mcu-backup, imports the backups in the USB installer's settings backups
+on the stick (kiln-usb-install/flsun-settings-*.tar.gz), and puts FLSun's
+firmware back with kiln-flsun-mcu flash-stock (T1 Pro: installed at the
+next power-on; a mainboard card that doesn't answer leaves the file in
+DIR/mainboard-firmware/ for a computer). With no backup of FLSun's
+firmware, or a mainboard that doesn't answer, it refuses; --keep-mcu
+writes anyway and leaves the mainboard as it is (DeltaKit, installed
+again, talks to Kiln OS's firmware).
+
+Both work in the background, and the terminal only shows their output: a
+lost SSH connection or Ctrl-C doesn't stop them. The log goes on
+(/kiln/flsun-factory.log). Only one runs at a time, and none beside
+kiln-emmc-install (they share its lock). They show their progress on the
+touchscreen too (screen-log.py; the screen's program is stopped meanwhile).
+
+status: whether one is running, how the last one ended, what the stick says
+about a write that a power cut stopped, and the end of the log.
+
+A power cut while write erases or writes the eMMC leaves no system on it.
+The loader is never written, so the printer still starts from a Kiln OS
+microSD card: start it from one, with the stick in, and run write again.
+
+Exit: 0 done (write from the eMMC: the restart is under way), 3 refused
+(nothing written), 1 failed.
+"""
+import fcntl
+import glob
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import urllib.request
+
+# KILN_FACTORY_TEST_DISK / _LIB: tests on a build host (a loop device, the
+# tree's scripts); no checks that need the printer then
+TEST = os.environ.get('KILN_FACTORY_TEST_DISK', '')
+EMMC = '/dev/' + (TEST or 'mmcblk0')
+SEC = 512
+LIB = '/usr/lib/kiln'
+if TEST:
+    LIB = os.environ.get('KILN_FACTORY_TEST_LIB', LIB)
+GPT = LIB + '/emmc-gpt.py'
+WRITER = LIB + '/flsun-factory-write'
+RAMDISK = '/usr/share/kiln/ram-tool.cpio.gz'
+KILNLOG = '/kiln'
+BOOTSCR = '/usr/share/kiln/boot.scr'
+STATE_OFF = (24576 + 2048) * SEC
+CHUNK = 4 << 20
+DIRNAME = 'kiln-factory'
+# prepare and write show their progress on the touchscreen too
+SCREEN_LOG = '/usr/lib/kiln/screen-log.py'
+# kiln-emmc-install's lock: only one of the two may write the eMMC
+LOCK = '/run/kiln-emmc-install.lock'
+# "running" while prepare or write works, then its exit status
+RCF = '/run/kiln-flsun-factory.rc'
+LOG_NAME = 'flsun-factory.log'
+# the background job's own start of this script: the lock's descriptor
+JOB_ENV = 'KILN_FACTORY_JOB'
+# what flsun-factory-write notes on the stick: "writing STEP" or "done"
+STATE_NAME = 'write-state.txt'
+CARD_HELP = ('start the printer from a Kiln OS microSD card (the T1 Pro\'s '
+             'card\nimage from a Kiln OS release) with this USB stick in, '
+             'and run\nkiln-flsun-factory write again.')
+# the mainboard's firmware (kiln-flsun-mcu) and Kiln OS's backups of it
+MCU_TOOL = '/usr/bin/kiln-flsun-mcu'
+MCU_BACKUPS = '/kiln/mcu-backup'
+# FLSun's T1 layout, as its parameter.txt gives it; anything else is refused
+MTDPARTS = ('mtdparts=rk29xxnand:0x00002000@0x00004000(uboot),'
+            '0x00002000@0x00006000(misc),0x00010000@0x00008000(boot),'
+            '0x00010000@0x00018000(recovery),0x00010000@0x00028000(backup),'
+            '-@0x00038000(rootfs:grow)')
+ROOT_UUID = 'uuid:rootfs=614e0000-0000-4b53-8000-1d28000054a9'
+# written in this order: U-Boot last, so FLSun's U-Boot only starts once
+# its system is all there
+PARTS = [('rootfs', 229376, None), ('recovery', 98304, 65536),
+         ('boot', 32768, 65536), ('uboot', 16384, 8192)]
+
+
+def die(msg, code=3):
+    print('kiln-flsun-factory: ' + msg, file=sys.stderr)
+    sys.exit(code)
+
+
+class Progress:
+    """Prints how far a long read has got, every 10 percent."""
+
+    def __init__(self, what, total):
+        self.what = what
+        self.total = max(total, 1)
+        self.shown = 0
+
+    def at(self, done):
+        pct = done * 100 // self.total
+        if pct >= self.shown + 10:
+            self.shown = pct - pct % 10
+            print('  %s: %d%%' % (self.what, self.shown), flush=True)
+
+
+def log_path():
+    """KILNLOG, or /run when it isn't there"""
+    return os.path.join(KILNLOG if os.path.ismount(KILNLOG) else '/run',
+                        LOG_NAME)
+
+
+def take_lock(how):
+    """The lock's descriptor, or None when a job has it."""
+    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, how | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def lock_or_die():
+    fd = take_lock(fcntl.LOCK_EX)
+    if fd is None:
+        die('kiln-flsun-factory or kiln-emmc-install is already running '
+            '(kiln-flsun-factory status)')
+    return fd
+
+
+def in_background(lock, title, keep, args):
+    """Starts this script again for the work itself (main's job part), in a
+    session of its own, without a terminal, its output in the log; shows the
+    log until it ends, and exits with its status. The lock goes with it."""
+    cmd = [sys.executable, os.path.abspath(sys.argv[0])] + args
+    env = dict(os.environ, PYTHONUNBUFFERED='1')
+    env[JOB_ENV] = str(lock)
+    if (not TEST and not os.environ.get('KILN_SCREEN_LOG')
+            and os.path.exists(SCREEN_LOG)):
+        cmd = ([sys.executable, SCREEN_LOG, '--title', title]
+               + (['--keep-on-success'] if keep else []) + ['--'] + cmd)
+    path = log_path()
+    with open(path, 'ab') as log:
+        log.write(('\n%s kiln-flsun-factory %s\n' % (
+            time.strftime('%F %T'), args[0])).encode())
+        log.flush()
+        shown = os.path.getsize(path)
+        with open(RCF, 'w') as f:
+            f.write('running\n')
+        job = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
+                               stderr=subprocess.STDOUT, env=env,
+                               start_new_session=True, pass_fds=(lock,))
+    os.close(lock)
+    try:
+        print('This goes on if the connection is lost or you press Ctrl-C. '
+              'See it again\nwith: kiln-flsun-factory status (log: %s)'
+              % path, flush=True)
+        with open(path, 'rb') as f:
+            f.seek(shown)
+            while True:
+                ended = job.poll() is not None
+                b = f.read()
+                sys.stdout.buffer.write(b)
+                sys.stdout.buffer.flush()
+                if ended:
+                    break
+                time.sleep(0.5)
+    except KeyboardInterrupt:
+        print('\nStill running in the background: do not switch off. '
+              'kiln-flsun-factory status')
+        sys.exit(0)
+    except OSError:     # the terminal is gone
+        os._exit(0)
+    sys.exit(job.returncode)
+
+
+def job(args):
+    """The background part: keeps its exit status for status."""
+    lock = int(os.environ.pop(JOB_ENV))
+    rc = 1
+    try:
+        if args[0] == 'prepare':
+            prepare(args[1], args[2])
+        else:
+            write_job(args[1], args[2], int(args[3]), lock)
+        rc = 0
+    except SystemExit as e:
+        rc = e.code if isinstance(e.code, int) else 0 if e.code is None else 1
+        raise
+    finally:
+        with open(RCF + '.new', 'w') as f:
+            f.write('%d\n' % rc)
+        os.replace(RCF + '.new', RCF)
+
+
+def status():
+    free = take_lock(fcntl.LOCK_SH)
+    if free is not None:
+        os.close(free)
+    try:
+        with open(RCF) as f:
+            rc = f.read().strip()
+    except OSError:
+        rc = ''
+    if free is None and rc == 'running':
+        print('Running: do not switch off.')
+    elif free is None:
+        print('kiln-emmc-install is running, or the last job is just ending.')
+    elif rc == 'running':
+        print('Not running: the last job was stopped before its end.')
+    elif rc:
+        print('Not running. The last job %s.' % {
+            '0': 'is done', '3': 'was refused (exit status 3)'}.get(
+                rc, 'FAILED (exit status %s)' % rc))
+    else:
+        print('Not running; nothing was started since the printer started.')
+    d = stick_dir(STATE_NAME)
+    if d and not (free is None and rc == 'running'):
+        with open(os.path.join(d, STATE_NAME), errors='replace') as f:
+            st = f.read().strip('\0\n ')
+        if st == 'done':
+            print('The stick (%s): its last write to the eMMC was finished.'
+                  % d)
+        elif root_on() != 'emmc':   # Kiln OS runs from it: put on it since
+            print('The stick (%s): its last write to the eMMC did NOT finish '
+                  '(%s).\nThe eMMC has no whole system on it, unless one was '
+                  'installed since. To go on, %s'
+                  % (d, st or 'cut off', CARD_HELP))
+    path = log_path()
+    if os.path.exists(path):
+        print('The end of %s:' % path)
+        with open(path, errors='replace') as f:
+            for line in f.readlines()[-15:]:
+                print('  ' + line.rstrip('\n'))
+
+
+def emmc_sectors():
+    if not TEST:
+        try:
+            with open('/sys/block/mmcblk0/device/type') as f:
+                if f.read().strip() != 'MMC':
+                    raise OSError
+        except OSError:
+            die('%s is not the eMMC' % EMMC)
+    with open('/sys/class/block/%s/size' % os.path.basename(EMMC)) as f:
+        return int(f.read())
+
+
+def sha_sectors(first, count):
+    h = hashlib.sha256()
+    with open(EMMC, 'rb') as f:
+        f.seek(first * SEC)
+        left = count * SEC
+        while left:
+            b = f.read(min(CHUNK, left))
+            if not b:
+                die('reading the eMMC failed', 1)
+            h.update(b)
+            left -= len(b)
+    return h.hexdigest()
+
+
+def mounts():
+    out = []
+    with open('/proc/mounts') as f:
+        for line in f:
+            p = line.split()
+            out.append((p[0], p[1].replace('\\040', ' '), p[2]))
+    return out
+
+
+def mount_of(path):
+    """(device, mount point, type) of the file system holding path."""
+    path = os.path.realpath(path)
+    best = None
+    for dev, mp, typ in mounts():
+        if path == mp or path.startswith(mp.rstrip('/') + '/'):
+            if best is None or len(mp) > len(best[1]):
+                best = (dev, mp, typ)
+    return best
+
+
+def ensure_rw(path):
+    """Kiln OS mounts USB sticks read-only: remount path's stick read-write."""
+    m = mount_of(path)
+    if not m:
+        return
+    with open('/proc/mounts') as f:
+        for line in f:
+            p = line.split()
+            if p[1].replace('\\040', ' ') == m[1] and 'ro' in p[3].split(','):
+                if subprocess.call(['mount', '-o', 'remount,rw', m[1]]) != 0:
+                    die('%s is read-only and could not be made writable' % m[1])
+                print('%s: now writable' % m[1])
+                return
+
+
+def printing():
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:7125/printer/objects/'
+                                    'query?print_stats=state', timeout=5) as r:
+            import json
+            st = json.load(r)['result']['status']['print_stats']['state']
+            return st in ('printing', 'paused')
+    except Exception:
+        return False
+
+
+def root_on():
+    """'emmc', 'card' or None, from the running root's PARTUUID: the last
+    root= (the device tree's comes first, kiln-boot.scr's after it)."""
+    root = ''
+    with open('/proc/cmdline') as f:
+        for a in f.read().split():
+            if a.startswith('root='):
+                root = a
+    if root.startswith('root=PARTUUID=4b494c45-'):
+        return 'emmc'
+    if root.startswith('root=PARTUUID=4b494c4e-'):
+        return 'card'
+    return None
+
+
+# --- prepare ---------------------------------------------------------------
+
+def read_rkfw(path):
+    size = os.path.getsize(path)
+    with open(path, 'rb') as f:
+        h = f.read(0x66)
+        if len(h) < 0x29 or h[0:4] != b'RKFW':
+            die('%s is not a Rockchip firmware image (RKFW)' % path)
+        off, length = struct.unpack_from('<II', h, 0x21)
+        if off + length + 32 != size:
+            die('%s: unexpected size (a partial download?)' % path)
+        f.seek(off)
+        a = f.read(2048)
+    if a[0:4] != b'RKAF':
+        die('%s: no RKAF inside' % path)
+    model = a[8:42].split(b'\0')[0].strip().decode('ascii', 'replace')
+    if model != 'RV1126':
+        die('%s is for %r, not the T1 (RV1126)' % (path, model))
+    n = struct.unpack_from('<I', a, 136)[0]
+    if not 0 < n <= 16:
+        die('%s: unexpected RKAF' % path)
+    parts = {}
+    for i in range(n):
+        e = a[140 + i * 112:140 + (i + 1) * 112]
+        name = e[0:32].split(b'\0')[0].decode('ascii', 'replace')
+        _nsize, pos, addr, _pad, sz = struct.unpack_from('<5I', e, 92)
+        parts[name] = (off + pos, addr, sz)
+    return off, length, size, parts
+
+
+def check_md5(path, size):
+    print('Checking the image (its MD5, a few minutes)...', flush=True)
+    h = hashlib.md5()
+    p = Progress('checked', size - 32)
+    with open(path, 'rb') as f:
+        left = size - 32
+        while left:
+            b = f.read(min(CHUNK, left))
+            if not b:
+                die('reading %s failed' % path, 1)
+            h.update(b)
+            left -= len(b)
+            p.at(size - 32 - left)
+        want = f.read(32).decode('ascii', 'replace').lower()
+    if h.hexdigest() != want:
+        die('%s is damaged: its MD5 does not match (download it again)' % path)
+
+
+def read_at(path, pos, n):
+    with open(path, 'rb') as f:
+        f.seek(pos)
+        return f.read(n)
+
+
+def extract(path, pos, size, out):
+    """out: size bytes from pos, padded to 4 KiB; returns (bytes, sha256)."""
+    pad = (-size) % 4096
+    h = hashlib.sha256()
+    tmp = out + '.part'
+    p = Progress('unpacked', size)
+    with open(path, 'rb') as f, open(tmp, 'wb') as o:
+        f.seek(pos)
+        left = size
+        while left:
+            b = f.read(min(CHUNK, left))
+            if not b:
+                die('reading %s failed' % path, 1)
+            h.update(b)
+            o.write(b)
+            left -= len(b)
+            p.at(size - left)
+        if pad:
+            h.update(bytes(pad))
+            o.write(bytes(pad))
+        o.flush()
+        os.fsync(o.fileno())
+    os.replace(tmp, out)
+    return size + pad, h.hexdigest()
+
+
+def prepare(img, out):
+    if not os.path.isfile(img):
+        die('no %s' % img)
+    if not os.path.exists(EMMC):
+        die('no eMMC (%s)' % EMMC)
+    total = emmc_sectors()
+    off, _length, size, parts = read_rkfw(img)
+    for name in ['parameter'] + [p[0] for p in PARTS]:
+        if name not in parts:
+            die('%s has no %s' % (img, name))
+    pos, _a, sz = parts['parameter']
+    par = read_at(img, pos, sz)
+    if par[0:4] == b'PARM':
+        par = par[8:8 + struct.unpack_from('<I', par, 4)[0]]
+    par = par.decode('ascii', 'replace')
+    if MTDPARTS not in par or ROOT_UUID not in par:
+        die('%s has another partition layout than the T1\'s: '
+            'not writing it' % img)
+    for name, first, limit in PARTS:
+        _pos, addr, sz = parts[name]
+        if addr != first:
+            die('%s: %s is not at sector %d' % (img, name, first))
+        if limit is None:
+            limit = (total - 34) // 64 * 64 - first
+        if not 0 < sz <= limit * SEC:
+            die('%s: %s does not fit its partition' % (img, name))
+    rpos = parts['rootfs'][0]
+    if read_at(img, rpos + 1024 + 56, 2) != b'\x53\xef':
+        die('%s: its rootfs is not an ext4 file system' % img)
+    m = mount_of(out if os.path.isdir(out) else os.path.dirname(out))
+    if not TEST:
+        ensure_rw(m[1] if m else out)
+    need = sum(-(-parts[p[0]][2] // 4096) * 4096 for p in PARTS)
+    os.makedirs(out, exist_ok=True)
+    plan = os.path.join(out, 'plan.txt')
+    if os.path.exists(plan):
+        os.remove(plan)
+    have = shutil.disk_usage(out).free
+    old = sum(os.path.getsize(os.path.join(out, p[0] + '.img'))
+              for p in PARTS
+              if os.path.isfile(os.path.join(out, p[0] + '.img')))
+    if have + old < need + (16 << 20):
+        die('%s needs %d MB free, it has %d MB'
+            % (out, (need - old) // 1000000 + 16, have // 1000000))
+    if m and m[2] in ('vfat', 'msdos') and parts['rootfs'][2] >= 1 << 32:
+        die('rootfs is larger than a FAT file can be: use an exFAT stick')
+    check_md5(img, size)
+
+    with open(EMMC, 'rb') as f:
+        head = f.read(34 * SEC)
+    hp = os.path.join(out, 'emmc-head.bin')
+    with open(hp, 'wb') as f:
+        f.write(head)
+    r = subprocess.run([sys.executable, GPT, 'flsun', hp, str(total),
+                        os.path.join(out, 'gpt-head.bin'),
+                        os.path.join(out, 'gpt-backup.bin')],
+                       stdout=subprocess.PIPE, universal_newlines=True,
+                       check=False)
+    os.remove(hp)
+    if r.returncode != 0:
+        die('the eMMC\'s partition table is neither FLSun\'s nor Kiln OS\'s')
+    loader = sha_sectors(34, 16384 - 34)
+    lines = ['total %d' % total, 'loader %s' % loader]
+    for name in ('gpt-head.bin', 'gpt-backup.bin'):
+        with open(os.path.join(out, name), 'rb') as f:
+            lines.append('table %s %s'
+                         % (name, hashlib.sha256(f.read()).hexdigest()))
+    for name, first, _limit in PARTS:
+        pos, _a, sz = parts[name]
+        print('Unpacking %s (%d MB)...' % (name, sz // 1000000), flush=True)
+        n, sha = extract(img, pos, sz, os.path.join(out, name + '.img'))
+        lines.append('part %s %s.img %d %d %s' % (name, name, first, n, sha))
+    os.sync()       # the plan last: with it, everything it names is there
+    with open(plan + '.part', 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(plan + '.part', plan)
+    with open(os.path.join(out, 'README.txt'), 'w') as f:
+        f.write('FLSun\'s factory system for this FLSUN T1, unpacked from\n'
+                '%s by kiln-flsun-factory prepare.\n'
+                'kiln-flsun-factory write puts it on the eMMC. Made for this\n'
+                'printer\'s eMMC only.\n' % os.path.basename(img))
+    os.sync()
+    print('FLSun\'s partition table for the eMMC:')
+    print(r.stdout.rstrip())
+    print('Ready in %s. Next: kiln-flsun-factory write %s' % (out, out))
+
+
+# --- write -----------------------------------------------------------------
+
+def stick_dir(name):
+    """The USB stick's kiln-factory/ that holds name, or None."""
+    for dev, mp, _typ in mounts():
+        if dev.startswith('/dev/sd') and os.path.isfile(
+                os.path.join(mp, DIRNAME, name)):
+            return os.path.join(mp, DIRNAME)
+    return None
+
+
+def find_dir():
+    d = stick_dir('plan.txt')
+    if d:
+        return d
+    die('no USB stick with %s/plan.txt (kiln-flsun-factory prepare)' % DIRNAME)
+
+
+def plan_ok(d):
+    plan = {}
+    with open(os.path.join(d, 'plan.txt')) as f:
+        for line in f:
+            p = line.split()
+            if len(p) == 2:
+                plan[p[0]] = p[1]
+    if plan.get('total') != str(emmc_sectors()):
+        die('%s was made for another eMMC size' % d)
+    print('Checking the eMMC\'s loader...', flush=True)
+    if plan.get('loader') != sha_sectors(34, 16384 - 34):
+        die('%s was made for another eMMC (its loader differs)' % d)
+
+
+def bootscript_version(path):
+    try:
+        with open(path, 'rb') as f:
+            b = f.read()
+    except OSError:
+        return 0
+    i = b.find(b'Kiln T1: boot script ')
+    if i < 0:
+        return 0
+    n = b[i + 21:i + 25].split(b'"')[0]
+    return int(n) if n.isdigit() else 0
+
+
+def set_ram_state():
+    with open(EMMC, 'r+b') as f:
+        f.seek(STATE_OFF)
+        cur = f.read(SEC).replace(b'\0', b'').decode('ascii', 'replace')
+        keep = [l for l in cur.splitlines()
+                if '=' in l and not l.startswith('kiln_ram=')]
+        new = ('\n'.join(keep + ['kiln_ram=factory']) + '\n').encode()
+        if len(new) > SEC:
+            die('the slot state is full', 1)
+        f.seek(STATE_OFF)
+        f.write(new + bytes(SEC - len(new)))
+        f.flush()
+        os.fsync(f.fileno())
+        f.seek(STATE_OFF)
+        if b'kiln_ram=factory' not in f.read(SEC):
+            die('writing the slot state failed', 1)
+
+
+def clear_ram_state():
+    with open(EMMC, 'r+b') as f:
+        f.seek(STATE_OFF)
+        cur = f.read(SEC).replace(b'\0', b'').decode('ascii', 'replace')
+        keep = [l for l in cur.splitlines()
+                if '=' in l and not l.startswith('kiln_ram=')]
+        new = ('\n'.join(keep) + '\n').encode() if keep else b''
+        f.seek(STATE_OFF)
+        f.write(new + bytes(SEC - len(new)))
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def mcu_prepare(d):
+    """The mainboard's side of going back to FLSun's system: FLSun's Klipper
+    only talks to FLSun's mainboard firmware. Saves Kiln OS's firmware
+    backups to the stick (the eMMC write erases them), imports the ones in
+    the USB installer's settings backups, and returns kiln-flsun-mcu
+    restore-check's answer (0, 10, 11, 12 or 13)."""
+    stick = os.path.dirname(d)
+    ensure_rw(d)
+    if os.path.isdir(MCU_BACKUPS) and os.listdir(MCU_BACKUPS):
+        dst = os.path.join(d, 'mcu-backup')
+        for name in sorted(os.listdir(MCU_BACKUPS)):
+            src = os.path.join(MCU_BACKUPS, name)
+            to = os.path.join(dst, name)
+            if os.path.isdir(src) and not os.path.exists(to):
+                shutil.copytree(src, to)
+        os.sync()
+        print('Mainboard firmware backups saved to %s' % dst, flush=True)
+    sources = sorted(glob.glob(os.path.join(stick, 'kiln-usb-install',
+                                            'flsun-settings-*.tar.gz')))
+    sources.append(os.path.join(d, 'mcu-backup'))
+    for src in sources:
+        if os.path.exists(src):
+            subprocess.call([MCU_TOOL, 'import', src])
+    sys.stdout.flush()
+    return subprocess.call([MCU_TOOL, 'restore-check'])
+
+
+def copy_synced(src, dst):
+    """src to dst by a rename, on the disk before and after it; checked."""
+    with open(src, 'rb') as i, open(dst + '.new', 'wb') as o:
+        shutil.copyfileobj(i, o)
+        o.flush()
+        os.fsync(o.fileno())
+    os.replace(dst + '.new', dst)
+    os.sync()
+    with open(src, 'rb') as a, open(dst, 'rb') as b:
+        return a.read() == b.read()
+
+
+def write(d, yes, keep_mcu, lock):
+    """The checks and the question; then write_job in the background."""
+    d = os.path.realpath(d) if d else find_dir()
+    if not os.path.isfile(os.path.join(d, 'plan.txt')):
+        die('no %s/plan.txt (kiln-flsun-factory prepare)' % d)
+    on = 'card' if TEST else root_on()
+    if on is None:
+        die('this runs on Kiln OS for the T1 only')
+    if not TEST and printing():
+        die('the printer is printing')
+    plan_ok(d)
+    mcu = 0
+    if not (TEST or keep_mcu or not os.path.exists(MCU_TOOL)):
+        mcu = mcu_prepare(d)
+    if mcu == 11:
+        die('the mainboard runs Kiln OS\'s firmware and there is no backup of '
+            'FLSun\'s here: FLSun\'s Klipper could not talk to the mainboard '
+            '("MCU Protocol error") until FLSun\'s firmware is back. A backup '
+            '(deltakit-klipper\'s mcu_backup, or kiln-flsun-mcu backup taken '
+            'on FLSun\'s firmware) can be imported with kiln-flsun-mcu '
+            'import. '
+            'To go on anyway (DeltaKit, installed again, talks to this '
+            'firmware): --keep-mcu')
+    if mcu == 12:
+        die('the mainboard does not answer, so its firmware can\'t be '
+            'checked: start Klipper (or switch the printer off and on) and '
+            'try again, or go on without it: --keep-mcu')
+    if mcu == 13:
+        die('this mainboard has no FLSun bootloader (a regular T1) and runs '
+            'another firmware than FLSun\'s: Kiln OS doesn\'t flash it, and '
+            'FLSun\'s Klipper could not talk to it. Put FLSun\'s firmware '
+            'back with the tool that replaced it (deltakit-klipper), or go '
+            'on anyway: --keep-mcu')
+    if mcu not in (0, 10):
+        die('checking the mainboard failed')
+    if on == 'emmc':
+        m = mount_of(d)
+        if (not m or not m[0].startswith('/dev/sd')
+                or os.path.basename(d) != DIRNAME
+                or (os.path.realpath(os.path.dirname(d))
+                    != os.path.realpath(m[1]))):
+            die('Kiln OS runs from the eMMC: %s must be %s/ at the top of a '
+                'USB stick (the RAM tool looks for it there)' % (d, DIRNAME))
+        if not os.path.ismount(KILNLOG):
+            die('KILNLOG is not mounted on %s' % KILNLOG)
+        if (bootscript_version(os.path.join(KILNLOG, 'boot.scr')) < 3
+                and bootscript_version(BOOTSCR) < 3):
+            die('this Kiln OS has no boot script for the RAM tool: '
+                'update Kiln OS first')
+        if not os.path.isfile(RAMDISK):
+            die('no %s' % RAMDISK)
+    print('')
+    print('This erases everything on the eMMC: Kiln OS, /data (printer.cfg,')
+    print('the G-code files, the logs) and the backups on it. FLSun\'s')
+    print('factory system takes its place. Copy what you want to keep first.')
+    if mcu == 10:
+        print('First the mainboard gets FLSun\'s firmware back (from the')
+        print('backup above).')
+    if on == 'emmc':
+        print('Then the printer restarts into the RAM tool; it writes for')
+        print('about 15 minutes, then starts FLSun\'s system. Leave the')
+        print('stick in and don\'t switch off meanwhile.')
+    print('')
+    print('If the power is cut while it writes, neither system starts from')
+    print('the eMMC. To go on then, ' + CARD_HELP)
+    if not yes:
+        try:
+            a = input('Type "erase" to go on: ')
+        except EOFError:
+            a = ''
+        if a.strip() != 'erase':
+            die('nothing written')
+    # kept on success: the printer restarts, or is to be switched off
+    in_background(lock, 'FLSun factory image: writing - do not switch off',
+                  True, ['write', d, on, str(mcu)])
+
+
+def write_job(d, on, mcu, lock):
+    # the question may have waited a long time
+    if not TEST and printing():
+        die('the printer is printing: nothing written')
+    if mcu == 10:
+        # written to the mainboard's card, installed at the next power-on.
+        # A card that doesn't answer leaves the file on the stick (the
+        # eMMC is about to go).
+        hand = os.path.join(d, 'mainboard-firmware')
+        env = dict(os.environ, KILN_MCU_BY_HAND_DIR=hand,
+                   KILN_MCU_POWER_CYCLE_LATER='1')
+        print('')
+        print('Mainboard: FLSun\'s firmware goes back first...', flush=True)
+        if subprocess.call([MCU_TOOL, 'flash-stock', '--yes'], env=env) != 0:
+            die('putting FLSun\'s mainboard firmware back failed; nothing was '
+                'written to the eMMC')
+        print('')
+        if glob.glob(os.path.join(hand, '*.bin')):
+            print('After FLSun\'s system has started: switch the printer OFF,')
+            print('copy the file in %s to the mainboard\'s' % hand)
+            print('microSD card on a computer, put the card back and switch')
+            print('ON.')
+        else:
+            print('After FLSun\'s system has started: switch the printer OFF,')
+            print('wait 10 seconds and switch it ON, so the mainboard installs')
+            print('FLSun\'s firmware.')
+    if on == 'card':
+        sys.stdout.flush()
+        try:
+            ensure_rw(d)        # write-state.txt
+        except SystemExit:
+            print('going on without notes on the stick')
+        # the lock stays with the writer, whatever happens to this
+        rc = subprocess.call(['/bin/sh', WRITER, d], pass_fds=(lock,))
+        if rc == 0:
+            try:
+                print('Done. Switch off, take the Kiln OS card out and '
+                      'switch on:\nFLSun\'s system starts (its first start '
+                      'takes longer).', flush=True)
+            except OSError:     # what shows it is gone; it is done
+                pass
+        elif rc != 3:
+            print('The eMMC has no whole system on it now. Leave the Kiln OS '
+                  'card in and run\nkiln-flsun-factory write again.')
+        sys.exit(rc)
+    # boot script 3 starts the RAM tool; an older one on KILNLOG is
+    # replaced by this release's (it starts the slots as before)
+    bs = os.path.join(KILNLOG, 'boot.scr')
+    if bootscript_version(bs) < 3:
+        if not copy_synced(BOOTSCR, bs):
+            die('putting the boot script on KILNLOG failed', 1)
+        print('KILNLOG\'s boot script is now version %d'
+              % bootscript_version(bs))
+    if not copy_synced(RAMDISK, os.path.join(KILNLOG, 'kiln-ram.cpio.gz')):
+        die('copying the RAM tool to KILNLOG failed', 1)
+    set_ram_state()
+    print('')
+    print('Restarting into the RAM tool: don\'t switch off.', flush=True)
+    if subprocess.call(['reboot']) != 0:
+        clear_ram_state()
+        die('restarting failed; nothing was written', 1)
+    sys.exit(0)
+
+
+def main():
+    a = sys.argv[1:]
+    if a and os.geteuid() != 0:
+        die('run as root')
+    if os.environ.get(JOB_ENV):
+        job(a)
+        return
+    if a == ['status']:
+        status()
+        return
+    if len(a) >= 2 and a[0] == 'prepare':
+        out = None
+        img = a[1]
+        rest = a[2:]
+        if rest[:1] == ['--out'] and len(rest) == 2:
+            out = rest[1]
+        elif rest:
+            sys.exit(__doc__)
+        if out is None:
+            m = mount_of(img)
+            out = os.path.join(m[1] if m else os.path.dirname(img), DIRNAME)
+        in_background(lock_or_die(),
+                      'FLSun factory image: preparing (about 25 min)', False,
+                      ['prepare', img, out])
+    elif a and a[0] == 'write':
+        yes = '--yes' in a[1:]
+        keep_mcu = '--keep-mcu' in a[1:]
+        rest = [x for x in a[1:] if x not in ('--yes', '--keep-mcu')]
+        if len(rest) > 1:
+            sys.exit(__doc__)
+        write(rest[0] if rest else None, yes, keep_mcu, lock_or_die())
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()

@@ -6,11 +6,10 @@ root shell that works without any network, for example when Wi-Fi is down.
 
 ## Wiring
 
-- **Logic level: measure first.** Before you connect an adapter,
-  measure TX at idle on the DEBUG header (against GND). Kiln's U-Boot
-  sets GPIO port E, which holds the UART pins, to 1.8 V, so use a
-  1.8 V-capable adapter unless you measured 3.3 V. A 5 V adapter can
-  damage the SoC.
+- **Logic level: 3.3 V.** Use a 3.3 V adapter. The SoC's own pins are
+  1.8 V, but a level shifter sits between them and the header
+  ([pinout.md](pinout.md)); 3.3 V FTDI and ESP32 adapters have run on
+  two boards, through U-Boot as well. Don't use a 5 V adapter.
 - Cross TX and RX: header `TX` to the adapter's `RX`, header `RX` to the
   adapter's `TX`, `GND` to `GND`.
 - Leave the header's `3.3V` pin unconnected when the adapter is powered

@@ -59,7 +59,8 @@ For a printer that already runs the main OS from slot A, see
 - For the USB method: a USB stick, FAT32. 256 MB is enough; with 2 GB or more
   the installer also copies the printer's eMMC to the stick first (about
   1.3 GB, see "Backups").
-- About 250 MB free on the printer's data partition (`/usr/data`): the saved
+- About 270 MB free on the printer's data partition (`/usr/data`), or about
+  460 MB when stock runs from slot B (after a stock update): the saved
   stock system (~22 MB), the vendor files (~1 MB) and the images waiting for
   the first start.
 - Network: the main OS uses the same Ethernet MAC as stock and DHCP. Wi-Fi
@@ -161,7 +162,7 @@ zMod's chroot (the installer refuses to run there).
 
 ```
 # on the computer: the ad5x-install folder from the stick zip
-scp -r ad5x-install root@<printer>:/usr/data/ad5x-install
+scp -O -r ad5x-install root@<printer>:/usr/data/ad5x-install
 ssh root@<printer>
 sh /usr/data/ad5x-install/ad5x-install.sh --check     # checks only, writes nothing
 sh /usr/data/ad5x-install/ad5x-install.sh --reboot    # asks for YES, installs, restarts

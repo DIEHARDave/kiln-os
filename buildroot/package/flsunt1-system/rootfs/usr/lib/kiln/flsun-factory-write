@@ -1,0 +1,125 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# flsun-factory-write DIR: write FLSun's factory image back to the FLSUN
+# T1's eMMC, from what kiln-flsun-factory prepared in DIR (EXPERIMENTAL).
+# busybox only: it also runs in the RAM tool (board/flsunt1/usb-install/
+# init) when Kiln OS itself runs from the eMMC.
+#
+# DIR/plan.txt, from kiln-flsun-factory:
+#   total SECTORS            the eMMC's size it was made for
+#   loader SHA256            sectors 34-16383 (FLSun's loader, never written)
+#   table FILE SHA256        gpt-head.bin (sectors 1-33) and gpt-backup.bin
+#                            (the last 33): FLSun's partition table
+#                            (emmc-gpt.py flsun)
+#   part NAME FILE FIRST BYTES SHA256   a partition image and its sector
+#
+# Checks every file's sha256, writes the table, clears misc and backup and
+# writes each part, U-Boot last. Each is read back from the eMMC itself (the
+# kernel's copy in memory is dropped first). Sector 0 and the loader are
+# never written. Exit: 0 done, 3 refused (nothing written), 1 failed after
+# the eMMC was written (/tmp/kiln-emmc-writing exists then).
+#
+# DIR/write-state.txt says how far it got ("writing STEP", then "done"), so
+# kiln-flsun-factory status can tell a cut write after a power cut. A write
+# that was cut is done again from the start: nothing it needs is on the
+# eMMC, and the loader, which it never writes, still starts a Kiln OS card.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+D=${1:?usage: flsun-factory-write DIR}
+# KILN_FACTORY_TEST_DISK: another disk (tests on a build host: a loop device)
+DEV=/dev/${KILN_FACTORY_TEST_DISK:-mmcblk0}
+WRITING=/tmp/kiln-emmc-writing
+rm -f "$WRITING"
+# what shows the output may go away: the write goes on
+trap '' PIPE
+
+say() { echo "$*"; }
+refuse() { say "factory: $*"; exit 3; }
+fail() { say "factory: FAILED: $*"; exit 1; }
+state() { { echo "$1" > "$D/write-state.txt"; } 2>/dev/null; sync; }
+drop_caches() { sync; { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null; }
+secs_sha() { dd if="$DEV" bs=512 skip="$1" count="$2" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+file_sha() { sha256sum < "$1" | cut -d' ' -f1; }
+# blocks_sha FIRST COUNT, zeros_sha COUNT: of 4 KiB blocks
+blocks_sha() { dd if="$DEV" bs=4096 skip="$1" count="$2" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+zeros_sha() { dd if=/dev/zero bs=4096 count="$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+# clear NAME FIRST COUNT: zeros, in 4 KiB blocks
+clear() {
+	state "writing $1"
+	say "factory: clearing $1"
+	dd if=/dev/zero of="$DEV" bs=4096 seek="$2" count="$3" conv=notrunc,fsync 2>/dev/null ||
+		fail "clearing $1"
+	drop_caches
+	[ "$(blocks_sha "$2" "$3")" = "$(zeros_sha "$3")" ] || fail "$1 does not read back empty"
+}
+
+[ -f "$D/plan.txt" ] && [ -f "$D/gpt-head.bin" ] && [ -f "$D/gpt-backup.bin" ] ||
+	refuse "no plan in $D (kiln-flsun-factory prepares it)"
+[ -b "$DEV" ] || refuse "no $DEV"
+[ -n "$KILN_FACTORY_TEST_DISK" ] || [ "$(cat /sys/block/mmcblk0/device/type 2>/dev/null)" = MMC ] ||
+	refuse "$DEV is not the eMMC"
+grep -q "^$DEV" /proc/mounts && refuse "a partition of the eMMC is mounted"
+total=$(cat "/sys/class/block/$(basename "$DEV")/size")
+want_total=$(sed -n 's/^total //p' "$D/plan.txt")
+[ "$want_total" = "$total" ] || refuse "the plan is for $want_total sectors, the eMMC has $total"
+loader=$(sed -n 's/^loader //p' "$D/plan.txt")
+[ -n "$loader" ] && [ "$(secs_sha 34 16350)" = "$loader" ] ||
+	refuse "the eMMC's loader is not the one the plan was made with"
+mbr=$(secs_sha 0 1)
+
+say "factory: checking the files (a few minutes)"
+for f in gpt-head.bin gpt-backup.bin; do
+	sum=$(sed -n "s/^table $f //p" "$D/plan.txt")
+	[ -n "$sum" ] || refuse "the plan has no sha256 of $f: run kiln-flsun-factory prepare again"
+	[ "$(file_sha "$D/$f")" = "$sum" ] || refuse "$f does not match its sha256"
+done
+head_sum=$(file_sha "$D/gpt-head.bin")
+backup_sum=$(file_sha "$D/gpt-backup.bin")
+grep '^part ' "$D/plan.txt" > /tmp/kiln-parts || refuse "the plan has no parts"
+seen=
+while read -r _ name file first bytes sum; do
+	# FLSun's layout, as kiln-flsun-factory knows it: the end of each part
+	case "$name:$first" in
+	rootfs:229376) end=$((total - 33)) ;;
+	recovery:98304) end=163840 ;;
+	boot:32768) end=98304 ;;
+	uboot:16384) end=24576 ;;
+	*) refuse "the plan is damaged: run kiln-flsun-factory prepare again" ;;
+	esac
+	seen="$seen $name"
+	[ -f "$D/$file" ] || refuse "no $file"
+	[ $((bytes % 4096)) = 0 ] || refuse "$name is not 4 KiB aligned"
+	[ $((first + bytes / 512)) -le "$end" ] || refuse "$name does not fit its partition"
+	[ "$(file_sha "$D/$file")" = "$sum" ] || refuse "$file does not match its sha256"
+	say "  $name: ok"
+done < /tmp/kiln-parts
+[ "$seen" = " rootfs recovery boot uboot" ] ||
+	refuse "the plan is damaged: run kiln-flsun-factory prepare again"
+
+say "factory: writing FLSun's partition table"
+state "writing the partition table"
+: > "$WRITING"
+dd if="$D/gpt-head.bin" of="$DEV" bs=512 seek=1 conv=notrunc,fsync 2>/dev/null &&
+	dd if="$D/gpt-backup.bin" of="$DEV" bs=512 seek=$((total - 33)) conv=notrunc,fsync 2>/dev/null ||
+	fail "writing the partition table"
+drop_caches
+[ "$(secs_sha 1 33)" = "$head_sum" ] && [ "$(secs_sha $((total - 33)) 33)" = "$backup_sum" ] ||
+	fail "the partition table does not read back as written"
+clear misc $((24576 / 8)) 1024
+clear backup $((163840 / 8)) 8192
+while read -r _ name file first bytes sum; do
+	state "writing $name"
+	say "factory: $name ($((bytes / 1048576)) MiB)"
+	dd if="$D/$file" of="$DEV" bs=4096 seek=$((first / 8)) conv=notrunc,fsync 2>/dev/null ||
+		fail "writing $name"
+	drop_caches
+	say "  $name: written, reading it back"
+	[ "$(blocks_sha $((first / 8)) $((bytes / 4096)))" = "$sum" ] ||
+		fail "$name does not read back as written"
+	say "  $name: ok"
+done < /tmp/kiln-parts
+sync
+[ "$(secs_sha 0 1)" = "$mbr" ] && [ "$(secs_sha 34 16350)" = "$loader" ] ||
+	fail "sector 0 or the loader changed"
+state "done"
+say "factory: done: FLSun's factory system is on the eMMC."
+exit 0

@@ -116,6 +116,14 @@ SPI0 disabled, so the pins are free. In the stock firmware `IAPCommand` and
 `IFSCommand` contain code that pulses PB2 and sets PB3, but nothing calls it.
 PB2 and PB3 go nowhere else on the board: only to J19.
 
+A plugin that reads one of these pins as an input can turn on the X2600's
+own pull-up or pull-down when it opens the pin through the GPIO character
+device (both of Kiln's kernels, from the release after v1.3.0; issue
+#130): [plugin-api.md](../plugin-api.md), "GPIO pull-up and pull-down".
+Kiln's device tree sets no pull on them, since a fixed one would apply to
+every use of the pin; an external pull-up (10 kΩ to 3.3 V) works on every
+release.
+
 ## 7. J24 TVOC
 
 Not fitted at the factory. Wired to the **X2600** as UART3 (`/dev/ttyS3`). Both

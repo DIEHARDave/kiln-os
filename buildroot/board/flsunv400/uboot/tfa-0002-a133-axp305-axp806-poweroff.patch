@@ -1,0 +1,63 @@
+diff --git a/plat/allwinner/sun50i_a133/sunxi_power.c b/plat/allwinner/sun50i_a133/sunxi_power.c
+index b65d3e85d..56f838cd0 100644
+--- a/plat/allwinner/sun50i_a133/sunxi_power.c
++++ b/plat/allwinner/sun50i_a133/sunxi_power.c
+@@ -27,6 +27,7 @@ static enum pmic_type {
+ 	UNKNOWN,
+ 	AXP717,
+ 	AXP803,
++	AXP305,
+ } pmic;
+ 
+ int axp_read(uint8_t reg)
+@@ -97,6 +98,18 @@ int sunxi_pmic_setup(uint16_t socid, const void *fdt)
+ 		}
+ 	}
+ 
++	if (pmic == UNKNOWN) {
++		node = fdt_node_offset_by_compatible(fdt, 0, "x-powers,axp305");
++		if (node < 0) {
++			/* same chip as the AXP305 (FLSUN Speeder Pad) */
++			node = fdt_node_offset_by_compatible(fdt, 0,
++							     "x-powers,axp806");
++		}
++		if (node >= 0) {
++			pmic = AXP305;
++		}
++	}
++
+ 	if (pmic == UNKNOWN) {
+ 		INFO("PMIC: No known PMIC in DT, skipping setup.\n");
+ 		return -ENODEV;
+@@ -125,12 +138,23 @@ int sunxi_pmic_setup(uint16_t socid, const void *fdt)
+ 			pmic = UNKNOWN;
+ 		}
+ 		break;
++	case 0x40:
++		if (pmic == AXP305) {
++			INFO("PMIC: found AXP305\n");
++		} else {
++			pmic = UNKNOWN;
++		}
++		break;
+ 	case 0x41:
+ 		if (pmic == AXP803) {
+ 			INFO("PMIC: found AXP803\n");
+ 		} else {
+ 			pmic = UNKNOWN;
+ 		}
++		break;
++	default:
++		pmic = UNKNOWN;
++		break;
+ 	}
+ 
+ 	if (pmic == UNKNOWN) {
+@@ -160,6 +184,7 @@ void sunxi_power_down(void)
+ 		axp_setbits(0x27, BIT(0));
+ 		break;
+ 	case AXP803:
++	case AXP305:
+ 		axp_setbits(0x32, BIT(7));
+ 		break;
+ 	default:
