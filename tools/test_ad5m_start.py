@@ -13,7 +13,9 @@ was armed, and armed for one start. "keep" is the real kiln-update.
   system that didn't work, and one lost start never changes the system;
 - before Flashforge's system comes, the toolhead board waits for it in its
   boot loader (one more short start, "restart" here);
-- a power cut before every change on the disk.
+- a power cut before every change on the disk;
+- /sbin/init as a link, absolute or relative, is followed inside the
+  system's folder, not from the root kiln-start runs in.
 """
 import importlib.machinery
 import importlib.util
@@ -228,6 +230,31 @@ def main():
         got = [power_on("works"), power_on("works")]
         check("no such update: %r" % text, got == [("a", ""), ("a", "")] and
               not os.path.exists(BASE + "/try"), got)
+    # busybox's applet links: absolute ones name files of the system itself
+    links = {
+        "absolute": ({"sbin/init": "/bin/busybox.nosuid"},
+                     ["bin/busybox.nosuid"], True),
+        "relative": ({"sbin/init": "../bin/busybox"}, ["bin/busybox"], True),
+        "chain": ({"sbin/init": "/bin/busybox",
+                   "bin/busybox": "busybox.nosuid"},
+                  ["bin/busybox.nosuid"], True),
+        "dangling": ({"sbin/init": "/bin/busybox.nosuid"}, [], False),
+        # there outside the system (the host's /bin/sh), not inside it
+        "outside only": ({"sbin/init": "/bin/sh"}, [], False),
+        "loop": ({"sbin/init": "/sbin/init2", "sbin/init2": "init"}, [],
+                 False),
+    }
+    for label, (made, files, starts) in links.items():
+        printer("ab", **{"try": "b"})
+        os.unlink(BASE + "/b/sbin/init")
+        for name in files:
+            write(BASE + "/b/" + name, "x", 0o755)
+        for name, target in made.items():
+            os.makedirs(os.path.dirname(BASE + "/b/" + name), exist_ok=True)
+            os.symlink(target, BASE + "/b/" + name)
+        got = power_on("works")
+        want = ("b", "try") if starts else ("a", "")
+        check("init link, %s" % label, got == want, got)
     printer("ab", starts="4")
     check("chosen by hand after all failed", power_on("works") == ("a", ""))
     for text in ("", "x", "9", "-1"):

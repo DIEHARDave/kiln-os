@@ -234,12 +234,41 @@ static int write_name(const char *path, const char *name, const char *more)
 	return r;
 }
 
+/* Whether system NAME has a /sbin/init to start. Its links are followed
+ * inside the system's own folder, as they are after chroot(): busybox's
+ * applet links may be absolute (sbin/init -> /bin/busybox.nosuid), and
+ * from here that would name a file of Flashforge's system. */
 static int has_init(const char *name)
 {
-	char path[64];
+	char top[64], path[256], link[192], *slash;
+	struct stat st;
+	ssize_t n;
+	int hops;
 
-	snprintf(path, sizeof(path), KILN "/%s/sbin/init", name);
-	return !access(path, X_OK);
+	snprintf(top, sizeof(top), KILN "/%s", name);
+	snprintf(path, sizeof(path), "%s/sbin/init", top);
+	for (hops = 0; hops < 8; hops++) {
+		if (lstat(path, &st))
+			return 0;
+		if (!S_ISLNK(st.st_mode))
+			return S_ISREG(st.st_mode) && !access(path, X_OK);
+		n = readlink(path, link, sizeof(link) - 1);
+		if (n <= 0 || n >= (ssize_t)sizeof(link) - 1)
+			return 0;
+		link[n] = 0;
+		slash = strrchr(path, '/');
+		if (link[0] == '/') {
+			if (strlen(top) + n >= sizeof(path))
+				return 0;
+			snprintf(path, sizeof(path), "%s%s", top, link);
+		} else {
+			/* beside the link */
+			if ((size_t)(slash + 1 - path) + n >= sizeof(path))
+				return 0;
+			strcpy(slash + 1, link);
+		}
+	}
+	return 0;                       /* a loop, or too many links */
 }
 
 /* PROGRAM ARG of system NAME, before that system runs. 0 when it worked */
