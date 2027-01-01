@@ -51,7 +51,7 @@ MCU drives the motors with Flashforge's own motor control.
 | Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (N32G455, N32G455, N32G430) |
 | Chamber | Not heated | Heater, four fans, light, doors |
 | Probe | Bed weighing (load cells) | A pin on the toolhead read by an LC sensor (stock's `[probe]`, virtual `eboard:PG0`); on the Pro, a tool alignment bowl under the plate (level board) |
-| Network | Wi-Fi and Ethernet | Wi-Fi only (RTL8821CU) |
+| Network | Wi-Fi and Ethernet | Wi-Fi (RTL8821CU); no Ethernet port, a USB Ethernet adapter works |
 | Display | LVDS panel, TSC2007 touch | 7-inch 800 x 480, Goodix GT9xx touch |
 
 ## The plan

@@ -120,7 +120,7 @@ backs them (vendor material is treated as untrusted data).
 | Feature | Stock | OC | Kiln | Size | Depends on / notes |
 |---|---|---|---|---|---|
 | Wi-Fi | yes | yes | **done** (RTL8821CU, [device.md](device.md)) | — | |
-| Wired Ethernet over a USB adapter | no | yes, falls back to Wi-Fi (OC `docs/reference/printer-features/network.md`) | **partial**: the kernel has the drivers (Realtek RTL8152/8153, CDC ECM and NCM) and has found a Realtek adapter on one Creator 5 Pro; a connection over it is not tested | S | Test one on the outside USB port |
+| Wired Ethernet over a USB adapter | no | yes, falls back to Wi-Fi (OC `docs/reference/printer-features/network.md`) | **done**, on one Creator 5 Pro: the kernel has the drivers (Realtek RTL8152/8153, CDC ECM and NCM) and the image Realtek's firmware; an RTL8153 adapter on the USB port connected at 1 Gb/s, got its address by DHCP and worked beside Wi-Fi (December 2026). Other adapters are not tried | — | |
 | Flashforge cloud, phone app, FlashPrint Studio / Flashforge LAN protocol | yes (vendor claim) | removed, Moonraker only (OC `cfwfeatures.md`) | **differs**: Moonraker for OrcaSlicer and web UIs ([../orcaslicer.md](../orcaslicer.md)); no Flashforge protocol | — | Not planned |
 | OrcaSlicer profiles and send options | Flashforge's Orca fork | OpenCreator Send plugin: lanes, per-tool temperatures, per-print switches ([repo](https://github.com/FlashForge-C5-Modding-Group/opencreator-send)) | **partial**: profiles for the Creator 5 Pro with the 0.4 nozzle ([orcaslicer/README.md](orcaslicer/README.md)); no send options | M | Profiles for the Creator 5 and other nozzles |
 | `.gcode.3mf` uploads | ? | yes | **done** (shared Moonraker patch, [../orcaslicer.md](../orcaslicer.md)) | — | |
@@ -203,8 +203,8 @@ In order, each with the reason:
 10. **Flow / pressure advance calibration** (L): stock runs it before prints; Kiln needs the
     extruder TMC2209's load signal over UART first (the driver is set up), then a method of its own.
 
-Smaller items worth batching: a test with a USB Ethernet adapter, the toolhead board's temperature,
-a build plate check before a print, screws tilt.
+Smaller items worth batching: the toolhead board's temperature, a build plate check before a
+print, screws tilt.
 
 ## Not verified
 
