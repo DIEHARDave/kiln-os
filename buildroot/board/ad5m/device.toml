@@ -180,7 +180,10 @@ host = "klippy"
 "fan.part" = true
 "fan.board" = true
 "light.chamber" = true
-"sound.buzzer" = false
+# the buzzer: PWM chip 0, channel 6 of the stock kernel, the channel
+# Flashforge's firmwareExe drives (channel 7 is the screen's backlight)
+# (S35ad5x-sound, docs/sound.md)
+"sound.buzzer" = { present = true, pwm_chip = 0, pwm_channel = 6 }
 "net.ethernet" = true
 "net.wifi" = false
 camera = "runtime"
@@ -198,6 +201,7 @@ camera = "runtime"
 "probe.load_cell" = "load cells under the bed, read and tared through the mainboard's Klipper firmware (ad5m_weight)"
 "motion.drivers" = "4x TMC2209 on UART"
 "net.wifi" = "RTL8821CU; not tried under Kiln"
+"sound.buzzer" = "buzzer on PWM channel 6 (pwmchip0/pwm6), as Flashforge's firmwareExe uses it: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md)"
 camera = "a USB UVC camera"
 
 [updates]

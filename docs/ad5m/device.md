@@ -51,7 +51,7 @@ Generated from `buildroot/board/ad5m/device.toml` by `buildroot/board/common/kil
 | `chamber.filter` | no |  |
 | `chamber.door` | no |  |
 | `air.quality` | no |  |
-| `sound.buzzer` | no |  |
+| `sound.buzzer` | yes | buzzer on PWM channel 6 (pwmchip0/pwm6), as Flashforge's firmwareExe uses it: [kiln_sound] (M300, chimes, MIDI) and HelixScreen's sounds (docs/sound.md) |
 | `power.relay` | no |  |
 | `power.button` | no |  |
 | `print.power_loss_resume` | no |  |
