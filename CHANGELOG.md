@@ -11,6 +11,8 @@ the issue: it is closed by hand after the release.
 
 ## Unreleased
 
+- **FLSUN T1 Pro and V400: the questions at start always reach the screen.** "Continue the interrupted print?" and the firmware questions were sent when Moonraker connected to Klipper. When the touch screen connected a moment later, it never showed them. They now come 10 seconds later.
+
 ## v1.3.1 (2026-12-31)
 
 - **Creator 5: the first download files** (experimental; by jolting, thanks!). A release now has an install bundle for a printer on Flashforge's firmware (`kiln-os-VERSION-flashforge-creator5-install.zip`) and an update file (`...-creator5-update.swu`). At its first start Kiln OS writes its own firmware to the printer's four boards, which it needs to print, and asks you to switch the printer off and on once. Then run Calibration, Tool docks on the screen once; after that it can print. **This install bundle has not been tried on a printer yet.** It is not for a printer you rely on: only one Creator 5 Pro has run Kiln OS so far, and there is no known way to repair a Creator 5 that no longer starts. `docs/creator5/first-install.md` has the steps and says which of them were tested. Nothing changes on the other printers.

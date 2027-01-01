@@ -132,6 +132,7 @@ test_check_vendor_free_disk.py all
 test_flsun_data.py          flsunt1 flsunv400
 # A regular T1's mainboard (no bootloader) is never flashed
 test_flsun_mcu.py           flsunt1 flsunv400
+test_flsun_prompt_wait.py   flsunt1 flsunv400
 # The T1 Pro's eMMC install: refusals, a lost SSH connection, the card
 test_flsun_emmc_install.py  flsunt1
 # FLSun's factory system back on the T1 Pro: a lost SSH connection, power cuts

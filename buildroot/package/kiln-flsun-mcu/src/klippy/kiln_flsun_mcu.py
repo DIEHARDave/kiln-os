@@ -32,9 +32,10 @@
 # They wait until Moonraker is
 # connected to Klipper: after a power cut that can be a few seconds after
 # Klipper is ready, and a prompt sent before then reaches no screen.
-# HelixScreen is connected to Moonraker by then (it waits for it), and
-# Mainsail opened later reads the prompt back from Moonraker. A Moonraker
-# that connects again (restarted) gets the open question again.
+# They then wait SCREEN_DELAY s more: HelixScreen can connect to Moonraker
+# after Klipper does (1.2 s on a T1), and doesn't read back what it missed.
+# Mainsail opened later does, from Moonraker. A Moonraker that connects again
+# (restarted) gets the open question again.
 #
 # Commands: KILN_MCU (show it again), KILN_MCU_FLASH,
 # KILN_MCU_CONTINUE, KILN_SLOT_NOTICE_CLOSE; KILN_ADXL (the accelerometer
@@ -78,6 +79,9 @@ UNAVAILABLE = ("the accelerometer (SHAPER_CALIBRATE); saved input shaper "
 # keeps them)
 SHOW_DELAY = 15.
 PROMPT_WAIT = 120.
+# From a Moonraker that connects to the question: the time for HelixScreen
+# to connect to it too
+SCREEN_DELAY = 10.
 # Asks about the interrupted print (flsun.cfg)
 PLR_PROMPT = "_KILN_PLR_PROMPT"
 # An update that didn't start (S99kiln-slot, name=value lines: failed,
@@ -212,6 +216,7 @@ class KilnFlsunMcu:
         self.started = False
         self.shown = None
         self.prompted = set()
+        self.ask_at = None
 
     def _versions(self):
         mcu = self.printer.lookup_object("mcu")
@@ -240,15 +245,20 @@ class KilnFlsunMcu:
         if subscribers is None:
             show = not self.started and waited >= SHOW_DELAY
         else:
-            new = subscribers - self.prompted
+            if subscribers - self.prompted:
+                self.ask_at = eventtime + SCREEN_DELAY
             self.prompted |= subscribers
-            show = bool(new) or (not self.started and waited >= PROMPT_WAIT)
+            if self.ask_at is not None:
+                show = eventtime >= self.ask_at
+            else:
+                show = not self.started and waited >= PROMPT_WAIT
         if self.shown == "resume" and not self._resume_due(eventtime):
             # Resume or Discard was answered: the next question
             show = True
         if not show:
             return eventtime + 1.
         self.started = True
+        self.ask_at = None
         if self._startup_prompt(eventtime) is None:
             return self.reactor.NEVER
         return eventtime + 1.

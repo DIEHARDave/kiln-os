@@ -129,8 +129,8 @@ Discard. `RESUME_INTERRUPTED` shows it again,
 `RESUME_INTERRUPTED CONFIRM=1` continues it, `CLEAR_INTERRUPTED` (or
 FLSun's `PLR_DISCARD`) forgets it. Starting another print forgets it too.
 
-The question comes once Moonraker is connected to Klipper, which after a
-power cut can be a few seconds after Klipper is ready. If Moonraker is
+The question comes 10 seconds after Moonraker is connected to Klipper, so
+that the touch screen is connected too. If Moonraker is
 restarted before it is answered, it asks again, and Mainsail opened later
 still shows it. A notice about an update that didn't start comes first;
 the mainboard firmware question, if there is one, comes after Discard.
