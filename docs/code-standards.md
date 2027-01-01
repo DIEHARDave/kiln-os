@@ -10,7 +10,7 @@ The tools only fail on *new* findings: today's findings are recorded in
 ([baseline](code-standards-baseline.md)). Existing code is not reformatted
 for style. A cleanup happens only when the maintainer asks for it, as one
 tool, one folder, one commit, listed in `.git-blame-ignore-revs`. The
-stable branch (v1.1.x) gets no style changes, only what a fix needs.
+stable branch gets no style changes, only what a fix needs.
 
 ```
 python3 tools/lint_baseline.py            # fails on new findings only
@@ -75,7 +75,7 @@ hints, f-strings, double quotes, a blank line between methods,
 `load_component(config)` at the end (`moonraker/components/kiln_lanes.py:65,381`).
 Consistent in both files. [review]
 
-### Tools, tests and the image's Python programs: `tools/`, `u-boot/tools/`, `kernel-mainline/tools/`, `recovery-ui/`, `buildroot/**.py`, `ad5x-system/bin/ad5x-{fb-progress,fb-show,sound,touch-units}`
+### Tools, tests and the image's Python programs: `tools/`, `u-boot/tools/`, `kernel-mainline/tools/`, `recovery-ui/`, `buildroot/**.py`, `ad5x-system/bin/ad5x-{fb-progress,touch-units}`, `kiln-system/bin/ad5x-{fb-show,sound}`
 
 | Rule | Example | Today | Check |
 |---|---|---|---|

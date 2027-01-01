@@ -67,7 +67,7 @@ already in place) and makes the update and install files.
 
 `buildroot/src`, `buildroot/dl`, `buildroot/output` and
 `buildroot/output-recovery` are git-ignored. Output in
-`buildroot/output/images/` (see the `README.txt` there).
+`buildroot/output/images/` (see `IMAGES.txt` there).
 
 ### Vendor-free (default) and private builds
 
@@ -139,8 +139,9 @@ From the stock kernel image and root filesystem (3.1.0 updater):
   `/run/udev/rules.d` before udevd starts, only when the folders and the
   file are root's and writable by root only (rules run programs as root;
   plugins, owned by klipper, can't add any); the recovery OS never uses them.
-- Python 3 with Klipper's dependencies; mainline Klipper at the same commit
-  as the MCU images, `c_helper.so` cross-compiled, this project's extras and
+- Python 3 with Klipper's dependencies; mainline Klipper (the commit in
+  `package/klipper/klipper.mk`; the boards' firmware may be older,
+  `klipper/mcu-dicts/README.md`), `c_helper.so` cross-compiled, this project's extras and
   default `printer.cfg` / `ifs.cfg`.
 - Moonraker (`package/moonraker`, v0.11.0 plus the commits up to the one
   `moonraker.mk` pins; port 7125, user `klipper`, `S62moonraker`), with
@@ -190,12 +191,14 @@ From the stock kernel image and root filesystem (3.1.0 updater):
   `ADDRESS=a.b.c.d/nn`, `GATEWAY=`, `DNS="..."`; shared with the recovery OS,
   helper `/usr/lib/ad5x/network.sh`; an invalid static setup falls back to
   DHCP).
-- HelixScreen v1.1.0-rc.1 with Kiln's patches (`patches/shared/helixscreen`, `patches/ad5x/helixscreen`), the touch screen UI,
+- HelixScreen v1.2.0-beta.1 with Kiln's patches (`patches/shared/helixscreen`, `patches/ad5x/helixscreen`), the touch screen UI,
   built from source (git tag with its vendored submodules: LVGL, libhv,
   spdlog, libnl, wpa client, Lua) with our toolchain: upstream's MIPS
   target (fbdev, evdev, RGB565) but glibc and dynamic, `-march=mips32r5
   -mnan=2008 -mfp64`, packaging build (no mocks, no remote control), crash
-  uploads and self-update off, no Bluetooth/systemd/SDL/DRM. Files in
+  uploads and self-update off, no Bluetooth/systemd/SDL; the DRM backend
+  is built in but off by default (on with `/data/ad5x/helixscreen.drm`,
+  7.3 only). Files in
   `/usr/lib/helixscreen` (printer pictures trimmed to FlashForge), settings
   and cache in `/data/ad5x/helixscreen`, log in
   `printer_data/logs/helixscreen.log`. `S70helixscreen` runs `helix-screen`
@@ -236,8 +239,8 @@ defaults set (PID results etc.): copy those into `local.cfg`. A full
 `printer.cfg` from before this layout is converted at boot (`S05ad5x-data`):
 old copy kept in `backup-full-config-<n>/`, SAVE_CONFIG block carried over.
 
-Root login uses stock's root password (taken from `/usr/prog/etc/shadow` at
-boot); keys in `/data/ad5x/ssh/authorized_keys`; SSH host keys kept in
+Root login uses the password set with `passwd` on Kiln OS, else stock's
+(taken from `/usr/prog/etc/shadow` at boot), else `root`; keys in `/data/ad5x/ssh/authorized_keys`; SSH host keys kept in
 `/data/ad5x/ssh/hostkeys`.
 
 ## USB test mode
@@ -299,9 +302,10 @@ stick / SSH install files: `tools/make_install_stick.sh`. Tests:
 - Kernels: the stock 5.10 kernel in the boot slots starts our 6.6 kernel
   (`kernel-ingenic66/`) from RAM at every boot (`chainload.ko`,
   `S00ad5x-kernel`); the mainline 7.3 kernel (`kernel-mainline/`) is
-  in the image too, opt-in (`ad5x-kernel mainline on`). Own boot loader:
-  not planned; the stock SPL boots the stock uImage unchanged.
+  in the image too, opt-in (`ad5x-kernel mainline on`). Kiln's own
+  boot loader (`u-boot/`, `docs/own-boot-loader.md`) is opt-in; without
+  it the stock SPL boots the stock uImage unchanged.
 - First install from stock (USB stick or SSH): `docs/install.md`
-  (`tools/make_install_stick.sh`, `tools/install/`); done over SSH on a
-  printer, from a USB stick under emulation only. The root slot is 100 MB,
+  (`tools/make_install_stick.sh`, `tools/install/`); done on a
+  printer over SSH and from a USB stick. The root slot is 100 MB,
   so the squashfs must stay under that.

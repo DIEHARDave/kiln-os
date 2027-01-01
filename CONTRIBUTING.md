@@ -118,9 +118,10 @@ it is how you get back.
 
 ## Tests
 
-The tests are in `tools/test_*`. **They are not in the public export yet**,
-so if you only have the GitHub copy you can't run them; the maintainer
-runs them when porting your change (see below). The builder runs all of
+The tests are in `tools/test_*`. **Most of them are not in the public
+export yet**: with the GitHub copy `tools/test_printer.sh` runs the ones
+that are there and skips the rest; the maintainer runs them all when
+porting your change (see below). The builder runs all of
 them before every release. Each script's header says exactly what it covers.
 
 Run them from the repository root. `tools/test_printer.sh PRINTER` runs

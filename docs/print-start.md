@@ -22,8 +22,8 @@ PRINT_START BED=[bed_temperature_initial_layer_single] EXTRUDER=[nozzle_temperat
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `BED` | 60 | Bed temperature |
-| `EXTRUDER` | 220 | Nozzle temperature |
+| `BED` | the target the file already set (`M140`/`M190`), else 60 | Bed temperature |
+| `EXTRUDER` | the target the file already set (`M104`/`M109`), else 220 | Nozzle temperature |
 | `TOOL` | -1 | First slicer tool; IFS channel `tool_map[TOOL]` (`TOOL+1` unless `IFS_MAP_TOOL` changed it). Kiln OS start: loaded while the bed heats, only when it isn't in the nozzle; factory start: always loaded fresh at the end. -1 or no IFS: skipped |
 | `LEVEL` | the saved `KILN_Z_MODE` (mesh: 1, auto and stock: 0, none: no probing); no mode saved: `mesh_every_print` (1); factory: 0 | 1 = new bed mesh instead of the centre probe, 0 = the centre probe (`auto` in mode auto, else the stock check; in mode none too) |
 | `SOAK` | the calibrated settle time of the nearest calibrated bed temperature, scaled by how far the bed rose (a hotter target never gets less than the calibration), else `soak_per_degree` 3 s per °C it rose; at most `soak_max` 600 s; 0 when the bed was within 5 °C of `BED` already | Bed heat soak in seconds before the Z check / mesh, counted from when the bed reached `BED` (the purge and brushing count). Set it when the slicer heats the bed (`M190`) before `PRINT_START` |
@@ -370,8 +370,9 @@ to 180 and 140) and the bed heat soak then end within a second, and
 `_PRINT_START_CHECK` ends the start between steps (Kiln OS start: after
 the homing, before and after the first-colour change, before the brush,
 after the soak, after the mesh, before the prime line; factory start:
-after the homing and the box purge, before the edge scrub, before the
-mesh, after the Z check), always with the toolhead still. A
+after the box purge, before the edge scrub, before the mesh or Z check;
+its two heat-ups and the first-colour load run to their end), always
+with the toolhead still. A
 probe, the mesh or an IFS swap that is running finishes first. The
 `CANCEL_PRINT` that was waiting then runs as on any cancel: heaters off,
 park, the print shows as cancelled. The console shows "Print start

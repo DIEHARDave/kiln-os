@@ -25,8 +25,9 @@ on hardware (see "To confirm on hardware"); the rest is from the sandbox.
 | `H2 S500` | Hidden "WeightAdjust" calibration screen | Unknown |
 | `H3 S100`, `H3 S200` | Same screen | Unknown |
 
-Exact reply text from a real board is still unknown; the sandbox runs used
-`H1 ok. tare done` and `H7 ok. weight value: <n>`.
+A real board answers `H7` with `command H7 ok. 8596371 60 g` (see "To
+confirm on hardware"); the sandbox runs used `H1 ok. tare done` and
+`H7 ok. weight value: <n>`.
 
 ## Tare check ("checkLevelPinStatus")
 

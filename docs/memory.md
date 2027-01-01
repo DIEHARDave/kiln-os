@@ -11,8 +11,8 @@ can be switched on to use all of it (see "Extended memory" below).
 
 | Board | RAM | MemTotal (stock 5.10) | MemTotal (Kiln's kernels, 236 MiB window) | MemTotal (Kiln's kernels, 252 MiB window) |
 |---|---|---|---|---|
-| X2600E | 256 MiB | about 229 MB | about 216-229 MB | about 16 MB more (to be measured) |
-| X2600H | 512 MiB (two 256 MiB banks, the second at 0x30000000) | | about 470-480 MB (the owner's printer: 480992 kB) | standard memory (default): as the X2600E; Extended memory: about 16 MB more than with 236 MiB (to be measured) |
+| X2600E | 256 MiB | about 229 MB | about 216-229 MB | about 241 MB (one printer on 6.6: 241476 kB) |
+| X2600H | 512 MiB (two 256 MiB banks, the second at 0x30000000) | | about 470-480 MB (the owner's printer: 480992 kB) | standard memory (default): as the X2600E; Extended memory: about 500 MB (one printer on 7.3: 499672 kB) |
 
 Kiln's kernels get 16 MiB more of the low bank than the stock kernel (see
 "Memory map" below), and their configs leave out what Kiln doesn't use
@@ -199,7 +199,7 @@ record and is blamed as above.
 it." `ad5x-memory extended on` clears the record (both) and tries again
 at the next start.
 
-What it changes when on: about 480 MB instead of about 240 MB MemTotal,
+What it changes when on: about 500 MB instead of about 240 MB MemTotal,
 `LOW_MEM=0` (no zram swap, the camera's default buffers).
 
 ### The first start with Extended memory: a test of the second bank

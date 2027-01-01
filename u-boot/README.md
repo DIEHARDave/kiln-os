@@ -258,7 +258,7 @@ repartitioned since). Nothing may write it whole.
 `first-mib-plan.json`) lists the only bytes that change, with their data
 and SHA-256: 0x0004-0x0007 (the INGE length) and 0x4400-0xA3FF (the SPL
 range), and the SHA-256 that 0x0000-0x00FF and 0x4400-0xA3FF must have
-before (the dump's). An installer, which doesn't exist yet, must:
+before (the dump's). An installer (`ad5x-bootloader-install`, or the bench script below) must:
 
 1. re-read the device's first MiB and refuse when the verify ranges
    differ (the dump is stale, or the SPL is already another one);
@@ -419,10 +419,11 @@ header, so the two can't disagree.
   line, so it gets the stock SPL's value either way.
 - **The opt-in installer takes an X2600E only with `--unsupported-board`**
   (over SSH, with the typed confirmation; never offered on the touch
-  screen) until Kiln's SPL has run from the eMMC on one. A board it can't
+  screen): its stock SPL isn't on the allowlist. Kiln's SPL has run from
+  the eMMC on one such printer (printer 2, since 2026-11-17). A board it can't
   tell is an X2600H or an X2600E (from MemTotal and the `mem=` bank) is
-  refused even with the override. jolting's X2600E test ran over USB (J28)
-  with nothing written. The checker matches Kiln's DDR tables to the
+  refused even with the override. jolting's first X2600E test ran over USB
+  (J28) with nothing written. The checker matches Kiln's DDR tables to the
   stock SPL's by DDR ID (0x84, 0x80), not by name, as jolting's #74
   change does, and takes the 00437 build when every table of Kiln's SPL
   is in it with the same values (above).
@@ -910,8 +911,8 @@ only when all of these hold; otherwise U-Boot stops it before the jump:
 
 - the start is the main OS on Kiln's 6.6 or 7.3 (from rootfs2);
 - rootfs2 has `/usr/lib/ad5x/watchdog.conf`: that system's kernels take a
-  running watchdog over (6.6 `kernel-ingenic66/patches/0018`, 7.3
-  `kernel-mainline/patches/0080`) and its userspace feeds it. An older
+  running watchdog over (6.6 `kernel-ingenic66/patches/shared/0018`, 7.3
+  `kernel-mainline/patches/shared/0080`) and its userspace feeds it. An older
   Kiln OS or a restored stock system lacks it and would be reset over and
   over;
 - `/data/ad5x/watchdog.disable` doesn't exist (the owner's off switch,
@@ -1109,7 +1110,10 @@ trampoline's `LOAD_ADDR` changed to 0x80100000, after setting PE9/PE10
 - his SPL (generic MMC stack, DDR setup skipped) chainloaded from Linux
   booted the stock kernel to the main OS.
 
-What changed since then is **untested on hardware**: the SPL's eMMC reader,
+What changed since then was **untested on hardware** when this was written
+(Kiln's SPL and U-Boot have since cold-started from the eMMC on two
+printers; "Open questions that need hardware" below has what is still
+open): the SPL's eMMC reader,
 pins, clock parents, tries and U-Boot path; the boot rules; the
 environment and records in `ota`; ramoops kept; everything in 0018-0023
 (the start-up order, UART0's clock and timeout, the OST set-up, the eMMC
@@ -1157,7 +1161,7 @@ against a fake device and the bench helper with stubs
 - The chip variants (0029-0030, 0033): on an X2600H from the eMMC, the
   SoC ID line (0x38200, variant 3, DDR ID 84), the X2600H table and no RX
   phase line; then everything as rc3. On the X2600E: U-Boot proper's
-  command line without the second bank (built, not run), `lpj=11476992`,
+  command line without the second bank (run on printer 2), `lpj=11476992`,
   the RX phase step from the eMMC rather than over USB, and the other
   eMMC parts at phase 3 should one ever need it. Not run on any board yet:
   the USB path's MSC0CDR reset and phase 3, the debug lines, the

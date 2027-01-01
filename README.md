@@ -92,8 +92,10 @@ for if it goes wrong, and how to go back.
 ### Compared with the stock firmware
 
 - **Mainline Klipper everywhere.** Host and both boards (mainboard and
-  toolhead "eboard") run mainline Klipper v0.13 instead of Flashforge's
-  2024 fork. Kiln OS writes the tested board firmware itself and puts
+  toolhead "eboard") run mainline Klipper (the host v0.14, the boards'
+  firmware v0.13) instead of Flashforge's 2024 fork. By default the host
+  is kiln-host, a Klipper host written in Rust; Python klippy takes over
+  when it can't run your setup ([docs/kiln-host.md](docs/kiln-host.md)). Kiln OS writes the tested board firmware itself and puts
   Flashforge's back when you return to stock
   ([docs/ad5x/mcu-flashing.md](docs/ad5x/mcu-flashing.md)). Mainline's
   safety checks stay on: TMC driver fault checks (off in stock's fork) and
@@ -126,8 +128,9 @@ for if it goes wrong, and how to go back.
   offset test and an optional bed soak calibration
   ([docs/setup-wizard.md](docs/setup-wizard.md)).
 - **Plugins.** Optional bundles of config and Klipper extras, switched on
-  the touch screen (Settings > Plugins) or with `ENABLE_PLUGIN` /
-  `DISABLE_PLUGIN`, with a documented API for your own. The screen also
+  the touch screen (Settings > Plugins, with Settings > Advanced settings
+  on) or with `ENABLE_PLUGIN` / `DISABLE_PLUGIN`, with a documented API
+  for your own. The screen also
   installs the tested ones from their own repositories: notifications
   with a camera photo ([kiln-notify](https://github.com/kilnos-labs/kiln-notify)),
   timelapse ([kiln-timelapse](https://github.com/kilnos-labs/kiln-timelapse)),

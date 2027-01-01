@@ -7,8 +7,8 @@ so the code is sound, not to get it merged. Kiln OS ships it as an opt-in
 second kernel beside the 6.6 SDK kernel (`../kernel-ingenic66/`), which
 stays the default: `ad5x-kernel mainline on` on the printer, and a failed
 7.3 start falls back to 6.6 in the same boot (`S00ad5x-kernel`). The
-buildroot package `ad5x-kernel-mainline` runs `build.sh`. Kiln adds seven
-patches on top of the series: 0075 (a ramoops region for pstore, as 6.6
+buildroot package `ad5x-kernel-mainline` runs `build.sh`. Kiln adds
+patches on top of the series, the first seven being 0075 (a ramoops region for pstore, as 6.6
 has), 0076 (the eMMC at 50 MHz, as 6.6, until a longer soak at 150), 0077
 (write-combine on XBurst II, as the SDK's 6.6), 0078 (the DPU's fbdev at
 RGB565; 6.6 runs its framebuffer at 32 bpp), 0079 (the CGU starts a
@@ -308,9 +308,10 @@ Open points:
   and the serial console, with nothing in the log. It hasn't come back:
   a 10 minute soak with tones and MIDI, and five boot rounds (boot, 3 min
   watched, reboot) were clean.
-- **Direct boot (not Kiln's path).** Kiln never puts its kernel in a boot
-  slot: `S00ad5x-kernel` chainloads it from stock at every boot, as the
-  tests do. Booted straight by the boot loader, the USB PHY would start
+- **Direct boot.** With Flashforge's boot loader `S00ad5x-kernel` chainloads
+  this kernel from stock at every boot, as the tests do; with Kiln's own
+  boot loader U-Boot starts it straight from the main system. Kiln never
+  puts it in a boot slot. Booted straight by Flashforge's SPL, the USB PHY would start
   from its reset values (untested), and the MAC would get a random
   address; on Kiln `S41ad5x-eth` sets the one stock assigns (usershare
   `/MAC`) on any kernel.
@@ -349,8 +350,9 @@ mounts `/data` read-write (the boot flag is safe: `ad5x.noslot`).
   test switch PE9/PE10 to UART0 (function 1) on stock:
   `b=0x13605000; for o in 0x18 0x28 0x38 0x44; do devmem $((b+o)) 32 0x600; done`
   (clear INT, MSK and PAT1, set PAT0). Our device tree muxes all four pins.
-- **From the stock kernel:** record our 6.6 release as failed and reboot
-  cleanly; the printer stays on stock. Since issue #42 the record needs a
+- **From the stock kernel** (Flashforge's boot loader only; under Kiln's
+  U-Boot the same record starts the recovery OS): record our 6.6 release as
+  failed and reboot cleanly; the printer stays on stock. Since issue #42 the record needs a
   second line, the reason (a one-line record is taken as an old one and
   retried once):
   `printf '%s\nkernel test: stay on stock\n' "$(cat /usr/lib/ad5x/kernel66/release)" > /data/ad5x/kernel/failed`

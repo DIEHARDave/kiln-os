@@ -7,7 +7,8 @@ points to the page or file with the detail.
 (`kernel` p1, `rootfs` p2) and slot B (`kernel2` p3, `rootfs2` p4). The
 boot loader starts one of them, chosen by the boot flag. On Kiln OS the
 main OS lives in slot B and the recovery OS in slot A. Both kernel
-partitions keep the printer's stock 5.10 kernel. See
+partitions keep the printer's stock 5.10 kernel, unless Kiln's own boot
+loader is installed: then both hold Kiln's 6.6. See
 [boot-slots.md](boot-slots.md).
 
 **ad5x-\*** — Prefix of Kiln OS's internal names: commands
@@ -154,8 +155,8 @@ board firmware control 1.1.1), with or without zMod. Kiln OS saves it in
 `/data/ad5x/stock` at install and can put it back (`ad5x-restore-stock`).
 
 **Stock kernel** — Flashforge's Linux 5.10.186 in the kernel partitions.
-Every boot starts on it. The main OS then chainloads Kiln's kernel; the
-recovery OS stays on it; the main OS falls back to it when Kiln's kernel
+With Flashforge's boot loader (the default) every boot starts on it. The
+main OS then chainloads Kiln's kernel; the recovery OS stays on it; the main OS falls back to it when Kiln's kernel
 failed to start.
 
 **.swu / update zip** — The main-OS update file: an SWUpdate image (`.swu`)
@@ -182,8 +183,9 @@ user `klipper` and can't install or reboot; it drops a request in
 printing).
 
 **usershare / userdata** — Stock's two data partitions: `usershare` (p6,
-stock's `/usr/prog`: settings, MAC address, Wi-Fi driver), read-only to
-Kiln OS; `userdata` (p7, stock's `/usr/data`), mounted as `/data`.
+stock's `/usr/prog`: settings, MAC address, Wi-Fi driver), which Kiln OS
+only reads, except for its copy of the stock files (`kiln-stock-backup`)
+and the marks for stock's own board update; `userdata` (p7, stock's `/usr/data`), mounted as `/data`.
 
 **USB rescue** — Starting a system from a USB stick through the recovery
 OS (`ad5x-rescue-boot` / `ad5x-rescue-flash` marker files on the stick).

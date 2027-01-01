@@ -108,7 +108,7 @@ the files it reads and writes: [boot-order.md](boot-order.md).
 
 | Service | What it does | Code in the repo | Start script |
 |---|---|---|---|
-| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras | upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/common/extras/` (every printer) and `klipper/<printer>/extras/`, config and macros `klipper/<printer>/`, plugins `klipper/plugins/` | `S61klipper` |
+| Klipper host | Motion, heaters, macros, the IFS driver, Kiln's extras. On the AD5X it is Kiln's Rust host kiln-host by default, and Python Klipper where kiln-host can't run the setup ([kiln-host.md](kiln-host.md)) | kiln-host from its own repository (`buildroot/package/kiln-host/`); upstream Klipper pinned in `buildroot/package/klipper/klipper.mk`, host patches `buildroot/patches/shared/klipper/`, Kiln's extras `klipper/common/extras/` (every printer) and `klipper/<printer>/extras/`, config and macros `klipper/<printer>/`, plugins `klipper/plugins/` | `S61klipper` |
 | Moonraker | API on port 7125 for Fluidd, HelixScreen and slicers; update manager | upstream pinned in `buildroot/package/moonraker/` (with patches), Kiln components `moonraker/components/` (`kiln_os.py`: updates, kernel, recovery; `kiln_lanes.py`: IFS slots), default config `moonraker/*.conf` | `S62moonraker` |
 | nginx + Fluidd | Web UI on port 80; proxies Moonraker, cameras, the screen stream | `buildroot/board/common/rootfs-overlay/etc/nginx/`, `buildroot/package/fluidd/` | `S61ad5x-web`, `S63nginx` |
 | HelixScreen | Touch UI on the panel (fbdev; DRM opt-in on 7.3), talks to Moonraker's websocket | upstream pinned in `buildroot/package/helixscreen/helixscreen.mk`, Kiln patches `buildroot/patches/shared/helixscreen/`, `buildroot/patches/ad5x/helixscreen/` | `S70helixscreen` |
@@ -174,10 +174,10 @@ an image carries; `klipper/mcu-dicts/` holds the data dictionaries that
 
 | Path | What |
 |---|---|
-| `buildroot/` | Buildroot external tree: both defconfigs, board files (overlays, post-build scripts), packages (`ad5x-system`, `ad5x-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
+| `buildroot/` | Buildroot external tree: the defconfigs, board files (overlays, post-build scripts), packages (`kiln-system`, `ad5x-system`, `kiln-recovery`, `klipper`, `moonraker`, `fluidd`, `helixscreen`, kernels, recovery UI). [buildroot/README.md](../buildroot/README.md) |
 | `buildroot/package/kiln-system/`, `flashforge-x2600/`, `ad5x-system/` | The main OS's own scripts (`init.d/`, `bin/`, `lib/`, `src/`): every printer's, Flashforge's X2600 printers', the AD5X's ([layers.md](layers.md)) |
 | `buildroot/package/kiln-recovery/`, `flashforge-x2600-recovery/` | The recovery OS's own scripts and SWUpdate files: every printer's, Flashforge's X2600 printers' ([layers.md](layers.md)) |
-| `klipper/` | Kiln's Klipper side: `ad5x.cfg` (factory config), `ifs.cfg`, `setup.cfg`, `macros/`, `extras/` (Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
+| `klipper/` | Kiln's Klipper side: a folder per printer (`ad5x/`: `ad5x.cfg`, the factory config, `ifs.cfg`, `setup.cfg`, `macros/`, `extras/`), `common/` (every printer's macros and Python modules), `plugins/` (shipped plugins), `mcu-*` (board firmware) |
 | `moonraker/` | Kiln's Moonraker components and default config |
 | `kernel-ingenic66/` | Kiln's 6.6 kernel and `chainload.ko` |
 | `kernel-mainline/` | The opt-in 7.3 kernel |

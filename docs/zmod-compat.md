@@ -71,7 +71,7 @@ plugin. Not checked against real zMod files for the Creator 5 yet.
 | `M300`, `PLAY_MIDI FILE=` | | the speaker (`ad5x_sound`, system): beep, MIDI files from the config folder's `midi/` or the image's sounds | system |
 | `G10`, `G11`, `SET_RETRACTION` | 128,759 / 128,704 / 2 | Klipper `[firmware_retraction]`: 0.7 mm at 35 mm/s (zMod's values; the Home profile says 1.4 mm, which zMod didn't apply) | core (`ad5x.cfg`) |
 | `G17` (and `G2`/`G3`) | 3,527 | Klipper `[gcode_arcs]` | core |
-| `SET_VELOCITY_LIMIT`, `M204`, `M220`, `M106`, `SET_FAN_SPEED FAN=fanM106`, `G92`, `M104`/`M109`/`M190`, `M400`, `G4`, `M73`, `RESPOND`, `SAVE_VARIABLE`, `EXCLUDE_OBJECT_*`, `SET_PRESSURE_ADVANCE` | | Klipper's own, or `ad5x.cfg` (M106 P2 is ignored: no chamber fan) | core |
+| `SET_VELOCITY_LIMIT`, `M204`, `M220`, `M106`, `SET_FAN_SPEED FAN=fanM106`, `G92`, `M104`/`M109`/`M190`, `M400`, `G4`, `M73`, `RESPOND`, `SAVE_VARIABLE`, `EXCLUDE_OBJECT_*`, `SET_PRESSURE_ADVANCE` | | Klipper's own, or `ad5x.cfg` (M106 P2 is ignored unless a config defines `chamber_fan`, as the aux-fan plugin does) | core |
 | `ENABLE_PLUGIN NAME=`, `DISABLE_PLUGIN NAME=` | | plugin manager (`docs/plugins.md`), plus `LIST_PLUGINS` | core |
 | `CLEAR_NOZZLE`, `LOAD_FILAMENT`, `UNLOAD_FILAMENT`, `AUTO_FULL_BED_LEVEL`, `BED_LEVEL_SCREWS_TUNE` | | the printer's `macros/quick_actions.cfg` (screen quick actions, `docs/config-layout.md`) | core |
 | `LOAD_CELL_TARE` | | `ad5x.cfg` (strain-gauge tare) | core |
@@ -101,8 +101,8 @@ own `M104`/`M140`, else the default (above).
 Not provided (no file calls them; zMod-only machinery): zMod's other
 `SAVE_ZMOD_DATA` settings (see the table), `REBOOT` / `SHUTDOWN` (shell
 access from Klipper), `PID_TUNE_BED` / `PID_TUNE_EXTRUDER` (use
-`SETUP_WIZARD_STEP STEP=pid`: its results are kept in `ad5x-tuning.cfg`,
-which `SAVE_CONFIG` can't), `COLDPULL`, zMod's
+`SETUP_WIZARD_STEP STEP=pid`, or `PID_CALIBRATE` and `SAVE_CONFIG`: both
+keep the results in `ad5x-tuning.cfg`), `COLDPULL`, zMod's
 camera, MIDI, Telegram and display macros, Bambufy's colour dialogs,
 `POOP` and port sensors, QuickSwap's calibration macros (`IFS_TUNE` does
 that here).
@@ -332,14 +332,14 @@ Differences from zMod:
 
 | zMod (variables.cfg / user.cfg) | Here |
 |---|---|
-| plugins recommend, nopoop, quickswap | `recommend`, `nopoop` plugins (migration enables them); QuickSwap: `IFS_TUNE` |
+| plugins recommend, nopoop, quickswap | `nopoop` plugin (on by default); `recommend` plugin: not turned on by the move from zMod, `ENABLE_PLUGIN NAME=recommend`, then the Z offset step again (it changes the probe speed, which moves the Z offset); QuickSwap: `IFS_TUNE` |
 | `use_trash_on_print = 0` (global) | set by each Nopoop file; Home files leave the last value |
 | `clear = 'LINE_PURGE'`, `disable_priming = 0` | `START_PRINT` `variable_line_purge: 1`; the line itself: `macros/prime_line.cfg` (`_PRIME_LINE`) |
 | `remove_filament = 1` | `END_PRINT` `variable_unload_filament` (0 by default; set 1 in `local.cfg` to unload at the end; the bed goes off before the unload, and a failed unload still ends with the heaters and part fan off) |
 | `load_zoffset = 1` | always: the saved Z offset (`zoffset`) |
 | `use_kamp = 1`, `print_leveling = 1` | the default: `PRINT_START` meshes the print area every print (`KILN_Z_MODE` mesh, `variable_adaptive_mesh: 1` in `macros/print_start.cfg`; `KILN_Z_MODE MODE=stock` for the stock Z check, `MODE=auto` for zMod's AutoZOffset, `MODE=none` for its `mesh_test = 0`, no probing); no KAMP include needed ("KAMP" below) |
 | `auto_assign_colors` | the same save variable (`SAVE_ZMOD_DATA AUTO_ASSIGN_COLORS=`; "Tool map at the print start" above) |
-| `mesh_test` | `KILN_Z_MODE` ("Z before each print" below; `SAVE_ZMOD_DATA MESH_TEST=` sets it) |
+| `mesh_test` | `KILN_Z_MODE` ("Z before each print" above; `SAVE_ZMOD_DATA MESH_TEST=` sets it) |
 | `[extruder] pressure_advance: 0.035` (0.6 nozzle) | the files set it with `SET_PRESSURE_ADVANCE`; for others put it in `local.cfg` |
 | `[quickswap] insert_base_distance: 8.0` | `[ifs] prime_length` (see above) |
 | `filament_unload_before_cutting` | `[ifs] pre_cut_retract_length` (experimental, every change in a print, PLA to PLA only; see above) |

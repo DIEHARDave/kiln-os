@@ -285,10 +285,10 @@ and the main OS running in slot B. Slot A currently holds stock.
    sectors match the SPL table (`docs/boot-slots.md`). Then write
    `rootfs.squashfs` to `/dev/mmcblk0p2` with `dd ... conv=fsync`, drop
    caches, and compare the read-back sha256. p1 already holds the stock
-   kernel (the same one), so leave it. The main OS's `ad5x-update` would do
-   all of this (`ad5x-update --replace-stock IMAGE SHA256`), **but it also
-   flips the flag to A**. That is fine (it boots recovery once to test it;
-   `ad5x-boot-main` then goes back), but be aware of it.
+   kernel (the same one), so leave it. The main OS's `ad5x-update` does
+   all of this (`ad5x-update --install-recovery --replace-stock IMAGE
+   SHA256`) and leaves the boot flag as it is (with `--reboot` it points it
+   at A and restarts into recovery; `ad5x-boot-main` then goes back).
 4. Test: `echo ota:kernel > /dev/mmcblk0p5; reboot`. Recovery should come up
    with SSH, the logo and `http://PRINTER:8080`. Then `ad5x-boot-main`.
 
@@ -686,7 +686,7 @@ environment (for example `AD5X_RUI_CMD_BACKUP='ad5x-backup --no-boot
 | `CMD_BACKUP` | `ad5x-backup {DRY} {ALL} {DEST}` (DEST = the stick's mount point) |
 | `CMD_RESTORE` | `ad5x-restore {DRY} {SRC} {PARTS}` |
 | `CMD_RESTORE_STOCK` | `ad5x-restore-stock {DRY}` (no longer used by the screens) |
-| `CMD_RETURN_CHECK` / `CMD_RETURN_STOCK` | `ad5x-return-stock --check {SPL}` / `ad5x-return-stock --yes {SPL}` (`{SPL}`: `--flashforge-spl` with the boot loader box ticked, `--keep-kiln-spl` unticked, empty when there is no box) |
+| `CMD_RETURN_CHECK` / `CMD_RETURN_STOCK` | `ad5x-return-stock --check {SPL} {WIPE}` / `ad5x-return-stock --yes {SPL} {WIPE}` (`{SPL}`: `--flashforge-spl` with the boot loader box ticked, `--keep-kiln-spl` unticked, empty when there is no box; `{WIPE}`: `--remove-kiln-data`, with `--remove-prints` for the second box, empty with both boxes off) |
 | `CMD_STOCK_COPY_USB` | `ad5x-stock-copy usb` |
 | `CMD_BOOTLOADER_CHECK` / `CMD_BOOTLOADER_INSTALL` | `ad5x-bootloader-install --check` / `ad5x-bootloader-install --yes` (never `--unsupported-board`) |
 | `CMD_BOOTLOADER_UPGRADE_CHECK` / `CMD_BOOTLOADER_UPGRADE` | `ad5x-bootloader-install --check --upgrade` / `ad5x-bootloader-install --yes --upgrade` (never `--unsupported-board`) |

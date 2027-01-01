@@ -397,7 +397,8 @@ supply.
 - X2600 boot ROM: which SoC pins carry the three `boot_sel` straps, and
   the order of boot media for each value (#68 measured `101` normal, `111`
   with K4 closed = USB). An open X2600 USB loader exists now
-  (`u-boot/tools/ad5x_usbboot.py`, stage 1 only; untested on hardware).
+  (`u-boot/tools/ad5x_usbboot.py`; it starts Kiln's SPL and U-Boot over
+  J28 and has run on hardware: `docs/ad5x/emmc-repair.md`, "Tested").
 - Why does U-Boot proper stop after relocating under chainload (see
   "Chainload test")? The co-processor's memory, or a device Linux left
   running? Would it also stop when the SPL starts it from a kernel slot?
@@ -662,7 +663,7 @@ flag to that slot.
 ## With the recovery OS in slot A (docs/recovery-os.md)
 
 The main OS's `ad5x-update` no longer writes the idle slot (that would be
-recovery). `ad5x-update [--reboot] FILE.swu|-` stages a signed `.swu` in
+recovery). `ad5x-update [--reboot] FILE.swu|FILE.zip|-` stages an update in
 `/data/ad5x/update`, points the flag at recovery and reboots; recovery
 installs and verifies slot B and boots it. `ad5x-update --install-recovery
 [--replace-stock] IMAGE|- [SHA256]` writes the recovery image into slot A

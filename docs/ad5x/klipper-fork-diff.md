@@ -72,7 +72,7 @@ Classification:
 |---|---|---|
 | `extras/virtual_sdcard.py` (3.1.0) | **IFS colour-change hook.** While FFM ("four-in-one", the IFS) is on, a line that is exactly `T0` to `T15` doesn't go to the G-code parser. If the channel differs from the loaded one, the print loop does `M400`, sets a `refuelling` flag in its status, and **blocks reading the file** until something clears the flag or the print pauses or stops. `firmwareExe` polls the status, does the whole swap itself (cut, IFS, purge), then sends `SDCARD_CLEAR_REFUELLING`. Adds `SDCARD_SET_CHANNEL CHANNEL=` (sets the loaded channel), `SDCARD_ENABLE_FFM ENABLE=0/1`, status fields `channel` and `refuelling`, and the `.gx` extension (Flashforge G-code with a binary preview header). Files open as UTF-8 with bad bytes ignored, and the case-insensitive filename fallback is gone. | **rebuild** (IFS). Mainline runs `T0`–`T3` as normal macros, and `ifs.cfg` maps them to `IFS_SWAP CHANNEL=<tool_map[n]>` (slot n+1 unless `IFS_MAP_TOOL` changed it), which blocks the G-code queue by itself. No print-loop hook, polling client or `SDCARD_*` command is needed. `.gx`: **drop** (slicers export plain G-code for Klipper). Encoding: **drop** (mainline reads files as bytes now). |
 | `extras/exclude_object.py` (3.1.0) | Inserts reactor sleeps: 10 ms on every `EXCLUDE_OBJECT_START`/`END`, and 5 ms every 10 moves once any object has been excluded. Adds a `clear_mem` status flag (set while the current object is excluded, presumably so `firmwareExe` can react). Silences the "no object active" and "name mismatch" messages. | **drop**. The sleeps look like a workaround for the slow host being starved when it skips through excluded moves. If mainline shows "Timer too close" or a stuttering UI while objects are excluded, revisit. |
-| `extras/query_adc.py` (3.1.0) | Adds `GET_FILAMENT_VALUE` and `GET_CUT_VALUE` (print the raw ADC of the sensors declared as `[temperature_sensor filamentValue]` and `[temperature_sensor cutValue]`) and a status object `{value, cut}` with both raw values for `firmwareExe`. Hard-codes those two sensor names. | **rebuild** (filament sensors). `printer.cfg` keeps the same two pseudo-thermistor sensors and defines `GET_FILAMENT_VALUE` / `GET_CUT_VALUE` as macros over mainline `QUERY_ADC NAME="temperature_sensor …"`. Still to build: thresholds, and a real runout / presence sensor plus a cut check on top. |
+| `extras/query_adc.py` (3.1.0) | Adds `GET_FILAMENT_VALUE` and `GET_CUT_VALUE` (print the raw ADC of the sensors declared as `[temperature_sensor filamentValue]` and `[temperature_sensor cutValue]`) and a status object `{value, cut}` with both raw values for `firmwareExe`. Hard-codes those two sensor names. | **rebuild** (filament sensors). `ad5x.cfg` keeps the same two pseudo-thermistor sensors and defines `GET_FILAMENT_VALUE` / `GET_CUT_VALUE` as macros over mainline `QUERY_ADC NAME="temperature_sensor …"`. The runout / presence sensor with its thresholds is built (`[adc_filament_sensor toolhead]`); a cut check is not. |
 | `extras/heaters.py` | PID "settled" test loosened from ±1 °C and 0.1 °C/s to ±3 °C and 0.9 °C/s, so `M109`/`M190` return much sooner. | **drop**. If faster waits are wanted, override `M109`/`M190` with `TEMPERATURE_WAIT` in a macro, which keeps it visible in config. |
 | `extras/tmc.py` | **Disables Klipper's TMC error checking**: no `DRV_STATUS`/`GSTAT` read at enable, and no periodic once-a-second check. A driver overtemperature, short or reset goes unnoticed. | **drop** (keep mainline checks: a safety gain). Risk: if the stock hardware or UART links throw spurious errors, mainline will shut down where stock carried on. Watch for it on first runs. |
 | `extras/homing.py` | Adds `ADJUST_ENDSTOP_POS STEPPER=<name> OFFSET=<mm>`: writes `position_endstop` for that stepper into the pending SAVE_CONFIG. `firmwareExe` uses it to apply its per-unit X/Y home offsets (`xOffset`/`yOffset` in its settings file; zMod's "fix home" USB tool sets them). | **re-implement** as plain config: measure the offsets once and put them in `position_endstop`. |
@@ -98,8 +98,8 @@ Checked: **mainline host + stock MCU firmware doesn't work.** A batch-mode run o
 the stock data dictionaries stops at configuration with "MCU Protocol error" (the stock firmware has
 the old `config_lis2dw` format). Both boards must be reflashed with mainline MCU firmware. Mainline
 already has N32G45x support (`MACH_N32G45x`, since 2023-04-07), with a 64 KiB bootloader option
-(2025-08-21) and 144 MHz clocking (2026-09-30), so the MCU side may not need a fork at all. Check by
-building.
+(2025-08-21) and 144 MHz clocking (2026-09-30), so the MCU side needs no fork: Kiln builds it from
+mainline with the few patches in `klipper/mcu-patches/` (`docs/ad5x/mcu-flashing.md`).
 
 ## Kiln OS patches on mainline Klipper
 
@@ -132,7 +132,7 @@ no longer applies after a Klipper bump fails the build, so the builder holds tha
 | `SDCARD_CLEAR_REFUELLING` | `firmwareExe` says the colour swap is done, so the print continues | Not needed: `IFS_SWAP` (klipper/ad5x/extras/ifs.py) blocks until the swap is done |
 | `SDCARD_SET_CHANNEL CHANNEL=` | Tell the print loop which IFS channel is loaded | ifs.py tracks the loaded channel itself (`save_variables` `ifs_loaded`; `IFS_SET_CHANNEL`) |
 | `SDCARD_ENABLE_FFM ENABLE=` | Turn the T-line hook on or off per print | Not needed. If single-colour prints with stray `Tn` must skip swaps, add a flag variable to the `T0`–`T3` macros |
-| `GET_FILAMENT_VALUE`, `GET_CUT_VALUE` | Raw ADC of the head filament sensor and cutter sensor | Macros over `QUERY_ADC NAME="temperature_sensor filamentValue/cutValue"` (in `printer.cfg`) |
+| `GET_FILAMENT_VALUE`, `GET_CUT_VALUE` | Raw ADC of the head filament sensor and cutter sensor | Macros over `QUERY_ADC NAME="temperature_sensor filamentValue/cutValue"` (in `ad5x.cfg`) |
 | `ADJUST_ENDSTOP_POS STEPPER= OFFSET=` | Store per-unit X/Y home offsets | Edit `position_endstop` directly |
 | `EEPROM_*`, `SET_INTERVAL`, `SET_PULSE` | bl24c16f EEPROM and "radar" (not configured on the AD5X) | None needed |
 
@@ -148,8 +148,8 @@ no longer applies after a Klipper bump fails the build, so the builder holds tha
 
 | Stock item | What it does | Mainline replacement |
 |---|---|---|
-| `[gcode_macro HOME]` → `MYG67` | `QUERY_ENDSTOPS`. If Y is already on its endstop, fake a position and back Y off 20 mm. Then home Z (to max, bed down), X, Y. | `[homing_override]` + `_HOME_ZXY` in `printer.cfg`, same logic on plain `G28`. Differences: the Y back-off runs on any Y home (stock runs it only on the full HOME), and it keeps the current Z height instead of setting Z to 0 |
-| `[gcode_macro M106]` / `M107` | Route `P`/`T` indexes 101 and 2 to a chamber fan (commented out, the AD5X has none); everything else goes to `[fan_generic fanM106]` | Kept as macros on `[fan_generic fanM106]` (`klipper/ad5x/ad5x.cfg`); indexes 2, 101 and 102 are ignored |
+| `[gcode_macro HOME]` → `MYG67` | `QUERY_ENDSTOPS`. If Y is already on its endstop, fake a position and back Y off 20 mm. Then home Z (to max, bed down), X, Y. | `[homing_override]` + `_HOME_ZXY` in `ad5x.cfg`, same logic on plain `G28`. Differences: the Y back-off runs on any Y home (stock runs it only on the full HOME), and it keeps the current Z height instead of setting Z to 0 |
+| `[gcode_macro M106]` / `M107` | Route `P`/`T` indexes 101 and 2 to a chamber fan (commented out, the AD5X has none); everything else goes to `[fan_generic fanM106]` | Kept as macros on `[fan_generic fanM106]` (`klipper/ad5x/ad5x.cfg`); indexes 2 and 101 drive `[fan_generic chamber_fan]` when one is defined (the aux-fan plugin) and do nothing otherwise, 102 is ignored |
 | `[gcode_macro M900]` | Marlin-style pressure advance | Kept as-is (mainline has no M900) |
 | `[fan_generic fanM106]` | Part fan, a generic fan because `firmwareExe` drives it by name | Kept: `[fan_generic fanM106]` on `eboard:PB5` (HelixScreen's AD5X preset and stock's tools use the name) |
 | `[fan_generic pcb_fan]` on PA5 | Board fan switched by `firmwareExe` | `[fan_generic pcb_fan]` kept on by `[pcb_fan_watch]` while a motor or heater is on or a print runs |
@@ -162,7 +162,7 @@ no longer applies after a Klipper bump fails the build, so the builder holds tha
 ## Features to rebuild on mainline (from the fork and `firmwareExe`)
 
 1. **IFS colour change**: replaces the `virtual_sdcard` hook plus the `firmwareExe` swap logic. Draft exists (`klipper/ad5x/extras/ifs.py`, `klipper/ad5x/ifs.cfg`).
-2. **Head filament sensor and cutter sensor**: analog sensors. Head sensor (filament present at <= 0.30 or >= 0.72, stock settings): `klipper/ad5x/extras/adc_filament_sensor.py` (runout; `[adc_filament_sensor toolhead]`, also published as `filament_switch_sensor toolhead`) and `head_sensor` in `ifs.py` (stops loads and unloads, gates the cut), both enabled. Cutter sensor: not used yet.
+2. **Head filament sensor and cutter sensor**: analog sensors. Head sensor (filament present at <= 0.30 or >= 0.72, stock settings): `klipper/ad5x/extras/adc_filament_sensor.py` (runout; `[adc_filament_sensor toolhead]`, also published as `filament_switch_sensor toolhead`) and `head_sensor` in `ifs.py` (stops loads and unloads, gates the cut), both enabled. Cutter sensor: used by `KILN_CUT_CALIBRATE` (`docs/ad5x/ifs-troubleshooting.md`, "Cut"); no check of each cut with it yet.
 3. **Z zero and leveling**: stock homes Z to a max switch and keeps that zero; `firmwareExe` tares the bed strain gauges over `/dev/ttyS7` before each probe and offsets the mesh by the centre drift before each print (`docs/ad5x/bed-weighing-board.md`). Rebuilt as `klipper/common/extras/ad5x_weight.py` and the `_CHECK_Z` macro.
 4. ~~**Per-unit calibration from `firmwareExe`'s settings file**~~: done. `klipper/ad5x/unit.cfg` (`[gcode_macro _AD5X_UNIT]`: `z_offset` from `zProbeOffset`, `cut_x_offset`/`cut_y_offset`, `x_offset`/`y_offset`), generated by `tools/ad5x_unit_cfg.py` from `Adventurer5M.json`; the image does this at first boot.
 5. **Purge and wipe**: `firmwareExe` computes flush volume from the colour pair (1 or 2 purge rounds) with brush wipes. Rebuilt in `ifs.py` (`purge_rounds: 0`) and `ifs.cfg` `purge_gcode`.
@@ -182,13 +182,13 @@ Its `printer_configs/printer.base.cfg` is a good syntax reference. Where the AD5
 | Probe pin | `!PB4` | `!PB3` |
 | Load cell | Bridged through extra MCU commands (`flashforge_loadcell`, H1/H7 to the weight board); stock 5M config also had `weightValue` and `level_h1..3` pins | Neither: no weight sensor or level pins in the stock config, no load-cell commands in the stock MCU firmware |
 | Filament sensors | Digital `filament_switch_sensor` (PB14, PE1) | Analog `filamentValue`/`cutValue` on the eboard, plus the IFS's own sensors |
-| Extra hardware | Chamber/internal/external fans, TVOC, servo, power button, extruder heater-enable pin (eboard PB7) | None of these in stock config. **No heater-enable pin is declared on the AD5X**, worth checking on the board |
+| Extra hardware | Chamber/internal/external fans, TVOC, servo, power button, extruder heater-enable pin (eboard PB7) | None of these in stock config. The heater-enable pin is there too (eboard PB7), undeclared in stock's config; Kiln's `ad5x.cfg` has it as `[output_pin _extruder_heater]` (without it the nozzle doesn't heat, `docs/ad5x/mcu-flashing.md`) |
 | Accelerometer | ADXL345 | LIS2DW |
 | Multi-material | — | IFS on ttyS4 (own firmware, not Klipper) |
 
 ## Open questions / couldn't determine
 
-- ~~How the AD5X tares its strain gauges~~: answered, a separate weighing board on `/dev/ttyS7` (`docs/ad5x/bed-weighing-board.md`). Still open: its real reply text and the `H2`/`H3` calibration commands.
+- ~~How the AD5X tares its strain gauges~~: answered, a separate weighing board on `/dev/ttyS7` (`docs/ad5x/bed-weighing-board.md`). Its real reply text is there too; still open: the `H2`/`H3` calibration commands.
 - ~~The ADC thresholds for `filamentValue`~~: present at <= 0.30 or >= 0.72 (stock settings). `cutValue` still unknown.
 - ~~Whether X homing on mainline needs the longer trsync timeout~~: yes, seen twice; patch 0010.
 - Whether the stock5x tree has more zMod edits in files 3.1.0 doesn't ship (none found).

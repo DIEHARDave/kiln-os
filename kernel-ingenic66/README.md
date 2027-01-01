@@ -1,10 +1,12 @@
 # AD5X on Ingenic's Linux 6.6 SDK kernel (the shortcut)
 
 Status: **the kernel Kiln OS runs** by default (since 2026-10-20; the
-mainline 7.3 kernel in `../kernel-mainline/` is opt-in), started
-from RAM at every boot by the stock kernel (`chainload/`,
-`S00ad5x-kernel`): Klipper, IFS, screen, touch and the speaker work.
-Nothing is written to the boot slots; a start that doesn't reach userspace,
+mainline 7.3 kernel in `../kernel-mainline/` is opt-in): Klipper, IFS,
+screen, touch and the speaker work. With Flashforge's boot loader the stock
+kernel starts it from RAM at every boot (`chainload/`, `S00ad5x-kernel`) and
+nothing is written to the boot slots; with Kiln's own boot loader
+(`docs/own-boot-loader.md`) U-Boot starts it directly and both kernel slots
+hold it too. On the stock chain a start that doesn't reach userspace,
 or two start-ups in a row that don't finish, fall back to the stock kernel
 until `ad5x-kernel retry` (an update doesn't clear it: `build.sh` pins the
 release string).
