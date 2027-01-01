@@ -8,24 +8,37 @@
 # without PCRE, so each path is a fixed location). Further cameras are
 # logged and not started.
 # A built-in camera behind a Rockchip image processor (rkisp, the Snapmaker
-# U1's) comes before the USB ones. It gives plain pictures, so ustreamer
-# makes the JPEGs, and only one a second while nobody watches.
+# U1's) comes before the USB ones. It gives plain pictures. With v4l2-mpp in
+# the image, the SoC's video encoder makes H.264 for WebRTC and the JPEGs
+# (capture-v4l2-raw-mpp, stream-webrtc, stream-http.py on the camera's port),
+# 1920x1080 at 25 fps unless camera.conf sets the camera's RESOLUTION or FPS,
+# and the webcam is registered as webrtc-camerastreamer (/webcam/webrtc);
+# snapshots and /webcam/stream stay as before. Without it, or with
+# ENCODER=cpu in camera.conf, ustreamer makes the JPEGs, and only one a
+# second while nobody watches.
 #
 # /data/ad5x/camera.conf (optional, shell syntax):
 #   CAMERA=off            no cameras
 #   RESOLUTION=1280x720   all cameras (default 1280x720)
 #   FPS=15                all cameras (default 15)
 #   RESOLUTION_2=640x480  camera 2 only (same for FPS_2, ...)
+#   ENCODER=cpu           the built-in camera with ustreamer, not WebRTC
 
 # Files this creates are readable by klipper and www-data, whoever started
 # it (a root SSH session may run with umask 077; issue #31)
 umask 022
 
-USTREAMER=/usr/bin/ustreamer
-CONF=/data/ad5x/camera.conf
+# KILN_ROOT prefixes the paths (tests)
+R=${KILN_ROOT:-}
+USTREAMER=$R/usr/bin/ustreamer
+MPP_CAPTURE=$R/usr/bin/capture-v4l2-raw-mpp
+MPP_WEBRTC=$R/usr/bin/stream-webrtc
+MPP_HTTP=$R/usr/bin/stream-http.py
+MPP_USER=www-data:video
+CONF=$R/data/ad5x/camera.conf
 # UVC devices that are not printer cameras, as vendor:product (space separated)
 CAMERA_IGNORE="0bda:d565"
-RUN=/run/ad5x-camera
+RUN=$R/run/ad5x-camera
 BASE_PORT=8090
 # Cameras 1 and 2 use 8090 and 8091; nginx.conf has a location for each
 MAX_CAMERAS=2
@@ -34,12 +47,12 @@ MAX_CAMERAS=2
 # interface (index 1 is the metadata node)
 cameras() {
 	{
-	for v in /sys/class/video4linux/video*; do
+	for v in $R/sys/class/video4linux/video*; do
 		[ "$(cat $v/name 2>/dev/null)" = rkisp_mainpath ] || continue
 		echo "! /dev/$(basename $v)"
 		break
 	done
-	for v in /sys/class/video4linux/video*; do
+	for v in $R/sys/class/video4linux/video*; do
 		[ -e "$v" ] || continue
 		[ "$(cat $v/index 2>/dev/null)" = 0 ] || continue
 		drv=$(basename "$(readlink -f $v/device/driver)" 2>/dev/null)
@@ -63,7 +76,7 @@ cameras() {
 # changed through the API (config webcams cannot).
 MOONRAKER=http://127.0.0.1:7125
 WEBCAM_API=$MOONRAKER/server/webcams/item
-PYTHON=/usr/bin/python3
+PYTHON=$R/usr/bin/python3
 
 # prune_webcams COUNT: tidy Kiln's webcam entries for camera slots that are
 # not running now (slot > COUNT). Slots 1 and 2 (an unplugged camera, or
@@ -116,7 +129,7 @@ for slot in sorted(taken):
 for cam in cams:
     if cam.get("source") != "database":
         continue
-    m = re.fullmatch(r"/webcam([2-9]|[1-9][0-9]+)?/stream",
+    m = re.fullmatch(r"/webcam([2-9]|[1-9][0-9]+)?/(?:stream|webrtc)",
                      str(cam.get("stream_url", "")))
     if not m:
         continue
@@ -199,7 +212,9 @@ sync_webcams() {
 		done
 		name="Chamber/Bed"
 		[ $i -gt 1 ] && name="Camera $i"
-		wget -q -O /dev/null -T 5 --post-data "name=$name&enabled=$enabled&service=mjpegstreamer-adaptive&stream_url=/webcam$suffix/stream&snapshot_url=/webcam$suffix/snapshot&location=printer&icon=mdiWebcam&aspect_ratio=4:3&target_fps=15&target_fps_idle=5" \
+		service=mjpegstreamer-adaptive stream=stream
+		[ ! -e $RUN/$i.webrtc ] || service=webrtc-camerastreamer stream=webrtc
+		wget -q -O /dev/null -T 5 --post-data "name=$name&enabled=$enabled&service=$service&stream_url=/webcam$suffix/$stream&snapshot_url=/webcam$suffix/snapshot&location=printer&icon=mdiWebcam&aspect_ratio=4:3&target_fps=15&target_fps_idle=5" \
 			"$WEBCAM_API" || echo "camera $i: could not register with Moonraker"
 		echo "camera $i: webcam enabled=$enabled"
 		i=$((i + 1))
@@ -211,7 +226,7 @@ sync_webcams() {
 # each value is checked; anything else is logged and skipped. The file must be
 # a plain file owned by the user running this (root at boot) and not writable
 # by group or others. Keys: CAMERA=on|off, RESOLUTION=WIDTHxHEIGHT, FPS=1..60,
-# and the numbered forms RESOLUTION_2=, FPS_2=, ...
+# ENCODER=cpu|mpp, and the numbered forms RESOLUTION_2=, FPS_2=, ...
 load_conf() {
 	f=$1
 	[ -e "$f" ] || return 0
@@ -239,7 +254,7 @@ load_conf() {
 		key=${line%%=*}
 		val=${line#*=}
 		case "$key" in
-		CAMERA|RESOLUTION|FPS) ;;
+		CAMERA|RESOLUTION|FPS|ENCODER) ;;
 		RESOLUTION_*|FPS_*)
 			# the number is all digits, so it is safe to build the name below
 			case "${key#*_}" in
@@ -252,6 +267,8 @@ load_conf() {
 		case "$base" in
 		CAMERA)
 			case "$val" in on|off) ok=1 ;; esac ;;
+		ENCODER)
+			case "$val" in cpu|mpp) ok=1 ;; esac ;;
 		RESOLUTION)
 			echo "$val" | grep -qx '[0-9]\{3,4\}x[0-9]\{3,4\}' && ok=1 ;;
 		FPS)
@@ -266,9 +283,41 @@ load_conf() {
 }
 # --- camera.conf reader end
 
+# start_mpp N DEVICE PORT WIDTHxHEIGHT FPS: the built-in camera through the
+# video encoder: H.264 (WebRTC) and JPEG, served on PORT as ustreamer would.
+# Each of the three has its own supervise loop: the capture program ends when
+# the camera sends no picture for 2 s. The loops and the programs run as
+# www-data, group video (the camera, the encoder and its buffers: the
+# device's udev rules), with their sockets in a folder of their own. The
+# order doesn't matter: each makes its own sockets, and the other two connect
+# when somebody watches.
+start_mpp() {
+	d=$RUN/mpp$1
+	mkdir -p $d && chown $MPP_USER $d && chmod 0750 $d
+	sock=$d/cam
+	mpp_daemon $1-capture mpp$1/capture $MPP_CAPTURE \
+		--device $2 --format nv12 --width ${4%x*} --height ${4#*x} --fps $5 \
+		--buffers 3 --jpeg-quality 7 \
+		--jpeg-sock $sock-jpeg.sock --mjpeg-sock $sock-mjpeg.sock --h264-sock $sock-h264.sock
+	mpp_daemon $1-webrtc mpp$1/webrtc $MPP_WEBRTC \
+		--h264-sock $sock-h264.sock --webrtc-sock $sock-webrtc.sock
+	mpp_daemon $1 mpp$1/http $MPP_HTTP \
+		--bind 127.0.0.1 --port $3 --jpeg-sock $sock-jpeg.sock \
+		--mjpeg-sock $sock-mjpeg.sock --h264-sock $sock-h264.sock --webrtc-sock $sock-webrtc.sock
+	: > $RUN/$1.webrtc
+	echo "camera $1: $2 $4@$5 on /webcam$([ $1 -gt 1 ] && echo $1)/, H.264 over WebRTC (video encoder)"
+}
+
+# mpp_daemon PIDNAME NAME PROGRAM ARGS...: a supervise loop as MPP_USER
+mpp_daemon() {
+	pid=$RUN/$1.pid
+	shift
+	start-stop-daemon -S -b -m -p $pid -c $MPP_USER -x /bin/sh -- "$0" supervise "$@"
+}
+
 start() {
 	[ -x $USTREAMER ] || exit 0
-	CAMERA=on RESOLUTION=1280x720 FPS=15
+	CAMERA=on RESOLUTION=1280x720 FPS=15 ENCODER=mpp
 	load_conf $CONF
 	if [ "$CAMERA" = off ]; then
 		echo "camera: off ($CONF)"
@@ -280,7 +329,7 @@ start() {
 	# 256 MiB board (S04ad5x-memory): two capture buffers per camera
 	# instead of ustreamer's default (one per CPU core, plus one)
 	buffers=
-	grep -qx 'LOW_MEM=1' /run/ad5x-memory.conf 2>/dev/null && buffers=--buffers=2
+	grep -qx 'LOW_MEM=1' $R/run/ad5x-memory.conf 2>/dev/null && buffers=--buffers=2
 	n=0
 	for dev in $(cameras); do
 		if [ $n -ge $MAX_CAMERAS ]; then
@@ -291,8 +340,20 @@ start() {
 		port=$((BASE_PORT + n - 1))
 		eval res=\${RESOLUTION_$n:-$RESOLUTION}
 		eval fps=\${FPS_$n:-$FPS}
+		rm -f $RUN/$n.webrtc
+		isp=
+		[ "$(cat $R/sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] || isp=1
+		if [ -n "$isp" ] && [ "$ENCODER" = mpp ] && [ -x $MPP_CAPTURE ] && [ -x $MPP_WEBRTC ] &&
+		   [ -x $MPP_HTTP ] && [ -e $R/dev/mpp_service ]; then
+			# the encoder costs the CPU nothing: full HD unless camera.conf
+			# says otherwise for this camera
+			grep -qs "^RESOLUTION\(_$n\)\?=" $CONF || res=1920x1080
+			grep -qs "^FPS\(_$n\)\?=" $CONF || fps=25
+			start_mpp $n $dev $port $res $fps
+			continue
+		fi
 		source="--format=MJPEG --encoder=HW"
-		[ "$(cat /sys/class/video4linux/${dev##*/}/name 2>/dev/null)" != rkisp_mainpath ] ||
+		[ -z "$isp" ] ||
 			source="--format=UYVY --encoder=CPU --workers=2 --quality=80 --slowdown"
 		# shellcheck disable=SC2086 # $source and $buffers are lists
 		start-stop-daemon -S -b -m -p $RUN/$n.pid -x /bin/sh -- \
@@ -323,8 +384,9 @@ end_supervise() {
 	exit 0
 }
 
-# supervise N PROGRAM ARGS...: camera N's ustreamer, started again when it
-# ends. At boot it can end at once: while the network link is up with only an
+# supervise N PROGRAM ARGS...: camera N's ustreamer (or, N = mpp1/capture, one
+# of the video encoder's programs), started again when it ends. ustreamer can
+# end at once at boot: while the network link is up with only an
 # IPv6 link-local address and no IPv4 address yet (DHCP, Wi-Fi), the lookup
 # of 127.0.0.1 (getaddrinfo with AI_ADDRCONFIG, in libevent) finds nothing
 # and the HTTP bind fails ("Invalid argument"). Each end is logged with its
@@ -333,7 +395,7 @@ end_supervise() {
 # 10 s. After 5 ends in a row, each within a minute of its start, that is
 # logged once and it is tried every 30 s without a log line, until a run
 # lasts a minute (a printer without a network starts the camera when one
-# comes). The pid file is this loop's: TERM (stop) ends ustreamer and then
+# comes). The pid file is this loop's: TERM (stop) ends the program and then
 # the loop.
 supervise() {
 	n=$1
@@ -363,13 +425,13 @@ supervise() {
 			# its last lines, without ustreamer's "-- INFO  [time  thread] --"
 			last=$(tail -n 3 $RUN/$n.log 2>/dev/null |
 				sed 's/^-- [A-Z]* *\[[^]]*\] -- //' | tr '\n' ' ')
-			logger -t ad5x-camera "camera $n: ustreamer ended (status $rc): $last"
+			logger -t ad5x-camera "camera ${n#mpp}: ${1##*/} ended (status $rc): $last"
 			d=$((fails * 2))
 		else
 			d=30
 		fi
 		[ $fails -ne 5 ] || logger -t ad5x-camera \
-			"camera $n: ended 5 times in a row; tried every 30 s from now, not logged"
+			"camera ${n#mpp}: ${1##*/} ended 5 times in a row; tried every 30 s from now, not logged"
 		# in the background: TERM ends a wait at once, a sleep only when
 		# it is over
 		sleep $d &
@@ -378,10 +440,22 @@ supervise() {
 }
 
 stop() {
+	capture=
 	for p in $RUN/*.pid; do
 		[ -f "$p" ] || continue
+		case "$p" in *-capture.pid) capture="$capture $(cat "$p")" ;; esac
 		start-stop-daemon -K -p $p -q
 		rm -f $p
+	done
+	# The capture program ends after its picture (2 s at most without one).
+	# Until then it has the camera, and it removes its sockets last: the next
+	# start's would be gone
+	i=0
+	for p in $capture; do
+		while [ $i -lt 70 ] && kill -0 $p 2>/dev/null; do
+			sleep 0.1
+			i=$((i + 1))
+		done
 	done
 }
 

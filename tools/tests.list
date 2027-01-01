@@ -120,6 +120,9 @@ test_flash_iap.py           all
 test_flash_n32.py           all
 test_install_lib.py         all
 test_kernel66_dts.sh        all
+# S64ad5x-camera: a built-in camera through the video encoder (the U1's),
+# ustreamer otherwise
+test_camera_encoder.py      all
 # The Creator 5's installer, main board firmware and step glue
 test_c5_install.py          creator5
 test_c5_install_stick.py    creator5
