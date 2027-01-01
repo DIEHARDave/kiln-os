@@ -1,0 +1,182 @@
+From 559596d7649e671f56b5c7744ace6b9f5018859b Mon Sep 17 00:00:00 2001
+From: DIEHARDave <diehard.dave@gmail.com>
+Date: Fri, 1 Jan 2027 00:47:20 +0000
+Subject: [PATCH] Capture: the 32-bit time buffer calls on kernels before 5.6
+
+Built for a 32-bit CPU with a 64-bit time_t (-D_TIME_BITS=64, the default
+of newer toolchains), struct v4l2_buffer is larger, so VIDIOC_QUERYBUF,
+VIDIOC_QBUF and VIDIOC_DQBUF have other ioctl numbers. Kernels before 5.6
+know only the old ones and answer ENOTTY: "Can't VIDIOC_QUERYBUF:
+Inappropriate ioctl for device", and the camera never comes online.
+
+After the first ENOTTY these three calls are made again with the old
+layout (struct v4l2_buffer_time32), as 5.6+ kernels do themselves for
+older programs. Builds with a 32-bit time_t, or for 64-bit CPUs, are
+unchanged.
+---
+ src/libs/capture.c | 107 ++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 101 insertions(+), 6 deletions(-)
+
+diff --git a/src/libs/capture.c b/src/libs/capture.c
+index 72d5531..d699311 100644
+--- a/src/libs/capture.c
++++ b/src/libs/capture.c
+@@ -63,6 +63,101 @@ static const struct {
+ 	{"SECAM",	V4L2_STD_SECAM},
+ };
+ 
++// Kernels before 5.6 know VIDIOC_QUERYBUF, VIDIOC_QBUF and VIDIOC_DQBUF only
++// with the 32-bit timeval in struct v4l2_buffer. Built for a 32-bit CPU with
++// a 64-bit time_t (-D_TIME_BITS=64), struct v4l2_buffer is larger, so these
++// calls have other ioctl numbers, and such a kernel answers them with ENOTTY.
++// Then they are made again with the old layout, as 5.6+ kernels do themselves
++// for old programs (struct v4l2_buffer_time32 in v4l2-ioctl.c).
++#if defined(__USE_TIME_BITS64) && defined(__TIMESIZE) && __TIMESIZE == 32
++typedef struct {
++	__u32	index;
++	__u32	type;
++	__u32	bytesused;
++	__u32	flags;
++	__u32	field;
++	struct {
++		__s32	tv_sec;
++		__s32	tv_usec;
++	}	timestamp;
++	struct v4l2_timecode	timecode;
++	__u32	sequence;
++	__u32	memory;
++	union {
++		__u32	offset;
++		unsigned long	userptr;
++		struct v4l2_plane	*planes;
++		__s32	fd;
++	}	m;
++	__u32	length;
++	__u32	reserved2;
++	union {
++		__s32	request_fd;
++		__u32	reserved;
++	};
++} _v4l2_buffer_time32_s;
++
++_Static_assert(sizeof(_v4l2_buffer_time32_s) == 68, "struct v4l2_buffer_time32 is 68 bytes");
++
++static atomic_bool _buf_time32 = false;
++
++static int _xioctl_buf(int fd, int request, struct v4l2_buffer *buf) {
++	if (!atomic_load(&_buf_time32)) {
++		const int retval = us_xioctl(fd, request, buf);
++		if (retval >= 0 || errno != ENOTTY) {
++			return retval;
++		}
++		atomic_store(&_buf_time32, true);
++		US_LOG_INFO("CAP: This kernel has no 64-bit time buffer calls, using the 32-bit ones");
++	}
++
++	int old_request;
++	switch (request) {
++		case VIDIOC_QUERYBUF: old_request = _IOWR('V', 9, _v4l2_buffer_time32_s); break;
++		case VIDIOC_QBUF: old_request = _IOWR('V', 15, _v4l2_buffer_time32_s); break;
++		case VIDIOC_DQBUF: old_request = _IOWR('V', 17, _v4l2_buffer_time32_s); break;
++		default: errno = EINVAL; return -1;
++	}
++
++	_v4l2_buffer_time32_s old = {0};
++	old.index = buf->index;
++	old.type = buf->type;
++	old.bytesused = buf->bytesused;
++	old.flags = buf->flags;
++	old.field = buf->field;
++	old.timestamp.tv_sec = buf->timestamp.tv_sec;
++	old.timestamp.tv_usec = buf->timestamp.tv_usec;
++	old.timecode = buf->timecode;
++	old.sequence = buf->sequence;
++	old.memory = buf->memory;
++	old.m.userptr = buf->m.userptr;
++	old.length = buf->length;
++	old.reserved2 = buf->reserved2;
++	old.reserved = buf->reserved;
++
++	const int retval = us_xioctl(fd, old_request, &old);
++	if (retval >= 0) {
++		buf->index = old.index;
++		buf->type = old.type;
++		buf->bytesused = old.bytesused;
++		buf->flags = old.flags;
++		buf->field = old.field;
++		buf->timestamp.tv_sec = old.timestamp.tv_sec;
++		buf->timestamp.tv_usec = old.timestamp.tv_usec;
++		buf->timecode = old.timecode;
++		buf->sequence = old.sequence;
++		buf->memory = old.memory;
++		buf->m.userptr = old.m.userptr;
++		buf->length = old.length;
++		buf->reserved2 = old.reserved2;
++		buf->reserved = old.reserved;
++	}
++	return retval;
++}
++#else
++#	define _xioctl_buf(x_fd, x_request, x_buf) us_xioctl(x_fd, x_request, x_buf)
++#endif
++
+ static const struct {
+ 	const char *name; // cppcheck-suppress unusedStructMember
+ 	const uint format; // cppcheck-suppress unusedStructMember
+@@ -395,7 +490,7 @@ int us_capture_hwbuf_grab(us_capture_s *cap, us_capture_hwbuf_s **hw) {
+ 			new.m.planes = new_planes;
+ 		}
+ 		
+-		const bool new_got = (us_xioctl(run->fd, VIDIOC_DQBUF, &new) >= 0);
++		const bool new_got = (_xioctl_buf(run->fd, VIDIOC_DQBUF, &new) >= 0);
+ 
+ 		if (new_got) {
+ 			if (new.index >= run->n_bufs) {
+@@ -419,7 +514,7 @@ int us_capture_hwbuf_grab(us_capture_s *cap, us_capture_hwbuf_s **hw) {
+ 			broken = !_capture_is_buffer_valid(cap, &new, FRAME_DATA(new));
+ 			if (broken) {
+ 				_LOG_DEBUG("Releasing HW buffer=%u (broken frame) ...", new.index);
+-				if (us_xioctl(run->fd, VIDIOC_QBUF, &new) < 0) {
++				if (_xioctl_buf(run->fd, VIDIOC_QBUF, &new) < 0) {
+ 					_LOG_PERROR("Can't release HW buffer=%u (broken frame)", new.index);
+ 					return -1;
+ 				}
+@@ -428,7 +523,7 @@ int us_capture_hwbuf_grab(us_capture_s *cap, us_capture_hwbuf_s **hw) {
+ 			}
+ 
+ 			if (buf_got) {
+-				if (us_xioctl(run->fd, VIDIOC_QBUF, &buf) < 0) {
++				if (_xioctl_buf(run->fd, VIDIOC_QBUF, &buf) < 0) {
+ 					_LOG_PERROR("Can't release HW buffer=%u (skipped frame)", buf.index);
+ 					return -1;
+ 				}
+@@ -484,7 +579,7 @@ int us_capture_hwbuf_release(const us_capture_s *cap, us_capture_hwbuf_s *hw) {
+ 	US_A(atomic_load(&hw->refs) == 0);
+ 	const uint i = hw->buf.index;
+ 	_LOG_DEBUG("Releasing HW buffer=%u ...", i);
+-	if (us_xioctl(cap->run->fd, VIDIOC_QBUF, &hw->buf) < 0) {
++	if (_xioctl_buf(cap->run->fd, VIDIOC_QBUF, &hw->buf) < 0) {
+ 		_LOG_PERROR("Can't release HW buffer=%u", i);
+ 		return -1;
+ 	}
+@@ -1200,7 +1295,7 @@ static int _capture_open_io_method_mmap(us_capture_s *cap) {
+ 		}
+ 
+ 		_LOG_DEBUG("Calling us_xioctl(VIDIOC_QUERYBUF) for device buffer=%u ...", run->n_bufs);
+-		if (us_xioctl(run->fd, VIDIOC_QUERYBUF, &buf) < 0) {
++		if (_xioctl_buf(run->fd, VIDIOC_QUERYBUF, &buf) < 0) {
+ 			_LOG_PERROR("Can't VIDIOC_QUERYBUF");
+ 			return -1;
+ 		}
+@@ -1293,7 +1388,7 @@ static int _capture_open_queue_buffers(us_capture_s *cap) {
+ 		}
+ 
+ 		_LOG_DEBUG("Calling us_xioctl(VIDIOC_QBUF) for buffer=%u ...", i);
+-		if (us_xioctl(run->fd, VIDIOC_QBUF, &buf) < 0) {
++		if (_xioctl_buf(run->fd, VIDIOC_QBUF, &buf) < 0) {
+ 			_LOG_PERROR("Can't VIDIOC_QBUF");
+ 			return -1;
+ 		}
+-- 
+2.53.0
+
