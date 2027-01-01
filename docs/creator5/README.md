@@ -29,7 +29,7 @@ MCU drives the motors with Flashforge's own motor control.
 | [plugins.md](plugins.md) | Plugins on the Creator 5: the plugin manager from Kiln's core `kiln.cfg`, the root agent's device mode, which catalog plugins fit and how the AD5X's are kept off, the on-printer test steps |
 | [klipper.md](klipper.md) | The draft Klipper config (`klipper/creator5/`) and `creator5_mclib`, the main board's motor setup: what came from stock, what is left out, open questions, test order |
 | [board-firmware.md](board-firmware.md) | Kiln's mainline Klipper firmware for the heater, toolhead and level boards: configs, the build, what Klipper gains and loses, the flashing plan and order, recovery; the level board's N32G430 support and its probe counter, as a `probe_eddy_current` sensor |
-| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control, and stage A's status (chip layer built, not flashed): what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
+| [mainboard-firmware.md](mainboard-firmware.md) | Plan for Kiln's own GD32H7 firmware and open motor control, and its status: what is known and unknown about the main board, safe ways to find the rest, stages with exit criteria, safety design, effort |
 | [mainboard-dump.md](mainboard-dump.md) | `mainboard-dump.py`: the read-only register dump of the main board's GD32H7 through stock's `debug_read` (method M2): what it reads, what it never reads and why, how to run it, how the results answer the plan's unknowns |
 | [simplefoc.md](simplefoc.md) | SimpleFOC as the motor control dependency: pinned versions, the shim that builds it without Arduino, the host simulation of a hybrid stepper, the observer gap, the MIT patches |
 | [stagec.md](stagec.md) | Stage C in simulation: the sensorless closed loop as a hybrid with stage B's open loop, identification and online estimation, stall detection, speed limits on 24 V, robustness, the bench comparison plan against stock |
@@ -51,7 +51,7 @@ MCU drives the motors with Flashforge's own motor control.
 | Other MCUs | Toolhead board, IFS, weighing board | Toolhead board, heater board (four hotends), level board (N32G455, N32G455, N32G430) |
 | Chamber | Not heated | Heater, four fans, light, doors |
 | Probe | Bed weighing (load cells) | A pin on the toolhead read by an LC sensor (stock's `[probe]`, virtual `eboard:PG0`); on the Pro, a tool alignment bowl under the plate (level board) |
-| Network | Wi-Fi and Ethernet | Wi-Fi only (RTL8821CU) |
+| Network | Wi-Fi and Ethernet | Wi-Fi (RTL8821CU); no Ethernet port, a USB Ethernet adapter works |
 | Display | LVDS panel, TSC2007 touch | 7-inch 800 x 480, Goodix GT9xx touch |
 
 ## The plan
@@ -66,7 +66,7 @@ Decided with the maintainer on 2026-12-08:
 
 Order:
 
-1. **Document and back up** (now): this folder; a full eMMC backup of the stock system.
+1. **Document and back up**: this folder; a full eMMC backup of the stock system.
 2. **Kiln OS boots.** A device tree for Kiln's 6.6 kernel (serial ports, eMMC, USB, Wi-Fi,
    display, touch, sound), booted without writing to the eMMC first, then installed in the same
    A/B scheme as the AD5X's.
@@ -86,9 +86,10 @@ Order:
    from Flashforge's binary and is not used, and the chip layer is our own too, with OpenCreator's
    board facts checked on our unit ([mainboard-firmware.md](mainboard-firmware.md)).
    Stage A's chip layer (MCU patches 0010 and 0011: clocks, serial, ADC, watchdog, motor
-   outputs held off) is written and builds; nothing is flashed yet.
+   outputs held off) was the start; the printer's main board now runs it with Kiln's motor
+   control.
 5. **Probe and calibration** on mainline: the eddy probe, bed mesh, input shaper, tool offsets.
-   The level board has a firmware and host side, built and tested offline only
+   The level board runs Kiln's firmware
    ([board-firmware.md](board-firmware.md) section 6); its sensor turned out to be the tool
    alignment bowl's, not a bed probe ([hardware.md](hardware.md) section 10).
 

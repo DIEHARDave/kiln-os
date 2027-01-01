@@ -21,7 +21,7 @@ Every Flashforge process and filament made for the Creator 5 Pro 0.4 shows up wi
 
 | Folder | Preset | Inherits | Changed |
 |---|---|---|---|
-| `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 30,000 mm/s² (Kiln limits each motor, so diagonals run slower than the slicer estimates). Tool change time 45 s (measured with the docked tools at their idle temperature). |
+| `machine/` | `Creator 5 Pro 0.4 nozzle (Kiln)` | `Flashforge Creator 5 Pro 0.4 nozzle` | Kiln's G-code: `PRINT_START` (bed, first tool, each used tool's temperature, chamber), `PRINT_END`, `PAUSE`, layer lines for the screen, `T[next_extruder]`. Machine limits as Kiln's config: 600 mm/s, 30,000 mm/s² (Kiln limits each motor, so diagonals run slower than the slicer estimates). Tool change time 20 s (measured with the next tool preheated in its dock). |
 | `process/` | `0.20mm Standard @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | Object labels on: `PRINT_START` meshes only the objects' area and primes beside them (Flashforge's turn them off). Prime tower off. Everything else, accelerations included (up to 10,000 mm/s²), is Flashforge's. |
 | `filament/` | `Flashforge HS PETG @Kiln Creator 5 Pro` | `Flashforge HS PETG @FF C5P` | 245 C (Flashforge's: 235 C), the bed at 85 C for the first layer and 75 C after, pressure advance 0.055 (Flashforge's: 0.0325). |
 | `process/` | `0.20mm PETG Slow @Kiln Creator 5 Pro` | `0.20mm Standard @FF C5` | As Kiln's Standard, and slow: walls 40/60 mm/s, first layer 20, accelerations 500-2,000 mm/s², a 5 mm brim, travel kept inside the part where it can be. |
@@ -53,7 +53,8 @@ filament (Flashforge HS PETG, dried), textured plate, about 7 hours of printing.
   takes about 20 s: OrcaSlicer's G-code heats the next tool in its dock beforehand. One that
   isn't hot yet heats at the purge spot, about 45 s. The process has the prime
   tower off: each tool keeps its own filament, so there is nothing to flush.
-- **The bed mesh covers 0-250 mm** of the 256 mm plate; the outer 6 mm use the mesh's edge.
+- **The bed mesh covers X 0-242 mm and Y 0-250 mm** of the 256 mm plate; outside it the mesh's
+  edge is used.
 - Each tool's offset (X/Y and nozzle height) is the printer's (`KILN_Z_OFFSET`,
   `KILN_XY_OFFSET`, the printed alignment); nothing here sets offsets.
 

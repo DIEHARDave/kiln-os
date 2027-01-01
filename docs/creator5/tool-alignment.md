@@ -9,7 +9,7 @@ touches it from the sides ([klipper.md](klipper.md), "Printed cylinders measured
 It measures where the plastic lands; on our unit it found T3 0.33 mm off in X after the bowl.
 The bowl still gives each tool's Z. That was with stock's fast lock alone; since the tools are
 pulled all the way in ([tool-lock.md](tool-lock.md)) the bowl's X/Y repeats within about 0.02 mm,
-and the printed check hasn't been repeated yet.
+and the printed cylinders, repeated on 2026-12-27, agreed with it within 0.05 mm.
 
 ## The sensor
 
@@ -140,7 +140,7 @@ stock's:
 | Passes | 2 | `passes` (2), the second from the first's center, its rim search only 0.6 mm past `rim_radius` |
 | Rim height | floor touch + 0.6 mm | `wall_z` 0.6 |
 | Size check | none seen | the radius against `rim_radius` 7.05 ± 0.3, and a nozzle's against the pin's of the same session ± `nozzle_tolerance` 0.1 (filament on the tip) |
-| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): stock's centers by default, the unit's measured ones on the bench |
+| Start | not logged (pin: 28.5, 214.5) | `bowl_x`, `bowl_y` (nozzles) and `probe_bowl_x`, `probe_bowl_y` (the pin): `level-board.cfg`'s values; the pin's is the factory's own measurement of this printer (`unit.cfg`) when it was imported |
 | Plate | off (it covers the bowl) | off; Z homed on the bare bed for the run, again with the plate back on |
 | Result | `calibration-mgr-test-SN….txt`, applied with `SET_GCODE_OFFSET` | `TOOL_ALIGN_RESULTS`, `TOOL_ALIGN_SAVE` to `[save_variables]`; applied after each tool change with `SET_GCODE_OFFSET` |
 
@@ -210,5 +210,6 @@ center, so the side across from it can read early too: of two opposite sides it 
 - Whether the app's circle fit is used, and what it does with the radius.
 - The cup's diameter and depth, and the tips' radii (the routine only needs the 7.05 mm
   contact radius).
-- A run on Kiln's level board firmware (the either-way trigger): whether the centers match the
-  PD0 runs', and whether the bowl's settling after a touch trips the held check.
+- Whether the centers on Kiln's level board firmware match the PD0 runs' above: the toolhead was
+  taken apart and the lock changed in between. The bowl itself is measured on that firmware since
+  2026-12-26, pin and all four tools ([tool-lock.md](tool-lock.md)).

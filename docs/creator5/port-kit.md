@@ -10,18 +10,16 @@ repository: it is referenced, and run from its own checkout.
 ## What is used
 
 **The device profile.** [../../buildroot/board/creator5/device.toml](../../buildroot/board/creator5/device.toml)
-describes the Creator 5 in the kit's format (`profile_version = 1`), filled from
+describes the Creator 5 in the kit's format, by now in Kiln's version 2 of it
+(`profile_version = 2`, [../devices.md](../devices.md)), filled from
 [hardware.md](hardware.md), [emmc-layout.md](emmc-layout.md), [stock-klipper.md](stock-klipper.md),
-[bring-up.md](bring-up.md) and `kernel-ingenic66/creator5.dts`. Check it with the kit:
+[bring-up.md](bring-up.md) and `kernel-ingenic66/creator5.dts`. Check it with:
 
 ```
-kiln-port-kit/profile/kiln-profile validate buildroot/board/creator5/device.toml
-kiln-port-kit/profile/kiln-profile show buildroot/board/creator5/device.toml
+buildroot/board/common/kiln_device.py check buildroot/board/creator5/device.toml
 ```
 
-It validates, with warnings for the extra `[features]` keys (below) and 11 `TODO(port)` values:
-what isn't known yet (the level board's Klipper target, how the boards are flashed, what is on
-the RS-485 bus, the stock SPL's fallback, Kiln's Klipper config).
+Its `TODO(port)` values are what isn't known or filled in yet, such as what is on the RS-485 bus.
 
 Why `buildroot/board/creator5/device.toml`: it is where the kit's skeleton puts the profile
 (`board/<id>/device.toml`), next to the board files that use it, and the board layer the porting
@@ -29,8 +27,8 @@ guide plans reads one profile per board. One name (`creator5`) for the Creator 5
 as everywhere else.
 
 **The profile in the image.** As in the kit's skeleton, `board/creator5/post-build.sh` installs
-it as `/usr/share/kiln/device.toml`. creator5_defconfig runs it after the AD5X's
-`post-build.sh`; the AD5X build doesn't run it, so the AD5X image is unchanged.
+it as `/usr/share/kiln/device.toml`. creator5_defconfig runs it after the common
+`board/common/post-build.sh`; the AD5X build doesn't run it, so the AD5X image is unchanged.
 
 **Optional hardware.** The Creator 5 Pro's extras are in `[features]`, each marked "optional
 (Pro), found at run time": the chamber heater (its PTC thermistor input, PC0 on the main board,
@@ -45,7 +43,7 @@ its output compared with this tree. Nothing of it was taken over as is:
 | Skeleton part | Why not |
 |---|---|
 | A separate BR2_EXTERNAL tree per printer (`external.desc` `KILN_CREATOR5`, built with `BR2_EXTERNAL=kiln-os/buildroot:this-tree`) | Kiln builds every printer from one external tree: the printer choice `BR2_KILN_PRINTER` picks the patch folders and what the packages build. A second tree splits what the packages need to know about the printer |
-| `configs/creator5_defconfig`, a stand-alone option list | A second list drifts from the AD5X's, and this one already lacks much of `ad5x_defconfig` (Kiln's Rust programs, the kernels, the system package, BusyBox and NetworkManager settings). Here `board/creator5/defconfig.fragment` holds only the differences and `tools/make_defconfig.py` writes the defconfig from `ad5x_defconfig` with it |
+| `configs/creator5_defconfig`, a stand-alone option list | A second list drifts from the AD5X's, and this one already lacks much of `ad5x_defconfig` (Kiln's Rust programs, the kernels, the system package, BusyBox and NetworkManager settings). Here `board/creator5/defconfig.fragment` holds only what is the Creator 5's and `tools/make_defconfig.py` writes the defconfig from the X2600 platform's lines, the common base and it |
 | `BR2_GLOBAL_PATCH_DIR` = `board/creator5/patches` | Kiln's patches are per printer under `buildroot/patches/` (`shared`, then the printer's), the same folders as the kernel, U-Boot and MCU series ([../../buildroot/patches/README.md](../../buildroot/patches/README.md)) |
 | Kernel through Buildroot's `linux` package, `board/creator5/linux/creator5.{config,dts}` placeholders | Kiln's 6.6 is built by `ad5x-kernel66` with `build.sh BOARD=creator5` (the SDK tree, `chainload.ko`); the device tree and fragment are real files in `kernel-ingenic66/` |
 | `genimage.cfg`, a whole-disk image of the profile's partitions | Kiln never writes a whole disk: the first MiB holds the stock SPL, `usershare` holds the unit's own data (Wi-Fi, calibration), and updates write one slot. A whole-disk image is a risk without a use here |

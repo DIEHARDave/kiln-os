@@ -78,8 +78,8 @@ with a little margin.
 ## Option 3: keep 30,000 mm/s²
 
 Leave `max_accel` at 30,000. What that brings:
-- **Stall detection gets worse.** Today a full-speed diagonal trips the stall check (100°)
-  with the carriage empty. To keep shutdown from stopping prints there, the check would have
+- **Stall detection gets worse.** On plain `corexy` a full-speed diagonal trips the stall check
+  (100°) with the carriage empty. To keep shutdown from stopping prints there, the check would have
   to allow a larger lag, or hold the acceleration allowance for a few ms after the acceleration
   ends. Either way, a jammed or blocked axis is caught later. With stall shutdown off, nothing
   is caught at all.
@@ -121,4 +121,5 @@ Left for a follow-up:
 - the bench above with tool 4 (the heaviest measured so far) and the other tools;
 - a measured shaper (`SHAPER_CALIBRATE` with the toolhead's accelerometer) in place of 55 Hz.
 
-The firmware and the measurements above are in the `c5-rebase-1.3` branch.
+The firmware is in Kiln's source tree: `klipper/creator5/motor/` and
+`klipper/mcu-patches/creator5/`.

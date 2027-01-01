@@ -36,7 +36,7 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `bed.plate_detect` | no |  |
 | `motion.drivers` | yes | integrated (FOC) on the main MCU |
 | `motion.current_control` | yes | MCLIB_SET_CURRENT on stock's main-board firmware, MOTOR_SET_CURRENT on Kiln's (creator5_motor) |
-| `motion.stall_detect` | no | none: stock's stall flags refused, Kiln's main-board firmware has none yet |
+| `motion.stall_detect` | no | not offered as a feature: stock's stall flags are refused; Kiln's main-board firmware shuts Klipper down on a stall of X or Y in hybrid mode ('Motor stall') |
 | `motion.accelerometer` | yes | LIS2DW on the toolhead board (SPI1) |
 | `motion.belt_measure` | no |  |
 | `motion.belt_adjust` | no |  |
@@ -58,8 +58,8 @@ Generated from `buildroot/board/creator5/device.toml` by `buildroot/board/common
 | `net.ethernet` | no |  |
 | `net.wifi` | yes | RTL8821CU on USB (rtw88), power PB7 |
 | `camera` | yes | USB UVC 05a3:9230 on the internal hub, MJPEG (ustreamer) |
-| `os.return_stock` | no |  |
-| `os.boot_recovery` | no |  |
+| `os.return_stock` | yes |  |
+| `os.boot_recovery` | yes |  |
 | `os.extended_memory` | no |  |
 | `os.own_bootloader` | no |  |
 | `display.touch` | yes |  |

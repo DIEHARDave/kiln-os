@@ -135,9 +135,6 @@ The lock motor used to stay at its release current after such an error. Now it g
 ## Open
 
 - Whether other Creator 5s need the squeeze, or whether reassembling the toolhead caused it here.
-- Whether the nozzles also line up between tools in print: the printed cylinders
-  ([klipper.md](klipper.md), "Printed cylinders measured with the pin") haven't been repeated with
-  the squeeze. The 0.33 mm they once found on T3 was with the fast turn alone.
 - A height check of one tool as a test of the lock, as part of the calibration.
 - Along each 45° line the two directions still drift apart by about 0.03 mm, the same in every
   patch. The cause isn't known.

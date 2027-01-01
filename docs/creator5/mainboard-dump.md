@@ -6,7 +6,8 @@ board's GD32H7 while Flashforge's stock firmware runs on it. It is method M2 of
 `debug_read`") and step 2 of its section 9: the first look inside the chip that needs no
 probe, no scope and no change to the board.
 
-**State: written and dry-run tested against a fake board, not yet run on the printer.**
+**State: run on one Creator 5 Pro for state (a), 2026-12-09 ([results](#first-results-state-a-2026-12-09));
+state (b) has no result here.** It reads Flashforge's firmware; the printer runs Kiln's by now.
 
 The tool is provided as is; running it on a printer is at your own risk. This page describes
 what it does and why, not a promise about what it can't do to a particular board.
