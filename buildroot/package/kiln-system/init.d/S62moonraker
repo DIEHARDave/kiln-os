@@ -12,6 +12,17 @@ PID=/var/run/moonraker.pid
 . /usr/lib/ad5x/apps.sh
 KROOT=$(app_root klipper)
 MROOT=$(app_root moonraker)
+
+# wait_gone SECONDS: until the process in PID has ended; 1 if it hasn't
+wait_gone() {
+	n=$1
+	while start-stop-daemon -K -t -p $PID >/dev/null 2>&1; do
+		[ $n -gt 0 ] || return 1
+		n=$((n - 1))
+		sleep 1
+	done
+}
+
 case "$1" in
 start)
 	[ -f $PD/config/moonraker.conf ] || {
@@ -98,17 +109,26 @@ start)
 		echo -200 > /proc/$p/oom_score_adj 2>/dev/null
 	;;
 stop)
-	start-stop-daemon -K -p $PID -s INT
+	# SIGTERM: Moonraker closes its components and exits. It has no handler
+	# for SIGINT: that skips them, and mostly hangs until the KILL below.
+	start-stop-daemon -K -p $PID -s TERM
 	# Wait for it to exit (it releases its port/serial lines), then force.
-	for i in 1 2 3 4 5 6 7 8 9 10; do
-		start-stop-daemon -K -t -p $PID >/dev/null 2>&1 || break
-		sleep 1
-	done
-	start-stop-daemon -K -p $PID -s KILL >/dev/null 2>&1
+	wait_gone 15 || {
+		start-stop-daemon -K -p $PID -s KILL >/dev/null 2>&1
+		wait_gone 10 || {
+			# Stuck in the kernel, with its memory: PID stays, so
+			# restart can tell
+			echo "moonraker: the old process is still there after KILL"
+			exit 1
+		}
+	}
 	rm -f $PID
 	;;
 restart)
-	$0 stop; sleep 2; $0 start
+	# Not a second Moonraker beside one that didn't end: the two don't fit
+	# in the memory of the small printers, and Klipper could be killed
+	$0 stop || { echo "moonraker: not started again"; exit 1; }
+	sleep 2; $0 start
 	;;
 esac
 exit 0
